@@ -1,0 +1,384 @@
+
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import Sidebar from './components/Sidebar.tsx';
+import Login from './components/Login.tsx';
+import SettingsModule from './components/SettingsModule.tsx';
+import AttendanceModule from './components/AttendanceModule.tsx';
+import LeaveModule from './components/LeaveModule.tsx';
+import UserManagement from './components/UserManagement.tsx';
+import SalaryModule from './components/SalaryModule.tsx';
+import NotificationCenter from './components/NotificationCenter.tsx';
+import RoleManagement from './components/RoleManagement.tsx';
+import GenericListView from './components/GenericListView.tsx';
+import Modal from './components/Modal.tsx';
+import ManagementForm from './components/ManagementForm.tsx';
+import EmployeeDetails from './components/EmployeeDetails.tsx';
+
+// Inventory Components
+import Dashboard from './components/Dashboard.tsx';
+import InventoryTable from './components/InventoryTable.tsx';
+import MaintenanceList from './components/MaintenanceList.tsx';
+import SupplierList from './components/SupplierList.tsx';
+import LicenseList from './components/LicenseList.tsx';
+import ItemDetails from './components/ItemDetails.tsx';
+import PurchaseForm from './components/PurchaseForm.tsx';
+import AssignmentForm from './components/AssignmentForm.tsx';
+import MaintenanceForm from './components/MaintenanceForm.tsx';
+import LicenseForm from './components/LicenseForm.tsx';
+import DepartmentForm from './components/DepartmentForm.tsx';
+import SupplierForm from './components/SupplierForm.tsx';
+import DepartmentModule from './components/DepartmentModule.tsx';
+import PurchaseModule from './components/PurchaseModule.tsx';
+import BudgetModule from './components/BudgetModule.tsx';
+import AssetEntrySelection from './components/AssetEntrySelection.tsx';
+import DirectAssetForm from './components/DirectAssetForm.tsx';
+import SaleForm from './components/SaleForm.tsx';
+import GatePassForm from './components/GatePassForm.tsx';
+import SalesList from './components/SalesList.tsx';
+import GatePassList from './components/GatePassList.tsx';
+
+import {
+  User, Role, Department, Employee, UserRole,
+  InventoryItem, Movement, Supplier, License,
+  MaintenanceLog, ItemStatus, DashboardStats,
+  PersonalBudget, GatePassRecord
+} from './types.ts';
+import { apiService } from './api.ts';
+import { dbService } from './db.ts';
+
+const App: React.FC = () => {
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [currentRole, setCurrentRole] = useState<Role | null>(null);
+  const [allUsers, setAllUsers] = useState<User[]>([]);
+  const [settings, setSettings] = useState<any>({
+    id: 'GLOBAL',
+    software_name: 'SmartStock Enterprise',
+    primary_color: 'indigo',
+    system_id: null,
+    is_db_connected: false
+  });
+  const [activeTab, setActiveTab] = useState<string>('employees');
+  const [isInitialized, setIsInitialized] = useState(false);
+  const [dataLoading, setDataLoading] = useState(false);
+  const [isActivating, setIsActivating] = useState(false);
+  const [activationKey, setActivationKey] = useState('');
+
+  // Modal States
+  const [mgmtModal, setMgmtModal] = useState<{ open: boolean; type: string; data?: any }>({ open: false, type: 'Employee' });
+  const [viewModal, setViewModal] = useState<{ open: boolean; type: string; data?: any }>({ open: false, type: 'Employee' });
+
+  // Enterprise Data State
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [items, setItems] = useState<InventoryItem[]>([]);
+  const [movements, setMovements] = useState<Movement[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [licenses, setLicenses] = useState<License[]>([]);
+  const [maintenance, setMaintenance] = useState<MaintenanceLog[]>([]);
+  const [budgets, setBudgets] = useState<PersonalBudget[]>([]);
+  const [gatePasses, setGatePasses] = useState<GatePassRecord[]>([]);
+
+  const fetchSettings = useCallback(async () => {
+    try {
+      const cloudSettings = await apiService.getSettings();
+      if (cloudSettings) {
+        setSettings(cloudSettings);
+        return cloudSettings.system_id;
+      }
+    } catch (e) { console.warn("Sync pending..."); }
+    return null;
+  }, []);
+
+  const licenseState = useMemo(() => {
+    const key = settings.license_key;
+    if (!key || !key.includes('.')) return { valid: false, reason: 'Unlicensed' };
+    try {
+      const [payloadBase64] = key.split('.');
+      const normalizedBase64 = payloadBase64.replace(/-/g, '+').replace(/_/g, '/');
+      const payload = JSON.parse(atob(normalizedBase64));
+      const expiry = new Date(payload.expiry);
+      return {
+        valid: expiry > new Date(),
+        reason: expiry > new Date() ? 'Active' : 'Expired',
+        expiry: payload.expiry
+      };
+    } catch (e) { return { valid: false, reason: 'Invalid Key' }; }
+  }, [settings.license_key]);
+
+  const dashboardStats: DashboardStats = useMemo(() => {
+    return {
+      purchased: items.length,
+      assigned: items.filter(i => i.status === ItemStatus.IN_USE || i.status === ItemStatus.ASSIGNED).length,
+      backup: items.filter(i => i.status === ItemStatus.AVAILABLE || i.status === ItemStatus.BACKUP).length,
+      faulty: items.filter(i => i.status === ItemStatus.FAULTY).length
+    };
+  }, [items]);
+
+  const fetchCoreData = useCallback(async () => {
+    if (!currentUser || !licenseState.valid) return;
+    try {
+      setDataLoading(true);
+      const [fUsers, fEmp, fDepts, fItems, fMove, fSup, fLic, fMain, fBudgets, fGatePasses] = await Promise.all([
+        apiService.getUsers(),
+        apiService.get<Employee>("employees"),
+        apiService.getDepartments(),
+        apiService.get<InventoryItem>("items"),
+        apiService.get<Movement>("movements"),
+        apiService.get<Supplier>("suppliers"),
+        apiService.get<License>("licenses"),
+        apiService.get<MaintenanceLog>("maintenance_logs"),
+        apiService.getBudgets(),
+        apiService.get<GatePassRecord>("gate_passes")
+      ]);
+      setAllUsers(fUsers || []);
+      setEmployees(fEmp || []);
+      setDepartments(fDepts || []);
+      setItems(fItems || []);
+      setMovements(fMove || []);
+      setSuppliers(fSup || []);
+      setLicenses(fLic || []);
+      setMaintenance(fMain || []);
+      setBudgets(fBudgets || []);
+      setGatePasses(fGatePasses || []);
+    } catch (err) { console.warn("Refresh failed", err); }
+    finally { setDataLoading(false); }
+  }, [currentUser, licenseState.valid]);
+
+  useEffect(() => {
+    const startup = async () => {
+      try {
+        await dbService.init();
+        await fetchSettings();
+        const sessionToken = localStorage.getItem('smartstock_user');
+        if (sessionToken) {
+          const user = JSON.parse(sessionToken);
+          setCurrentUser(user);
+
+          if (user.role === UserRole.STAFF) {
+            setActiveTab('attendance');
+          } else {
+            setActiveTab('employees');
+          }
+
+          const allRoles = await apiService.getRoles();
+          const role = allRoles.find(r => r.id === user.role);
+          if (role) setCurrentRole(role);
+        }
+      } catch (e) { console.error("Identity Error", e); }
+      finally { setIsInitialized(true); }
+    };
+    startup();
+  }, [fetchSettings]);
+
+  useEffect(() => { if (currentUser) fetchCoreData(); }, [currentUser, fetchCoreData]);
+
+  const filteredEmployees = useMemo(() => {
+    if (!currentUser) return [];
+    if (currentUser.role === UserRole.ADMIN || currentUser.role === UserRole.HR) return employees;
+    if (currentUser.role === UserRole.MANAGER) return employees.filter(e => e.department === currentUser.department);
+    if (currentUser.role === UserRole.TEAM_LEAD) return employees.filter(e => e.team_lead_id === currentUser.id);
+    return employees.filter(e => e.id === `EMP-U-${currentUser.id}`);
+  }, [employees, currentUser]);
+
+  const handleSaveGeneric = async (data: any) => {
+    try {
+      let store = mgmtModal.type === 'Employee' ? 'employees' : (mgmtModal.type === 'Department' ? 'departments' : mgmtModal.type.toLowerCase());
+      await apiService.genericSave(store, data);
+      setMgmtModal({ ...mgmtModal, open: false });
+      fetchCoreData();
+    } catch (err: any) {
+      alert(err.message || "Operation failed.");
+    }
+  };
+
+  const handleDeleteGeneric = async (type: string, id: string) => {
+    if (window.confirm(`Are you sure you want to delete this ${type}?`)) {
+      try {
+        const store = type === 'Employee' ? 'employees' : (type === 'Department' ? 'departments' : type.toLowerCase());
+        await apiService.genericDelete(store, id);
+        fetchCoreData();
+      } catch (err: any) { alert(err.message); }
+    }
+  };
+
+  const handleActivate = async () => {
+    if (!activationKey) return;
+    setIsActivating(true);
+    try {
+      await apiService.updateSettings({ ...settings, license_key: activationKey });
+      const fresh = await apiService.getSettings();
+      if (fresh) setSettings(fresh);
+      setActivationKey('');
+      alert("System activated successfully!");
+    } catch (err: any) {
+      alert("Activation Failed: " + (err.message || "Invalid key"));
+    } finally {
+      setIsActivating(false);
+    }
+  };
+
+  const renderModule = () => {
+    const inventoryItems = items.filter(i => i.status !== ItemStatus.SOLD);
+
+    switch (activeTab) {
+      // HR Modules
+      case 'employees': return (
+        <GenericListView
+          title="Staff Directory"
+          icon="fa-users-cog"
+          items={filteredEmployees}
+          columns={['id', 'name', 'department', 'role', 'joining_date', 'is_active']}
+          onAdd={currentUser?.role === UserRole.ADMIN ? (() => setMgmtModal({ open: true, type: 'Employee' })) : undefined}
+          onEdit={currentUser?.role === UserRole.ADMIN ? ((item) => setMgmtModal({ open: true, type: 'Employee', data: item })) : undefined}
+          onDelete={currentUser?.role === UserRole.ADMIN ? ((item) => handleDeleteGeneric('Employee', item.id)) : undefined}
+          onView={(item) => setViewModal({ open: true, type: 'Employee', data: item })}
+        />
+      );
+      case 'attendance': return <AttendanceModule currentUser={currentUser!} allUsers={allUsers} />;
+      case 'leaves': return <LeaveModule currentUser={currentUser!} allUsers={allUsers} />;
+      case 'user-mgmt': return <UserManagement />;
+      case 'salaries': return <SalaryModule employees={employees} currentUser={currentUser!} />;
+      case 'notifications': return <NotificationCenter currentUser={currentUser!} />;
+      case 'roles': return <RoleManagement />;
+
+      // Inventory Modules
+      case 'dashboard': return <Dashboard stats={dashboardStats} movements={movements} items={items} onFullAudit={() => setActiveTab('movements')} onCheckIn={() => setMgmtModal({ open: true, type: 'Assignment' })} themeColor={settings.primary_color} />;
+      case 'items': return <InventoryTable items={inventoryItems} onUpdate={fetchCoreData} onEdit={(i) => setMgmtModal({ open: true, type: 'Purchase', data: i })} onView={(i) => setViewModal({ open: true, type: 'Details', data: i })} onAddAsset={() => setMgmtModal({ open: true, type: 'AssetEntry' })} onAssign={(i) => setMgmtModal({ open: true, type: 'Assignment', data: i })} onDispose={(i) => setMgmtModal({ open: true, type: 'Dispose', data: i })} themeColor={settings.primary_color} />;
+      case 'purchases': return <PurchaseModule items={items} onUpdate={fetchCoreData} onAdd={(i) => handleSaveGeneric(i)} budgets={budgets} departments={departments} suppliers={suppliers} />;
+      case 'movements': return <GenericListView title="Transaction Ledger" icon="fa-exchange-alt" items={movements} columns={['date', 'item', 'from', 'to', 'employee', 'status']} />;
+      case 'maintenance': return <MaintenanceList logs={maintenance} items={items} onUpdate={fetchCoreData} onAdd={() => setMgmtModal({ open: true, type: 'Maintenance' })} onEdit={(l) => setMgmtModal({ open: true, type: 'Maintenance', data: l })} onDelete={(item) => handleDeleteGeneric('Maintenance', item.id)} />;
+      case 'suppliers': return <SupplierList suppliers={suppliers} onAdd={() => setMgmtModal({ open: true, type: 'Supplier' })} />;
+      case 'licenses': return <LicenseList licenses={licenses} suppliers={suppliers} onAdd={() => setMgmtModal({ open: true, type: 'License' })} onUpdate={fetchCoreData} />;
+      case 'budgets': return <BudgetModule items={items} departments={departments} onUpdate={fetchCoreData} />;
+      case 'sales': return <SalesList items={items} />;
+      case 'gate_pass': return <GatePassList records={gatePasses} onAdd={() => setMgmtModal({ open: true, type: 'GatePass' })} onEdit={(r) => setMgmtModal({ open: true, type: 'GatePass', data: r })} onDelete={(item) => handleDeleteGeneric('Gate_Pass', item.id)} />;
+
+      // System Modules
+      case 'settings': return <SettingsModule settings={settings} onUpdate={setSettings} onNavigate={(tab) => setActiveTab(tab)} />;
+      case 'departments': return (
+        <GenericListView
+          title="Departments & Teams"
+          icon="fa-sitemap"
+          items={departments}
+          columns={['id', 'name', 'manager', 'head']}
+          onAdd={() => setMgmtModal({ open: true, type: 'Department' })}
+          onEdit={(item) => setMgmtModal({ open: true, type: 'Department', data: item })}
+          onDelete={(item) => handleDeleteGeneric('Department', item.id)}
+        />
+      );
+      default: return <div className="p-20 text-center text-slate-400 poppins">Select a module to begin.</div>;
+    }
+  };
+
+  if (!isInitialized) return (
+    <div className="h-screen flex items-center justify-center bg-slate-50">
+      <div className="w-10 h-10 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
+    </div>
+  );
+
+  if (!currentUser) return (
+    <Login onLogin={(u) => { setCurrentUser(u); localStorage.setItem('smartstock_user', JSON.stringify(u)); window.location.reload(); }} softwareName={settings.software_name} themeColor={settings.primary_color} />
+  );
+
+  if (!licenseState.valid) return (
+    <div className="min-h-screen bg-slate-900 flex items-center justify-center p-6 poppins">
+      <div className="max-w-xl w-full bg-white rounded-[40px] p-10 text-center shadow-2xl">
+        <div className="w-20 h-20 bg-rose-50 text-rose-500 rounded-3xl flex items-center justify-center mx-auto mb-6 text-3xl">
+          <i className="fas fa-lock"></i>
+        </div>
+        <h2 className="text-2xl font-bold mb-4">Software Activation</h2>
+        <p className="text-slate-500 mb-6">Your enterprise system is currently locked. Provide your System ID to receive an activation key.</p>
+        <div className="bg-slate-50 p-4 rounded-xl mb-6 font-mono text-sm border border-slate-100">{settings.system_id || 'Generating ID...'}</div>
+        <textarea required rows={3} placeholder="Activation Key" className="w-full p-4 border rounded-xl mb-4 font-mono text-xs focus:ring-2 focus:ring-indigo-500 outline-none" value={activationKey} onChange={e => setActivationKey(e.target.value)} />
+        <button onClick={handleActivate} className="w-full py-4 bg-indigo-600 text-white rounded-xl font-bold shadow-lg shadow-indigo-100">Activate Enterprise Access</button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className={`flex min-h-screen bg-slate-50 theme-${settings.primary_color}`}>
+      <Sidebar
+        userRole={currentUser.role}
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        onLogout={() => { setCurrentUser(null); localStorage.removeItem('smartstock_user'); window.location.reload(); }}
+        permissions={currentRole?.permissions?.split(',') || []}
+        appName={settings.software_name}
+        themeColor={settings.primary_color}
+        logoIcon={settings.software_logo}
+        licenseExpiry={licenseState.expiry}
+      />
+      <main className="flex-1 lg:ml-64 p-6 lg:p-12">
+        {dataLoading && <div className="fixed top-0 left-0 w-full h-1 bg-indigo-600 animate-pulse z-50"></div>}
+        <div className="max-w-[1440px] mx-auto">
+          <header className="mb-10 flex flex-col md:flex-row md:items-end justify-between gap-6 animate-fadeIn">
+            <div className="space-y-1">
+              <div className="flex items-center gap-3">
+                <div className="w-2 h-8 bg-indigo-600 rounded-full"></div>
+                <h1 className="text-3xl font-black text-slate-800 poppins tracking-tight">
+                  {activeTab.charAt(0).toUpperCase() + activeTab.slice(1).replace('-', ' ')}
+                </h1>
+              </div>
+              <div className="flex items-center gap-3 pl-5">
+                <span className={`px-2.5 py-1 bg-indigo-600 text-white rounded-lg text-[10px] font-black uppercase tracking-widest shadow-lg shadow-indigo-100`}>
+                  {currentUser.department || 'All Domains'}
+                </span>
+                <p className="text-xs text-slate-400 font-bold uppercase tracking-widest">
+                  {currentUser.role} Control Panel
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-4 bg-white px-6 py-4 rounded-[2rem] border border-slate-100 shadow-sm">
+              <div className="w-12 h-12 bg-slate-50 text-slate-400 rounded-2xl flex items-center justify-center text-xl border border-slate-100">
+                <i className="fas fa-user-circle"></i>
+              </div>
+              <div className="hidden sm:block">
+                <p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] leading-none mb-1">Active Identity</p>
+                <p className="text-sm font-bold text-slate-800">{currentUser.full_name}</p>
+              </div>
+            </div>
+          </header>
+          <div className="relative">{renderModule()}</div>
+        </div>
+      </main>
+
+      {mgmtModal.open && (
+        <Modal title={`${mgmtModal.data ? 'Update' : 'New Registration:'} ${mgmtModal.type}`} onClose={() => setMgmtModal({ ...mgmtModal, open: false })}>
+          {mgmtModal.type === 'Employee' && <ManagementForm type="Employee" initialData={mgmtModal.data} onSubmit={handleSaveGeneric} />}
+          {mgmtModal.type === 'Department' && <ManagementForm type="Department" initialData={mgmtModal.data} onSubmit={handleSaveGeneric} />}
+          {mgmtModal.type === 'Purchase' && <PurchaseForm onSubmit={handleSaveGeneric} suppliers={suppliers} locations={[]} departments={departments} budgets={budgets} initialData={mgmtModal.data} />}
+          {mgmtModal.type === 'Assignment' && <AssignmentForm items={items} onSubmit={handleSaveGeneric} />}
+          {mgmtModal.type === 'Maintenance' && <MaintenanceForm items={items} onSubmit={(l) => handleSaveGeneric(l)} initialData={mgmtModal.data} />}
+          {mgmtModal.type === 'Supplier' && <SupplierForm onSubmit={(s) => handleSaveGeneric(s)} initialData={mgmtModal.data} />}
+          {mgmtModal.type === 'License' && <LicenseForm suppliers={suppliers} onSubmit={(l) => handleSaveGeneric(l)} />}
+          {mgmtModal.type === 'Dispose' && <SaleForm item={mgmtModal.data} onSubmit={(s) => handleSaveGeneric(s)} />}
+          {mgmtModal.type === 'GatePass' && <GatePassForm items={items.filter(i => i.status !== ItemStatus.SOLD && i.status !== ItemStatus.SCRAPPED)} onSubmit={(g) => handleSaveGeneric(g)} initialData={mgmtModal.data} />}
+          {mgmtModal.type === 'AssetEntry' && (
+            <AssetEntrySelection
+              onReceivePurchase={() => { setMgmtModal({ open: false, type: '' }); setActiveTab('purchases'); }}
+              onDirectEntry={() => setMgmtModal({ open: true, type: 'DirectAdd' })}
+              onCancel={() => setMgmtModal({ open: false, type: '' })}
+            />
+          )}
+          {mgmtModal.type === 'DirectAdd' && <DirectAssetForm onSubmit={handleSaveGeneric} locations={[]} departments={departments} />}
+        </Modal>
+      )}
+
+      {viewModal.open && (
+        <Modal title="Details View" onClose={() => setViewModal({ ...viewModal, open: false })}>
+          {viewModal.type === 'Employee' && (
+            <EmployeeDetails
+              employee={viewModal.data}
+              items={items.filter(i => i.assignedTo === viewModal.data.name)}
+              allUsers={allUsers}
+              linkedUser={allUsers.find(u => u.full_name === viewModal.data.name || u.id === viewModal.data.id.replace('EMP-U-', ''))}
+            />
+          )}
+          {viewModal.type === 'Details' && <ItemDetails item={viewModal.data} />}
+        </Modal>
+      )}
+    </div>
+  );
+};
+
+export default App;

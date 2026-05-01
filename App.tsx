@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { Toaster, toast } from 'react-hot-toast';
 import Sidebar from './components/Sidebar.tsx';
 import Login from './components/Login.tsx';
 import SettingsModule from './components/SettingsModule.tsx';
@@ -46,6 +47,21 @@ import {
 import { apiService } from './api.ts';
 import { dbService } from './db.ts';
 
+// Map modal type → API collection name
+const STORE_NAME: Record<string, string> = {
+  Employee: 'employees',
+  Department: 'departments',
+  Maintenance: 'maintenance_logs',
+  GatePass: 'gate_passes',
+  Gate_Pass: 'gate_passes',
+  Supplier: 'suppliers',
+  License: 'licenses',
+  Purchase: 'items',
+  DirectAdd: 'items',
+  Dispose: 'items',
+  Assignment: 'movements',
+};
+
 const App: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [currentRole, setCurrentRole] = useState<Role | null>(null);
@@ -85,7 +101,7 @@ const App: React.FC = () => {
         setSettings(cloudSettings);
         return cloudSettings.system_id;
       }
-    } catch (e) { console.warn("Sync pending..."); }
+    } catch (e) { console.warn('Sync pending...'); }
     return null;
   }, []);
 
@@ -105,14 +121,37 @@ const App: React.FC = () => {
     } catch (e) { return { valid: false, reason: 'Invalid Key' }; }
   }, [settings.license_key]);
 
-  const dashboardStats: DashboardStats = useMemo(() => {
-    return {
-      purchased: items.length,
-      assigned: items.filter(i => i.status === ItemStatus.IN_USE || i.status === ItemStatus.ASSIGNED).length,
-      backup: items.filter(i => i.status === ItemStatus.AVAILABLE || i.status === ItemStatus.BACKUP).length,
-      faulty: items.filter(i => i.status === ItemStatus.FAULTY).length
-    };
-  }, [items]);
+  const inventoryItems = useMemo(
+    () => items.filter(i => i.status !== ItemStatus.SOLD),
+    [items]
+  );
+
+  const dashboardStats: DashboardStats = useMemo(() => ({
+    purchased: items.length,
+    assigned: items.filter(i => i.status === ItemStatus.IN_USE || i.status === ItemStatus.ASSIGNED).length,
+    backup: items.filter(i => i.status === ItemStatus.AVAILABLE || i.status === ItemStatus.BACKUP).length,
+    faulty: items.filter(i => i.status === ItemStatus.FAULTY).length
+  }), [items]);
+
+  // Fetch a single collection (targeted refresh)
+  const fetchCollection = useCallback(async (collection: string) => {
+    if (!currentUser || !licenseState.valid) return;
+    try {
+      switch (collection) {
+        case 'employees': setEmployees(await apiService.get<Employee>('employees')); break;
+        case 'departments': setDepartments(await apiService.getDepartments()); break;
+        case 'items': setItems(await apiService.get<InventoryItem>('items')); break;
+        case 'movements': setMovements(await apiService.get<Movement>('movements')); break;
+        case 'suppliers': setSuppliers(await apiService.get<Supplier>('suppliers')); break;
+        case 'licenses': setLicenses(await apiService.get<License>('licenses')); break;
+        case 'maintenance_logs': setMaintenance(await apiService.get<MaintenanceLog>('maintenance_logs')); break;
+        case 'budgets': setBudgets(await apiService.getBudgets()); break;
+        case 'gate_passes': setGatePasses(await apiService.get<GatePassRecord>('gate_passes')); break;
+        case 'users': setAllUsers(await apiService.getUsers()); break;
+        default: await fetchCoreData();
+      }
+    } catch (err) { console.warn(`Refresh failed: ${collection}`, err); }
+  }, [currentUser, licenseState.valid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fetchCoreData = useCallback(async () => {
     if (!currentUser || !licenseState.valid) return;
@@ -120,15 +159,15 @@ const App: React.FC = () => {
       setDataLoading(true);
       const [fUsers, fEmp, fDepts, fItems, fMove, fSup, fLic, fMain, fBudgets, fGatePasses] = await Promise.all([
         apiService.getUsers(),
-        apiService.get<Employee>("employees"),
+        apiService.get<Employee>('employees'),
         apiService.getDepartments(),
-        apiService.get<InventoryItem>("items"),
-        apiService.get<Movement>("movements"),
-        apiService.get<Supplier>("suppliers"),
-        apiService.get<License>("licenses"),
-        apiService.get<MaintenanceLog>("maintenance_logs"),
+        apiService.get<InventoryItem>('items'),
+        apiService.get<Movement>('movements'),
+        apiService.get<Supplier>('suppliers'),
+        apiService.get<License>('licenses'),
+        apiService.get<MaintenanceLog>('maintenance_logs'),
         apiService.getBudgets(),
-        apiService.get<GatePassRecord>("gate_passes")
+        apiService.get<GatePassRecord>('gate_passes')
       ]);
       setAllUsers(fUsers || []);
       setEmployees(fEmp || []);
@@ -140,37 +179,62 @@ const App: React.FC = () => {
       setMaintenance(fMain || []);
       setBudgets(fBudgets || []);
       setGatePasses(fGatePasses || []);
-    } catch (err) { console.warn("Refresh failed", err); }
+    } catch (err) { console.warn('Refresh failed', err); }
     finally { setDataLoading(false); }
   }, [currentUser, licenseState.valid]);
 
+  // App startup — restore session from localStorage
   useEffect(() => {
     const startup = async () => {
       try {
         await dbService.init();
         await fetchSettings();
-        const sessionToken = localStorage.getItem('smartstock_user');
-        if (sessionToken) {
-          const user = JSON.parse(sessionToken);
+        const sessionUser = localStorage.getItem('smartstock_user');
+        const sessionToken = localStorage.getItem('smartstock_token');
+        if (sessionUser && sessionToken) {
+          const user = JSON.parse(sessionUser);
           setCurrentUser(user);
-
-          if (user.role === UserRole.STAFF) {
-            setActiveTab('attendance');
-          } else {
-            setActiveTab('employees');
-          }
-
+          setActiveTab(user.role === UserRole.STAFF ? 'attendance' : 'employees');
           const allRoles = await apiService.getRoles();
           const role = allRoles.find(r => r.id === user.role);
           if (role) setCurrentRole(role);
         }
-      } catch (e) { console.error("Identity Error", e); }
+      } catch (e) { console.error('Startup error', e); }
       finally { setIsInitialized(true); }
     };
     startup();
   }, [fetchSettings]);
 
   useEffect(() => { if (currentUser) fetchCoreData(); }, [currentUser, fetchCoreData]);
+
+  // Login handler — no page reload needed
+  const handleLogin = useCallback(async (u: User) => {
+    setCurrentUser(u);
+    setActiveTab(u.role === UserRole.STAFF ? 'attendance' : 'employees');
+    try {
+      const allRoles = await apiService.getRoles();
+      const role = allRoles.find(r => r.id === u.role);
+      if (role) setCurrentRole(role);
+    } catch (_) {}
+  }, []);
+
+  // Logout handler — clear all state, no page reload
+  const handleLogout = useCallback(() => {
+    apiService.logout();
+    setCurrentUser(null);
+    setCurrentRole(null);
+    setAllUsers([]);
+    setEmployees([]);
+    setDepartments([]);
+    setItems([]);
+    setMovements([]);
+    setSuppliers([]);
+    setLicenses([]);
+    setMaintenance([]);
+    setBudgets([]);
+    setGatePasses([]);
+    setActiveTab('employees');
+  }, []);
 
   const filteredEmployees = useMemo(() => {
     if (!currentUser) return [];
@@ -182,22 +246,25 @@ const App: React.FC = () => {
 
   const handleSaveGeneric = async (data: any) => {
     try {
-      let store = mgmtModal.type === 'Employee' ? 'employees' : (mgmtModal.type === 'Department' ? 'departments' : mgmtModal.type.toLowerCase());
+      const store = STORE_NAME[mgmtModal.type] ?? mgmtModal.type.toLowerCase();
       await apiService.genericSave(store, data);
       setMgmtModal({ ...mgmtModal, open: false });
-      fetchCoreData();
+      toast.success('Saved successfully');
+      await fetchCollection(store);
     } catch (err: any) {
-      alert(err.message || "Operation failed.");
+      toast.error(err.message || 'Operation failed');
     }
   };
 
   const handleDeleteGeneric = async (type: string, id: string) => {
-    if (window.confirm(`Are you sure you want to delete this ${type}?`)) {
-      try {
-        const store = type === 'Employee' ? 'employees' : (type === 'Department' ? 'departments' : type.toLowerCase());
-        await apiService.genericDelete(store, id);
-        fetchCoreData();
-      } catch (err: any) { alert(err.message); }
+    if (!window.confirm(`Are you sure you want to delete this ${type}?`)) return;
+    try {
+      const store = STORE_NAME[type] ?? type.toLowerCase();
+      await apiService.genericDelete(store, id);
+      toast.success(`${type} deleted`);
+      await fetchCollection(store);
+    } catch (err: any) {
+      toast.error(err.message || 'Delete failed');
     }
   };
 
@@ -209,17 +276,15 @@ const App: React.FC = () => {
       const fresh = await apiService.getSettings();
       if (fresh) setSettings(fresh);
       setActivationKey('');
-      alert("System activated successfully!");
+      toast.success('System activated successfully!');
     } catch (err: any) {
-      alert("Activation Failed: " + (err.message || "Invalid key"));
+      toast.error('Activation failed: ' + (err.message || 'Invalid key'));
     } finally {
       setIsActivating(false);
     }
   };
 
   const renderModule = () => {
-    const inventoryItems = items.filter(i => i.status !== ItemStatus.SOLD);
-
     switch (activeTab) {
       // HR Modules
       case 'employees': return (
@@ -277,31 +342,44 @@ const App: React.FC = () => {
   );
 
   if (!currentUser) return (
-    <Login onLogin={(u) => { setCurrentUser(u); localStorage.setItem('smartstock_user', JSON.stringify(u)); window.location.reload(); }} softwareName={settings.software_name} themeColor={settings.primary_color} />
+    <>
+      <Toaster position="top-right" toastOptions={{ duration: 4000 }} />
+      <Login
+        onLogin={handleLogin}
+        softwareName={settings.software_name}
+        themeColor={settings.primary_color}
+      />
+    </>
   );
 
   if (!licenseState.valid) return (
-    <div className="min-h-screen bg-slate-900 flex items-center justify-center p-6 poppins">
-      <div className="max-w-xl w-full bg-white rounded-[40px] p-10 text-center shadow-2xl">
-        <div className="w-20 h-20 bg-rose-50 text-rose-500 rounded-3xl flex items-center justify-center mx-auto mb-6 text-3xl">
-          <i className="fas fa-lock"></i>
+    <>
+      <Toaster position="top-right" toastOptions={{ duration: 4000 }} />
+      <div className="min-h-screen bg-slate-900 flex items-center justify-center p-6 poppins">
+        <div className="max-w-xl w-full bg-white rounded-[40px] p-10 text-center shadow-2xl">
+          <div className="w-20 h-20 bg-rose-50 text-rose-500 rounded-3xl flex items-center justify-center mx-auto mb-6 text-3xl">
+            <i className="fas fa-lock"></i>
+          </div>
+          <h2 className="text-2xl font-bold mb-4">Software Activation</h2>
+          <p className="text-slate-500 mb-6">Your enterprise system is currently locked. Provide your System ID to receive an activation key.</p>
+          <div className="bg-slate-50 p-4 rounded-xl mb-6 font-mono text-sm border border-slate-100">{settings.system_id || 'Generating ID...'}</div>
+          <textarea required rows={3} placeholder="Activation Key" className="w-full p-4 border rounded-xl mb-4 font-mono text-xs focus:ring-2 focus:ring-indigo-500 outline-none" value={activationKey} onChange={e => setActivationKey(e.target.value)} />
+          <button onClick={handleActivate} disabled={isActivating} className="w-full py-4 bg-indigo-600 text-white rounded-xl font-bold shadow-lg shadow-indigo-100 disabled:opacity-60">
+            {isActivating ? 'Activating...' : 'Activate Enterprise Access'}
+          </button>
         </div>
-        <h2 className="text-2xl font-bold mb-4">Software Activation</h2>
-        <p className="text-slate-500 mb-6">Your enterprise system is currently locked. Provide your System ID to receive an activation key.</p>
-        <div className="bg-slate-50 p-4 rounded-xl mb-6 font-mono text-sm border border-slate-100">{settings.system_id || 'Generating ID...'}</div>
-        <textarea required rows={3} placeholder="Activation Key" className="w-full p-4 border rounded-xl mb-4 font-mono text-xs focus:ring-2 focus:ring-indigo-500 outline-none" value={activationKey} onChange={e => setActivationKey(e.target.value)} />
-        <button onClick={handleActivate} className="w-full py-4 bg-indigo-600 text-white rounded-xl font-bold shadow-lg shadow-indigo-100">Activate Enterprise Access</button>
       </div>
-    </div>
+    </>
   );
 
   return (
     <div className={`flex min-h-screen bg-slate-50 theme-${settings.primary_color}`}>
+      <Toaster position="top-right" toastOptions={{ duration: 4000 }} />
       <Sidebar
         userRole={currentUser.role}
         activeTab={activeTab}
         setActiveTab={setActiveTab}
-        onLogout={() => { setCurrentUser(null); localStorage.removeItem('smartstock_user'); window.location.reload(); }}
+        onLogout={handleLogout}
         permissions={currentRole?.permissions?.split(',') || []}
         appName={settings.software_name}
         themeColor={settings.primary_color}
@@ -320,7 +398,7 @@ const App: React.FC = () => {
                 </h1>
               </div>
               <div className="flex items-center gap-3 pl-5">
-                <span className={`px-2.5 py-1 bg-indigo-600 text-white rounded-lg text-[10px] font-black uppercase tracking-widest shadow-lg shadow-indigo-100`}>
+                <span className="px-2.5 py-1 bg-indigo-600 text-white rounded-lg text-[10px] font-black uppercase tracking-widest shadow-lg shadow-indigo-100">
                   {currentUser.department || 'All Domains'}
                 </span>
                 <p className="text-xs text-slate-400 font-bold uppercase tracking-widest">

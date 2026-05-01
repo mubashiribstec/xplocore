@@ -5,17 +5,38 @@ import { dbService } from './db.ts';
 const API_BASE = '/api';
 
 const getHeaders = () => {
+  const token = localStorage.getItem('smartstock_token');
   const userStr = localStorage.getItem('smartstock_user');
   const user = userStr ? JSON.parse(userStr) : null;
   return {
     'Content-Type': 'application/json',
+    ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
     'x-user-id': user?.id || 'SYSTEM'
   };
 };
 
+// Handle 401 globally — clear session and reload to login screen
+const handleUnauthorized = () => {
+  localStorage.removeItem('smartstock_token');
+  localStorage.removeItem('smartstock_user');
+  window.location.reload();
+};
+
+const parseResponse = async (res: Response) => {
+  if (res.status === 401) {
+    handleUnauthorized();
+    throw new Error('Session expired. Please log in again.');
+  }
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `Request failed (${res.status})`);
+  }
+  return res.json();
+};
+
 export const apiService = {
   // Authentication
-  async login(username, password): Promise<User> {
+  async login(username: string, password: string): Promise<User> {
     const response = await fetch(`${API_BASE}/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -25,10 +46,20 @@ export const apiService = {
       const err = await response.json();
       throw new Error(err.error || 'Login failed');
     }
-    const user = await response.json();
+    const { token, user } = await response.json();
+    localStorage.setItem('smartstock_token', token);
     localStorage.setItem('smartstock_user', JSON.stringify(user));
-    await dbService.saveUser(user).catch(() => { });
+    await dbService.saveUser(user).catch(() => {});
     return user;
+  },
+
+  logout() {
+    localStorage.removeItem('smartstock_token');
+    localStorage.removeItem('smartstock_user');
+  },
+
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    await this.post('users/change-password', { currentPassword, newPassword });
   },
 
   async initDatabase(force: boolean = false): Promise<{ success: boolean }> {
@@ -36,7 +67,7 @@ export const apiService = {
     if (force) {
       await dbService.clearAllData();
       const res = await fetch(`${API_BASE}/init-db`, { method: 'POST', headers: getHeaders() });
-      if (!res.ok) throw new Error("Cloud wipe failed");
+      if (!res.ok) throw new Error('Cloud wipe failed');
     }
     return { success: true };
   },
@@ -46,7 +77,7 @@ export const apiService = {
       const res = await fetch(`${API_BASE}/settings`);
       if (!res.ok) return dbService.getSettings();
       const settings = await res.json();
-      dbService.saveSettings(settings).catch(() => { });
+      dbService.saveSettings(settings).catch(() => {});
       return settings;
     } catch (e) {
       return dbService.getSettings();
@@ -59,15 +90,24 @@ export const apiService = {
       headers: getHeaders(),
       body: JSON.stringify(s)
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || "Settings update failed");
-    }
-    return res.json();
+    return parseResponse(res);
   },
 
   async get<T>(path: string): Promise<T[]> {
-    const res = await fetch(`${API_BASE}/${path}`);
+    const res = await fetch(`${API_BASE}/${path}`, { headers: getHeaders() });
+    if (res.status === 401) { handleUnauthorized(); throw new Error('Session expired'); }
+    if (!res.ok) throw new Error(`Communication failure: ${path}`);
+    const result = await res.json();
+    // Support both flat array (legacy) and paginated { data: [] } format
+    return Array.isArray(result) ? result : (result.data || []);
+  },
+
+  async getPaginated<T>(path: string, page = 1, limit = 50, search = '', status = ''): Promise<{ data: T[]; total: number; page: number; limit: number }> {
+    const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+    if (search) params.set('search', search);
+    if (status) params.set('status', status);
+    const res = await fetch(`${API_BASE}/${path}?${params}`, { headers: getHeaders() });
+    if (res.status === 401) { handleUnauthorized(); throw new Error('Session expired'); }
     if (!res.ok) throw new Error(`Communication failure: ${path}`);
     return res.json();
   },
@@ -78,11 +118,7 @@ export const apiService = {
       headers: getHeaders(),
       body: JSON.stringify(data)
     });
-    if (!res.ok) {
-      const errorData = await res.json().catch(() => ({}));
-      throw new Error(errorData.error || `Persistence failure: ${path}`);
-    }
-    return res.json();
+    return parseResponse(res);
   },
 
   async del(path: string, id: string | number): Promise<any> {
@@ -90,13 +126,24 @@ export const apiService = {
       method: 'DELETE',
       headers: getHeaders()
     });
-    if (!res.ok) throw new Error(`Deletion failure: ${path}`);
-    return res.json();
+    return parseResponse(res);
+  },
+
+  async exportCsv(module: string): Promise<void> {
+    const res = await fetch(`${API_BASE}/${module}/export`, { headers: getHeaders() });
+    if (!res.ok) throw new Error(`Export failed for ${module}`);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${module}_export.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   },
 
   // Specialized HR & Account Methods
   async getRoles(): Promise<Role[]> { return this.get('roles'); },
-  async getNotifications(uid: string): Promise<Notification[]> { return this.get(`notifications`); },
+  async getNotifications(_uid: string): Promise<Notification[]> { return this.get('notifications'); },
   async createNotification(n: any) { return this.post('notifications', n); },
   async markNotificationsAsRead(ids: number[]) { return this.post('notifications/read', { ids }); },
   async getAttendance(): Promise<AttendanceRecord[]> { return this.get('attendance'); },

@@ -234,10 +234,10 @@ export const PERMISSION_GROUPS = {
     { key: 'inv.move', label: 'Movements', desc: 'Track assignments & transfers' },
     { key: 'inv.maintenance', label: 'Maintenance', desc: 'Manage faulty assets' },
     { key: 'inv.procure', label: 'Procurement', desc: 'Register new purchases' },
+    { key: 'inv.budget', label: 'Budgets', desc: 'Manage departmental budgets' },
   ],
   'Infrastructure': [
     { key: 'sys.suppliers', label: 'Vendors', desc: 'Manage supplier contacts' },
-    { key: 'sys.locations', label: 'Locations', desc: 'Configure storage points' },
     { key: 'sys.licenses', label: 'Software', desc: 'Manage product licenses' },
   ],
   'Access Control': [

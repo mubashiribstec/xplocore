@@ -337,6 +337,32 @@ const initializeDb = async () => {
       [adminHash]
     );
 
+    // Seed default roles (matches PERMISSION_GROUPS in types.ts).
+    // INSERT IGNORE preserves any custom edits made via RoleManagement.
+    const defaultRoles = [
+      ['ADMIN',     'Administrator',   'Full system access',
+        'hr.view,hr.attendance,hr.leaves,hr.salaries,hr.users,hr.departments,inv.view,inv.move,inv.maintenance,inv.procure,inv.budget,sys.suppliers,sys.licenses,system.settings,system.users',
+        'indigo'],
+      ['HR',        'Human Resources', 'HR operations',
+        'hr.view,hr.attendance,hr.leaves,hr.salaries,hr.users,hr.departments',
+        'emerald'],
+      ['MANAGER',   'Manager',         'Department management',
+        'hr.view,hr.attendance,hr.leaves,inv.view,inv.procure,inv.budget',
+        'amber'],
+      ['TEAM_LEAD', 'Team Lead',       'Team supervision',
+        'hr.view,hr.attendance,hr.leaves,inv.view',
+        'cyan'],
+      ['STAFF',     'Employee',        'Standard operational access',
+        'hr.view',
+        'slate']
+    ];
+    for (const r of defaultRoles) {
+      await conn.query(
+        'INSERT IGNORE INTO roles (id, label, description, permissions, color) VALUES (?, ?, ?, ?, ?)',
+        r
+      );
+    }
+
     console.log('MariaDB: Database & Tables Initialized Successfully.');
   } catch (e) {
     console.error('DB Initialization Error:', e.message);

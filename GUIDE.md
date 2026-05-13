@@ -17,12 +17,20 @@ The fastest way to deploy the entire stack (Database + API + Frontend) is using 
 1. **Prepare Environment**: Create a `.env` file in the root directory:
    ```bash
    API_KEY=your_gemini_api_key_here
+   JWT_SECRET=change_me_in_production
+   LICENSE_SECRET=change_me_in_production
+   DB_HOST=db
+   DB_USER=inventory_user
+   DB_PASSWORD=inventory_password
+   DB_NAME=smartstock
    ```
 2. **Launch Stack**:
    ```bash
    docker compose up --build
    ```
 3. **Access**: Open [http://localhost:3000](http://localhost:3000) in your browser.
+   phpMyAdmin is available at [http://localhost:8080](http://localhost:8080).
+4. **First login**: `admin / admin` — change the password immediately.
 
 ---
 
@@ -68,7 +76,14 @@ SmartStock HR uses a **3-Tier Enterprise Architecture**:
 
 - **"Live Database Inactive"**: Ensure the Docker container `smartstock-db` is healthy.
 - **AI Assistant not responding**: Verify your `API_KEY` in the `.env` file.
-- **Sync Errors**: The system is now standalone; ensure your local network or firewall is not blocking requests to the Node.js API.
+- **License keeps rejecting**: `LICENSE_SECRET` must be the *same value* in
+  the server environment and when running `generate_license.js`. Default is
+  `smartstock_enterprise_master_key_2025` — change it in production.
+- **Sync Errors**: The system is standalone; ensure your local network or firewall
+  is not blocking requests to the Node.js API on port 3000.
+- **Local dev (no Docker)**: Vite serves the UI on `:5173` and proxies `/api`
+  to `:3000` where `node server.js` runs. Production single-port mode
+  (`:3000`) requires `npm run build` first so the bundle exists in `dist/`.
 
 ---
 *SmartStock HR Enterprise v1.0.0 - Built for Modern Workforce Management.*

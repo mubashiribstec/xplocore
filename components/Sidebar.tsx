@@ -101,7 +101,7 @@ const Sidebar: React.FC<SidebarProps> = ({
     {
       title: 'Infrastructure',
       items: [
-        { id: 'departments', icon: 'fa-building', label: 'Departments', permission: 'sys.locations' },
+        { id: 'departments', icon: 'fa-building', label: 'Departments', permission: 'hr.departments' },
         { id: 'suppliers', icon: 'fa-truck-loading', label: 'Suppliers', permission: 'sys.suppliers' },
         { id: 'licenses', icon: 'fa-key', label: 'Software Licenses', permission: 'sys.licenses' },
       ]

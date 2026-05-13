@@ -21,7 +21,6 @@ COPY package.json package-lock.json* ./
 RUN npm install --omit=dev
 
 COPY server.js ./
-COPY services ./services
 
 COPY --from=builder /app/dist ./dist
 

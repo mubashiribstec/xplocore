@@ -1,1 +1,222 @@
-˚‡⁄µ¶⁄±‚'äÿöñ,⁄∂*'~ä“ô™ÌJ⁄ê˙Ë
+-- SmartStock HR Enterprise - MariaDB bootstrap schema.
+-- Loaded automatically by the `db` service in docker-compose.yml.
+-- The Express server also creates these tables on startup via initializeDb()
+-- using IF NOT EXISTS, so this file and server.js stay safely in sync.
+
+CREATE DATABASE IF NOT EXISTS smartstock;
+USE smartstock;
+
+CREATE TABLE IF NOT EXISTS settings (
+  id VARCHAR(50) PRIMARY KEY,
+  software_name VARCHAR(255) DEFAULT 'SmartStock Enterprise',
+  primary_color VARCHAR(50) DEFAULT 'indigo',
+  license_key TEXT,
+  license_expiry DATE,
+  system_id VARCHAR(100),
+  software_description TEXT,
+  software_logo VARCHAR(255) DEFAULT 'fa-user-shield',
+  min_checkout_hours DECIMAL(4,2) DEFAULT 0.5
+);
+
+CREATE TABLE IF NOT EXISTS users (
+  id VARCHAR(50) PRIMARY KEY,
+  username VARCHAR(50) UNIQUE,
+  password VARCHAR(100),
+  role VARCHAR(20),
+  full_name VARCHAR(100),
+  department VARCHAR(100),
+  is_active BOOLEAN DEFAULT TRUE,
+  shift_start_time VARCHAR(10) DEFAULT '09:00',
+  team_lead_id VARCHAR(50),
+  manager_id VARCHAR(50),
+  joining_date DATE,
+  designation VARCHAR(100)
+);
+
+CREATE TABLE IF NOT EXISTS employees (
+  id VARCHAR(50) PRIMARY KEY,
+  name VARCHAR(100),
+  email VARCHAR(100),
+  department VARCHAR(100),
+  role VARCHAR(100),
+  joining_date DATE,
+  is_active BOOLEAN DEFAULT TRUE,
+  base_salary DECIMAL(15,2) DEFAULT 30000.00,
+  probation_months INT DEFAULT 3,
+  team_lead_id VARCHAR(50),
+  manager_id VARCHAR(50)
+);
+
+CREATE TABLE IF NOT EXISTS items (
+  id VARCHAR(50) PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  model VARCHAR(255),
+  type VARCHAR(100),
+  category VARCHAR(100),
+  purchaseDate DATE,
+  assignmentDate DATE,
+  cost DECIMAL(15,2),
+  serial VARCHAR(100),
+  location VARCHAR(255),
+  department VARCHAR(100),
+  status VARCHAR(50),
+  assignedTo VARCHAR(100),
+  description TEXT,
+  cpu VARCHAR(255),
+  ram VARCHAR(255),
+  storage VARCHAR(255),
+  image VARCHAR(255),
+  supplier VARCHAR(100),
+  specs TEXT,
+  warranty DATE,
+  condition_status VARCHAR(50),
+  next_maintenance DATE,
+  salePrice DECIMAL(15,2),
+  buyerName VARCHAR(255),
+  buyerContact VARCHAR(255),
+  saleDate DATE
+);
+
+CREATE TABLE IF NOT EXISTS departments (
+  id VARCHAR(50) PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  head VARCHAR(100),
+  manager VARCHAR(255),
+  budget_allocated DECIMAL(15,2)
+);
+
+CREATE TABLE IF NOT EXISTS attendance (
+  id VARCHAR(100) PRIMARY KEY,
+  user_id VARCHAR(50),
+  username VARCHAR(100),
+  date DATE,
+  check_in DATETIME,
+  check_out DATETIME,
+  status VARCHAR(20),
+  location VARCHAR(100)
+);
+
+CREATE TABLE IF NOT EXISTS leave_requests (
+  id VARCHAR(50) PRIMARY KEY,
+  user_id VARCHAR(50),
+  username VARCHAR(100),
+  start_date DATE,
+  end_date DATE,
+  leave_type VARCHAR(20),
+  reason TEXT,
+  status VARCHAR(20) DEFAULT 'PENDING'
+);
+
+CREATE TABLE IF NOT EXISTS roles (
+  id VARCHAR(50) PRIMARY KEY,
+  label VARCHAR(100),
+  description TEXT,
+  permissions TEXT,
+  color VARCHAR(50)
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  recipient_id VARCHAR(50),
+  sender_name VARCHAR(100),
+  message TEXT,
+  type VARCHAR(50),
+  is_read BOOLEAN DEFAULT FALSE,
+  timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS budgets (
+  id VARCHAR(50) PRIMARY KEY,
+  person_name VARCHAR(100),
+  total_limit DECIMAL(15,2),
+  spent_amount DECIMAL(15,2),
+  category VARCHAR(100),
+  frequency VARCHAR(20),
+  notes TEXT,
+  department_id VARCHAR(50)
+);
+
+CREATE TABLE IF NOT EXISTS gate_passes (
+  id VARCHAR(50) PRIMARY KEY,
+  type VARCHAR(20),
+  itemId VARCHAR(50),
+  itemName VARCHAR(255),
+  personName VARCHAR(100),
+  contact VARCHAR(100),
+  reason TEXT,
+  date DATE,
+  time VARCHAR(10),
+  expectedReturn DATE,
+  status VARCHAR(20)
+);
+
+CREATE TABLE IF NOT EXISTS movements (
+  id VARCHAR(50) PRIMARY KEY,
+  date DATETIME,
+  item VARCHAR(255),
+  `from` VARCHAR(255),
+  `to` VARCHAR(255),
+  employee VARCHAR(100),
+  department VARCHAR(100),
+  status VARCHAR(50)
+);
+
+CREATE TABLE IF NOT EXISTS suppliers (
+  id VARCHAR(50) PRIMARY KEY,
+  name VARCHAR(255),
+  contact_person VARCHAR(100),
+  phone VARCHAR(50),
+  email VARCHAR(100),
+  address TEXT,
+  category VARCHAR(100),
+  rating INT
+);
+
+CREATE TABLE IF NOT EXISTS maintenance_logs (
+  id VARCHAR(50) PRIMARY KEY,
+  itemId VARCHAR(50),
+  issueType VARCHAR(100),
+  description TEXT,
+  cost DECIMAL(15,2),
+  status VARCHAR(50),
+  isRepairable BOOLEAN,
+  startDate DATE
+);
+
+CREATE TABLE IF NOT EXISTS licenses (
+  id VARCHAR(50) PRIMARY KEY,
+  softwareName VARCHAR(255),
+  keyString VARCHAR(255),
+  seatsTotal INT,
+  seatsUsed INT,
+  expiryDate DATE,
+  supplier VARCHAR(100),
+  cost DECIMAL(15,2)
+);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id VARCHAR(50),
+  action VARCHAR(20),
+  table_name VARCHAR(50),
+  record_id VARCHAR(100),
+  timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Default roles seed (matches PERMISSION_GROUPS in types.ts).
+INSERT IGNORE INTO roles (id, label, description, permissions, color) VALUES
+  ('ADMIN',     'Administrator',  'Full system access',
+     'hr.view,hr.attendance,hr.leaves,hr.salaries,hr.users,hr.departments,inv.view,inv.move,inv.maintenance,inv.procure,inv.budget,sys.suppliers,sys.licenses,system.settings,system.users',
+     'indigo'),
+  ('HR',        'Human Resources','HR operations',
+     'hr.view,hr.attendance,hr.leaves,hr.salaries,hr.users,hr.departments',
+     'emerald'),
+  ('MANAGER',   'Manager',        'Department management',
+     'hr.view,hr.attendance,hr.leaves,inv.view,inv.procure,inv.budget',
+     'amber'),
+  ('TEAM_LEAD', 'Team Lead',      'Team supervision',
+     'hr.view,hr.attendance,hr.leaves,inv.view',
+     'cyan'),
+  ('STAFF',     'Employee',       'Standard operational access',
+     'hr.view',
+     'slate');

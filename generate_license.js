@@ -1,7 +1,9 @@
 const crypto = require('crypto');
 
-// Internal secret for signing activation keys - MUST MATCH server.js
-const LICENSE_SECRET = 'smartstock_core_key_2025';
+// Internal secret for signing activation keys.
+// MUST match LICENSE_SECRET in server.js (same env var, same default).
+// In production, set LICENSE_SECRET in the environment for both processes.
+const LICENSE_SECRET = process.env.LICENSE_SECRET || 'smartstock_enterprise_master_key_2025';
 
 // Helper to generate signature
 const generateSignature = (payload) => crypto.createHmac('sha256', LICENSE_SECRET).update(payload).digest('hex');

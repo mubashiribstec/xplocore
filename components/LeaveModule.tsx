@@ -26,6 +26,8 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, allUsers = [], s
   const [balances, setBalances] = useState<LeaveBalance[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editingLeave, setEditingLeave] = useState<LeaveRequest | null>(null);
   const [formData, setFormData] = useState({
     start_date: '',
@@ -202,6 +204,29 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, allUsers = [], s
     }
   };
 
+  const handleBulkApprove = async (status: 'APPROVED' | 'REJECTED') => {
+    if (selected.size === 0) return;
+    if (!window.confirm(`${status === 'APPROVED' ? 'Approve' : 'Reject'} ${selected.size} request(s)?`)) return;
+    setBulkBusy(true);
+    let failed = 0;
+    for (const id of selected) {
+      const leave = leaves.find(l => l.id === id);
+      if (!leave) continue;
+      try { await handleUpdateStatus(leave, status); }
+      catch (_) { failed++; }
+    }
+    setBulkBusy(false);
+    setSelected(new Set());
+    if (failed === 0) toast.success(`${selected.size} request(s) ${status.toLowerCase()}`);
+    else toast.error(`Failed on ${failed} of ${selected.size}`);
+  };
+
+  const toggleSelect = (id: string) => {
+    const next = new Set(selected);
+    next.has(id) ? next.delete(id) : next.add(id);
+    setSelected(next);
+  };
+
   const isManagement = currentUser.role === UserRole.ADMIN || currentUser.role === UserRole.MANAGER || currentUser.role === UserRole.HR || currentUser.role === UserRole.TEAM_LEAD;
 
   const filteredLeaves = useMemo(() => {
@@ -267,10 +292,27 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, allUsers = [], s
           <h3 className="font-bold text-slate-800 poppins">Leave Ledger</h3>
           <p className="text-[10px] text-slate-400 font-bold uppercase">Decision tracking & history</p>
         </div>
+        {isManagement && selected.size > 0 && (
+          <div className="px-6 py-3 bg-indigo-50/40 border-b border-indigo-100 flex items-center justify-between">
+            <p className="text-xs font-bold text-indigo-700">
+              <i className="fas fa-check-circle mr-2"></i>{selected.size} selected
+            </p>
+            <div className="flex gap-2">
+              <button onClick={() => setSelected(new Set())} className="px-3 py-1.5 bg-white border border-slate-200 text-slate-600 rounded-lg text-[10px] font-bold uppercase">Clear</button>
+              <button onClick={() => handleBulkApprove('REJECTED')} disabled={bulkBusy} className="px-3 py-1.5 bg-rose-600 text-white rounded-lg text-[10px] font-bold uppercase disabled:opacity-50">
+                {bulkBusy ? <i className="fas fa-spinner animate-spin"></i> : <><i className="fas fa-times mr-1"></i> Reject</>}
+              </button>
+              <button onClick={() => handleBulkApprove('APPROVED')} disabled={bulkBusy} className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-[10px] font-bold uppercase disabled:opacity-50">
+                {bulkBusy ? <i className="fas fa-spinner animate-spin"></i> : <><i className="fas fa-check mr-1"></i> Approve</>}
+              </button>
+            </div>
+          </div>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-left">
             <thead>
               <tr className="bg-slate-50 text-slate-500 text-[10px] font-bold uppercase tracking-wider">
+                {isManagement && <th className="pl-6 pr-2 py-5 w-8"></th>}
                 <th className="px-6 py-5">Employee</th>
                 <th className="px-6 py-5">Date Range</th>
                 <th className="px-6 py-5">Days</th>
@@ -291,7 +333,19 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, allUsers = [], s
                 const d = daysBetween(sanitizeDate(leave.start_date), sanitizeDate(leave.end_date));
 
                 return (
-                  <tr key={leave.id} className="hover:bg-slate-50 transition">
+                  <tr key={leave.id} className={`hover:bg-slate-50 transition ${selected.has(leave.id) ? 'bg-indigo-50/30' : ''}`}>
+                    {isManagement && (
+                      <td className="pl-6 pr-2 py-4">
+                        {canApprove ? (
+                          <input
+                            type="checkbox"
+                            className="accent-indigo-600"
+                            checked={selected.has(leave.id)}
+                            onChange={() => toggleSelect(leave.id)}
+                          />
+                        ) : <span className="inline-block w-4" />}
+                      </td>
+                    )}
                     <td className="px-6 py-4 text-xs font-bold text-slate-800">{leave.username}</td>
                     <td className="px-6 py-4 text-xs text-slate-600">{range}</td>
                     <td className="px-6 py-4 text-xs font-bold text-slate-700">{d}</td>
@@ -336,7 +390,7 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, allUsers = [], s
                 );
               })}
               {filteredLeaves.length === 0 && (
-                <tr><td colSpan={7} className="py-16 text-center text-slate-400 italic">No leave records.</td></tr>
+                <tr><td colSpan={isManagement ? 8 : 7} className="py-16 text-center text-slate-400 italic">No leave records.</td></tr>
               )}
             </tbody>
           </table>

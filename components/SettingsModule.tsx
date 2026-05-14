@@ -30,8 +30,52 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
   const [saving, setSaving] = useState(false);
   const [activating, setActivating] = useState(false);
   const [wiping, setWiping] = useState(false);
+  const [smtpTesting, setSmtpTesting] = useState(false);
+  const [smtpTestTo, setSmtpTestTo] = useState('');
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [restoreBusy, setRestoreBusy] = useState(false);
 
   const themeColor = formData.primary_color || 'indigo';
+
+  const handleTestSmtp = async () => {
+    if (!smtpTestTo) { toast.error('Enter a recipient first'); return; }
+    setSmtpTesting(true);
+    try {
+      // Save current SMTP settings so the server uses what's in the form.
+      await apiService.updateSettings(formData);
+      await apiService.testSmtp(smtpTestTo);
+      toast.success('Test email sent');
+    } catch (err: any) {
+      toast.error(err.message || 'SMTP test failed');
+    } finally { setSmtpTesting(false); }
+  };
+
+  const handleBackup = async () => {
+    setBackupBusy(true);
+    try {
+      await apiService.downloadBackup();
+      toast.success('Backup downloaded');
+    } catch (err: any) {
+      toast.error(err.message || 'Backup failed');
+    } finally { setBackupBusy(false); }
+  };
+
+  const handleRestore = async (file: File) => {
+    if (!window.confirm('Restoring will replace ALL current data. Continue?')) return;
+    setRestoreBusy(true);
+    try {
+      const text = await file.text();
+      const backup = JSON.parse(text);
+      const result = await apiService.restoreBackup(backup, true);
+      toast.success(`Restored: ${Object.values(result.restored || {}).reduce((a: any, n: any) => a + n, 0)} rows`);
+      // Settings may have changed; reload them so UI reflects.
+      const fresh = await apiService.getSettings();
+      onUpdate(fresh);
+      setFormData(fresh);
+    } catch (err: any) {
+      toast.error(err.message || 'Restore failed');
+    } finally { setRestoreBusy(false); }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -174,6 +218,67 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
           </div>
         </form>
 
+        {/* SMTP / Email */}
+        <div className="bg-white rounded-[32px] border border-slate-100 shadow-sm overflow-hidden">
+          <div className="p-8 border-b border-slate-50 flex items-center gap-4">
+             <div className="w-12 h-12 bg-blue-50 rounded-2xl flex items-center justify-center text-blue-600 border border-blue-100">
+                <i className="fas fa-envelope"></i>
+             </div>
+             <div>
+                <h3 className="text-xl font-bold text-slate-800">Email (SMTP)</h3>
+                <p className="text-xs text-slate-400 font-bold uppercase tracking-widest">Password reset & outbound notifications</p>
+             </div>
+          </div>
+          <div className="p-8 space-y-5">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="md:col-span-2 space-y-1.5">
+                <label className="text-xs font-bold text-slate-500">SMTP Host</label>
+                <input type="text" value={formData.smtp_host || ''} onChange={e => setFormData({ ...formData, smtp_host: e.target.value })} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" placeholder="smtp.gmail.com" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-500">Port</label>
+                <input type="number" value={formData.smtp_port ?? 587} onChange={e => setFormData({ ...formData, smtp_port: Number(e.target.value) })} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold" />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-500">Username</label>
+                <input type="text" value={formData.smtp_user || ''} onChange={e => setFormData({ ...formData, smtp_user: e.target.value })} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-500">Password</label>
+                <input type="password" value={formData.smtp_password || ''} onChange={e => setFormData({ ...formData, smtp_password: e.target.value })} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-mono" placeholder="Leave as •••• to keep current" />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="md:col-span-2 space-y-1.5">
+                <label className="text-xs font-bold text-slate-500">From address</label>
+                <input type="text" value={formData.smtp_from || ''} onChange={e => setFormData({ ...formData, smtp_from: e.target.value })} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" placeholder='"SmartStock" <no-reply@company.com>' />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-500">Secure (TLS)</label>
+                <button
+                  type="button"
+                  onClick={() => setFormData({ ...formData, smtp_secure: !formData.smtp_secure })}
+                  className={`w-full px-4 py-3 rounded-xl font-bold text-sm ${formData.smtp_secure ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-50 text-slate-500 border border-slate-200'}`}
+                >
+                  {formData.smtp_secure ? 'ON (465)' : 'OFF (STARTTLS)'}
+                </button>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-500">Public URL (for password-reset links)</label>
+              <input type="text" value={formData.public_url || ''} onChange={e => setFormData({ ...formData, public_url: e.target.value })} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" placeholder="https://hr.company.com" />
+            </div>
+            <div className="pt-3 border-t border-slate-50 flex flex-col md:flex-row gap-3">
+              <input type="email" value={smtpTestTo} onChange={e => setSmtpTestTo(e.target.value)} className="flex-1 px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl text-sm" placeholder="test-recipient@example.com" />
+              <button type="button" onClick={handleTestSmtp} disabled={smtpTesting} className="px-6 py-3 bg-blue-600 text-white rounded-xl font-bold text-sm hover:bg-blue-700 disabled:opacity-50">
+                {smtpTesting ? <i className="fas fa-spinner animate-spin"></i> : 'Send test email'}
+              </button>
+            </div>
+          </div>
+        </div>
+
         {/* License */}
         <div className="bg-white rounded-[32px] border border-slate-100 shadow-sm overflow-hidden">
            <div className="p-8 border-b border-slate-100 flex items-center gap-4 bg-indigo-50/20">
@@ -271,6 +376,61 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
                 className="w-full py-3 bg-slate-50 text-amber-600 rounded-2xl font-bold text-xs hover:bg-amber-50 transition border border-amber-100"
             >
                 Open Audit Log Viewer
+            </button>
+        </div>
+
+        <div className="bg-white p-8 rounded-[32px] border border-slate-100 shadow-sm">
+            <div className="flex items-center gap-4 mb-6">
+                <div className="w-10 h-10 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center">
+                    <i className="fas fa-database"></i>
+                </div>
+                <div>
+                    <h4 className="font-bold text-slate-800">Backup & Restore</h4>
+                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Full JSON snapshot</p>
+                </div>
+            </div>
+            <p className="text-xs text-slate-500 leading-relaxed mb-4">
+                Download a complete snapshot of every table, or upload a previous backup to restore.
+            </p>
+            <div className="space-y-3">
+              <button
+                  onClick={handleBackup}
+                  disabled={backupBusy}
+                  className="w-full py-3 bg-blue-50 text-blue-600 rounded-2xl font-bold text-xs hover:bg-blue-100 transition border border-blue-100 disabled:opacity-50"
+              >
+                  {backupBusy ? <i className="fas fa-spinner animate-spin"></i> : <><i className="fas fa-download mr-2"></i> Download backup (.json)</>}
+              </button>
+              <label className="block w-full py-3 bg-amber-50 text-amber-700 rounded-2xl font-bold text-xs hover:bg-amber-100 transition border border-amber-100 text-center cursor-pointer disabled:opacity-50">
+                {restoreBusy ? <i className="fas fa-spinner animate-spin"></i> : <><i className="fas fa-upload mr-2"></i> Restore from backup</>}
+                <input
+                  type="file"
+                  accept="application/json"
+                  className="hidden"
+                  disabled={restoreBusy}
+                  onChange={e => { const f = e.target.files?.[0]; if (f) handleRestore(f); e.target.value = ''; }}
+                />
+              </label>
+            </div>
+        </div>
+
+        <div className="bg-white p-8 rounded-[32px] border border-slate-100 shadow-sm">
+            <div className="flex items-center gap-4 mb-6">
+                <div className="w-10 h-10 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center">
+                    <i className="fas fa-heartbeat"></i>
+                </div>
+                <div>
+                    <h4 className="font-bold text-slate-800">System Health</h4>
+                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">DB, runtime & SMTP</p>
+                </div>
+            </div>
+            <p className="text-xs text-slate-500 leading-relaxed mb-4">
+                Live row counts, DB size, process uptime, SMTP status.
+            </p>
+            <button
+                onClick={() => onNavigate?.('system-health')}
+                className="w-full py-3 bg-slate-50 text-emerald-600 rounded-2xl font-bold text-xs hover:bg-emerald-50 transition border border-emerald-100"
+            >
+                Open System Health
             </button>
         </div>
 

@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const rateLimit = require('express-rate-limit');
+const nodemailer = require('nodemailer');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -68,7 +69,54 @@ let MEMORY_CACHE = {
   working_hours_end: '17:00',
   currency_symbol: 'Rs.',
   timezone: 'UTC',
-  default_leave_days: 20
+  default_leave_days: 20,
+  smtp_host: null,
+  smtp_port: 587,
+  smtp_secure: false,
+  smtp_user: null,
+  smtp_password: null,
+  smtp_from: null,
+  public_url: null
+};
+
+// Keys that contain secrets — never returned by /settings.
+const REDACTED_SETTINGS_KEYS = ['smtp_password'];
+
+const publicSettings = (s) => {
+  const out = { ...s };
+  for (const k of REDACTED_SETTINGS_KEYS) {
+    if (out[k]) out[k] = '••••••';
+  }
+  return out;
+};
+
+// --- Mailer (uses settings from MEMORY_CACHE; null transporter if not configured) ---
+let mailerTransport = null;
+let mailerSig = '';
+const buildMailerKey = () =>
+  `${MEMORY_CACHE.smtp_host || ''}|${MEMORY_CACHE.smtp_port || ''}|${MEMORY_CACHE.smtp_user || ''}|${MEMORY_CACHE.smtp_secure ? '1' : '0'}|${MEMORY_CACHE.smtp_password ? 'pw' : ''}`;
+const getMailer = () => {
+  const key = buildMailerKey();
+  if (!MEMORY_CACHE.smtp_host) { mailerTransport = null; mailerSig = key; return null; }
+  if (mailerTransport && mailerSig === key) return mailerTransport;
+  mailerTransport = nodemailer.createTransport({
+    host: MEMORY_CACHE.smtp_host,
+    port: Number(MEMORY_CACHE.smtp_port) || 587,
+    secure: !!MEMORY_CACHE.smtp_secure,
+    auth: MEMORY_CACHE.smtp_user
+      ? { user: MEMORY_CACHE.smtp_user, pass: MEMORY_CACHE.smtp_password || '' }
+      : undefined
+  });
+  mailerSig = key;
+  return mailerTransport;
+};
+const sendMail = async ({ to, subject, html, text }) => {
+  const m = getMailer();
+  if (!m) throw new Error('SMTP not configured');
+  return m.sendMail({
+    from: MEMORY_CACHE.smtp_from || MEMORY_CACHE.smtp_user || 'no-reply@localhost',
+    to, subject, html, text
+  });
 };
 
 // --- License ---
@@ -161,7 +209,14 @@ const initializeDb = async () => {
       working_hours_end VARCHAR(5) DEFAULT '17:00',
       currency_symbol VARCHAR(10) DEFAULT 'Rs.',
       timezone VARCHAR(50) DEFAULT 'UTC',
-      default_leave_days INT DEFAULT 20
+      default_leave_days INT DEFAULT 20,
+      smtp_host VARCHAR(255),
+      smtp_port INT DEFAULT 587,
+      smtp_secure BOOLEAN DEFAULT FALSE,
+      smtp_user VARCHAR(255),
+      smtp_password VARCHAR(255),
+      smtp_from VARCHAR(255),
+      public_url VARCHAR(255)
     )`);
 
     // Forward-migration: add new columns to settings if upgrading from older schema.
@@ -170,7 +225,14 @@ const initializeDb = async () => {
       ['working_hours_end',   "VARCHAR(5) DEFAULT '17:00'"],
       ['currency_symbol',     "VARCHAR(10) DEFAULT 'Rs.'"],
       ['timezone',            "VARCHAR(50) DEFAULT 'UTC'"],
-      ['default_leave_days',  'INT DEFAULT 20']
+      ['default_leave_days',  'INT DEFAULT 20'],
+      ['smtp_host',           'VARCHAR(255)'],
+      ['smtp_port',           'INT DEFAULT 587'],
+      ['smtp_secure',         'BOOLEAN DEFAULT FALSE'],
+      ['smtp_user',           'VARCHAR(255)'],
+      ['smtp_password',       'VARCHAR(255)'],
+      ['smtp_from',           'VARCHAR(255)'],
+      ['public_url',          'VARCHAR(255)']
     ];
     for (const [col, type] of settingsExtraCols) {
       await conn.query(`ALTER TABLE settings ADD COLUMN ${col} ${type}`).catch(() => {});
@@ -195,6 +257,8 @@ const initializeDb = async () => {
     // Forward-migration: add new user columns if upgrading.
     await conn.query("ALTER TABLE users ADD COLUMN email VARCHAR(150)").catch(() => {});
     await conn.query("ALTER TABLE users ADD COLUMN force_password_change BOOLEAN DEFAULT FALSE").catch(() => {});
+    await conn.query("ALTER TABLE users ADD COLUMN password_reset_token VARCHAR(80)").catch(() => {});
+    await conn.query("ALTER TABLE users ADD COLUMN password_reset_expires DATETIME").catch(() => {});
 
     await conn.query(`CREATE TABLE IF NOT EXISTS employees (
       id VARCHAR(50) PRIMARY KEY,
@@ -491,13 +555,15 @@ app.get('/health', async (req, res) => {
   });
 });
 
-apiRouter.get('/settings', (req, res) => res.json(MEMORY_CACHE));
+apiRouter.get('/settings', (req, res) => res.json(publicSettings(MEMORY_CACHE)));
 
 const ALLOWED_SETTINGS_KEYS = [
   'software_name', 'primary_color', 'license_key', 'license_expiry',
   'software_description', 'software_logo', 'min_checkout_hours',
   'working_hours_start', 'working_hours_end',
-  'currency_symbol', 'timezone', 'default_leave_days'
+  'currency_symbol', 'timezone', 'default_leave_days',
+  'smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_password',
+  'smtp_from', 'public_url'
 ];
 
 apiRouter.post('/settings', writeLimiter, async (req, res) => {
@@ -508,6 +574,10 @@ apiRouter.post('/settings', writeLimiter, async (req, res) => {
       const v = verifyLicense(license_key, MEMORY_CACHE.system_id);
       if (!v.valid) return res.status(400).json({ error: `Verification Failed: ${v.error}` });
       req.body.license_expiry = v.payload.expiry;
+    }
+    // Don't overwrite secrets with the redaction placeholder.
+    for (const k of REDACTED_SETTINGS_KEYS) {
+      if (req.body[k] === '••••••' || req.body[k] === undefined) delete req.body[k];
     }
     conn = await pool.getConnection();
     const updates = Object.keys(req.body).filter(k => ALLOWED_SETTINGS_KEYS.includes(k));
@@ -572,6 +642,81 @@ apiRouter.post('/init-db', async (req, res) => {
     await initializeDb();
     res.json({ success: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// --- Forgot password (public, rate-limited) ---
+const forgotLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  message: { error: 'Too many password reset attempts. Try again in an hour.' }
+});
+
+apiRouter.post('/forgot-password', forgotLimiter, async (req, res) => {
+  const { username, email } = req.body || {};
+  // Always answer 200 with a generic message so we don't leak which usernames exist.
+  const generic = { success: true, message: 'If the account exists, a reset link has been sent.' };
+  if (!username && !email) return res.json(generic);
+
+  let conn;
+  try {
+    conn = await pool.getConnection();
+    const rows = await conn.query(
+      'SELECT id, username, email FROM users WHERE (username = ? OR email = ?) AND is_active = TRUE',
+      [username || '', email || '']
+    );
+    if (rows.length === 0) return res.json(generic);
+    const user = rows[0];
+    if (!user.email) return res.json(generic); // can't email them, fail silently
+
+    const token = crypto.randomBytes(24).toString('hex');
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1h
+    await conn.query(
+      'UPDATE users SET password_reset_token = ?, password_reset_expires = ? WHERE id = ?',
+      [token, expiresAt, user.id]
+    );
+
+    const base = MEMORY_CACHE.public_url || `${req.protocol}://${req.get('host')}`;
+    const link = `${base.replace(/\/$/, '')}/reset?token=${token}`;
+    try {
+      await sendMail({
+        to: user.email,
+        subject: `${MEMORY_CACHE.software_name || 'SmartStock'} password reset`,
+        text: `Open this link to choose a new password (valid for 1 hour): ${link}`,
+        html: `<p>Open this link to choose a new password (valid for 1 hour):</p><p><a href="${link}">${link}</a></p>`
+      });
+    } catch (e) {
+      // SMTP not configured / unreachable — log and still return generic.
+      console.warn('[forgot-password] sendMail failed:', e.message);
+    }
+    res.json(generic);
+  } catch (e) {
+    res.json(generic);
+  } finally { if (conn) conn.release(); }
+});
+
+apiRouter.post('/reset-password', forgotLimiter, async (req, res) => {
+  const { token, newPassword } = req.body || {};
+  if (!token || !newPassword) return res.status(400).json({ error: 'Token and new password required' });
+  if (String(newPassword).length < 6) return res.status(400).json({ error: 'New password must be at least 6 characters' });
+
+  let conn;
+  try {
+    conn = await pool.getConnection();
+    const rows = await conn.query(
+      'SELECT id FROM users WHERE password_reset_token = ? AND password_reset_expires > NOW() AND is_active = TRUE',
+      [token]
+    );
+    if (rows.length === 0) return res.status(400).json({ error: 'Invalid or expired token' });
+    const hash = await bcrypt.hash(String(newPassword), 10);
+    await conn.query(
+      'UPDATE users SET password = ?, password_reset_token = NULL, password_reset_expires = NULL, force_password_change = 0 WHERE id = ?',
+      [hash, rows[0].id]
+    );
+    await logAudit(rows[0].id, 'UPDATE', 'users', rows[0].id);
+    res.json({ success: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  } finally { if (conn) conn.release(); }
 });
 
 // ============================================================
@@ -676,6 +821,233 @@ apiRouter.get('/leave-balances/:userId', async (req, res) => {
   finally { if (conn) conn.release(); }
 });
 
+// --- SMTP test (admin) ---
+apiRouter.post('/smtp/test', writeLimiter, async (req, res) => {
+  if (req.user.role !== 'ADMIN') return res.status(403).json({ error: 'Admin access required' });
+  const { to } = req.body || {};
+  if (!to) return res.status(400).json({ error: 'Recipient required' });
+  try {
+    await sendMail({
+      to,
+      subject: `${MEMORY_CACHE.software_name || 'SmartStock'} — SMTP test`,
+      text: 'SMTP is working.',
+      html: '<p><b>SMTP is working.</b></p>'
+    });
+    res.json({ success: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// --- System info (admin) ---
+apiRouter.get('/system-info', async (req, res) => {
+  if (req.user.role !== 'ADMIN') return res.status(403).json({ error: 'Admin access required' });
+  let conn;
+  try {
+    conn = await pool.getConnection();
+    const tables = [
+      'settings','users','employees','items','departments','attendance',
+      'leave_requests','leave_balances','roles','notifications','budgets',
+      'gate_passes','movements','suppliers','maintenance_logs','licenses',
+      'audit_logs','salary_history','attendance_delete_requests'
+    ];
+    const counts = {};
+    for (const t of tables) {
+      try {
+        const r = await conn.query(`SELECT COUNT(*) AS c FROM \`${t}\``);
+        counts[t] = Number(r[0].c);
+      } catch (_) { counts[t] = null; }
+    }
+    const sizeRows = await conn.query(
+      `SELECT SUM(data_length + index_length) AS bytes
+       FROM information_schema.tables WHERE table_schema = DATABASE()`
+    );
+    res.json({
+      counts,
+      db_bytes: Number(sizeRows[0]?.bytes || 0),
+      node: process.version,
+      uptime_seconds: Math.floor(process.uptime()),
+      memory: process.memoryUsage(),
+      env: NODE_ENV,
+      smtp_configured: !!MEMORY_CACHE.smtp_host,
+      system_id: MEMORY_CACHE.system_id,
+      software_name: MEMORY_CACHE.software_name,
+      license_expiry: MEMORY_CACHE.license_expiry,
+      server_time: new Date().toISOString()
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  } finally { if (conn) conn.release(); }
+});
+
+// --- CSV import (admin) ---
+// Body: { csv: string }. First non-empty line is the header row; subsequent
+// rows are inserted with REPLACE INTO. Any row missing an `id` gets one auto-generated.
+const IMPORTABLE_MODULES = new Set([
+  'employees','users','departments','items','budgets','gate_passes',
+  'movements','suppliers','maintenance_logs','licenses','leave_requests'
+]);
+const parseCsv = (text) => {
+  const lines = String(text).replace(/\r\n?/g, '\n').split('\n').filter(l => l.length);
+  if (lines.length === 0) return { headers: [], rows: [] };
+  const parseLine = (line) => {
+    const out = []; let cur = ''; let inQ = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (inQ) {
+        if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+        else if (ch === '"') inQ = false;
+        else cur += ch;
+      } else {
+        if (ch === ',') { out.push(cur); cur = ''; }
+        else if (ch === '"') inQ = true;
+        else cur += ch;
+      }
+    }
+    out.push(cur);
+    return out;
+  };
+  const headers = parseLine(lines[0]).map(h => h.trim());
+  const rows = lines.slice(1).map(parseLine).map(arr => {
+    const o = {};
+    headers.forEach((h, i) => { o[h] = arr[i] ?? ''; });
+    return o;
+  });
+  return { headers, rows };
+};
+
+apiRouter.post('/:module/import', writeLimiter, async (req, res) => {
+  if (req.user.role !== 'ADMIN') return res.status(403).json({ error: 'Admin access required' });
+  const { module } = req.params;
+  if (!IMPORTABLE_MODULES.has(module)) return res.status(404).json({ error: 'Module not importable' });
+  const { csv } = req.body || {};
+  if (!csv) return res.status(400).json({ error: 'csv body field required' });
+
+  const { headers, rows } = parseCsv(csv);
+  if (!headers.length || !rows.length) return res.status(400).json({ error: 'No data rows found' });
+  if (!headers.includes('id') && module !== 'users') {
+    // we'll auto-generate id below
+  }
+
+  let conn;
+  let inserted = 0, failed = 0; const errors = [];
+  try {
+    conn = await pool.getConnection();
+    for (const row of rows) {
+      try {
+        const data = { ...row };
+        // Coerce empty-string to null so DEFAULTs apply.
+        for (const k of Object.keys(data)) if (data[k] === '') data[k] = null;
+        if (!data.id) data.id = `${module.toUpperCase().slice(0, 3)}-${Date.now()}-${inserted}`;
+
+        if (module === 'users') {
+          if (!data.password) throw new Error('Password required for users');
+          data.password = await bcrypt.hash(String(data.password), 10);
+        }
+
+        const keys = Object.keys(data);
+        if (keys.length === 0) { failed++; continue; }
+        const sql = `REPLACE INTO \`${module}\` (${keys.map(k => `\`${k}\``).join(',')}) VALUES (${keys.map(() => '?').join(',')})`;
+        await conn.query(sql, keys.map(k => data[k]));
+        inserted++;
+      } catch (e) {
+        failed++;
+        if (errors.length < 10) errors.push(e.message);
+      }
+    }
+    await logAudit(req.user.id, 'IMPORT', module, `+${inserted}/-${failed}`);
+    res.json({ success: true, inserted, failed, errors });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  } finally { if (conn) conn.release(); }
+});
+
+// --- JSON backup / restore (admin) ---
+const BACKUPABLE_TABLES = [
+  'settings','users','employees','items','departments','attendance',
+  'leave_requests','leave_balances','roles','notifications','budgets',
+  'gate_passes','movements','suppliers','maintenance_logs','licenses',
+  'salary_history','attendance_delete_requests','audit_logs'
+];
+
+apiRouter.get('/backup', async (req, res) => {
+  if (req.user.role !== 'ADMIN') return res.status(403).json({ error: 'Admin access required' });
+  let conn;
+  try {
+    conn = await pool.getConnection();
+    const data = {};
+    for (const t of BACKUPABLE_TABLES) {
+      try {
+        const rows = await conn.query(`SELECT * FROM \`${t}\``);
+        // Strip sensitive fields from users.
+        data[t] = Array.from(rows).map(r => {
+          if (t === 'users') {
+            const { password_reset_token, password_reset_expires, ...rest } = r;
+            return rest;
+          }
+          return r;
+        });
+      } catch (_) { data[t] = []; }
+    }
+    await logAudit(req.user.id, 'EXPORT', 'backup', BACKUPABLE_TABLES.length);
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="smartstock-backup-${new Date().toISOString().split('T')[0]}.json"`
+    );
+    res.send(JSON.stringify({
+      meta: { exported_at: new Date().toISOString(), software_name: MEMORY_CACHE.software_name, system_id: MEMORY_CACHE.system_id, version: 1 },
+      data
+    }, (_, v) => typeof v === 'bigint' ? v.toString() : v, 2));
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  } finally { if (conn) conn.release(); }
+});
+
+apiRouter.post('/restore', writeLimiter, async (req, res) => {
+  if (req.user.role !== 'ADMIN') return res.status(403).json({ error: 'Admin access required' });
+  const { backup, wipe = true } = req.body || {};
+  if (!backup || !backup.data) return res.status(400).json({ error: 'Invalid backup payload' });
+
+  let conn;
+  let restored = {};
+  try {
+    conn = await pool.getConnection();
+    // Disable FK checks during the restore for ordering safety; MariaDB default
+    // doesn't enforce FKs anyway since we didn't declare any, but it's a
+    // defensive line for future migrations.
+    await conn.query('SET FOREIGN_KEY_CHECKS = 0');
+    for (const t of BACKUPABLE_TABLES) {
+      const rows = backup.data[t];
+      if (!Array.isArray(rows)) continue;
+      if (wipe) await conn.query(`DELETE FROM \`${t}\``);
+      let n = 0;
+      for (const row of rows) {
+        try {
+          const data = { ...row };
+          for (const k of Object.keys(data)) if (data[k] === undefined) delete data[k];
+          if (!Object.keys(data).length) continue;
+          const keys = Object.keys(data);
+          const sql = `REPLACE INTO \`${t}\` (${keys.map(k => `\`${k}\``).join(',')}) VALUES (${keys.map(() => '?').join(',')})`;
+          await conn.query(sql, keys.map(k => data[k]));
+          n++;
+        } catch (_) { /* skip bad row */ }
+      }
+      restored[t] = n;
+    }
+    await conn.query('SET FOREIGN_KEY_CHECKS = 1');
+
+    // Re-load settings cache.
+    const rows = await conn.query("SELECT * FROM settings WHERE id = 'GLOBAL'");
+    if (rows.length) MEMORY_CACHE = { ...MEMORY_CACHE, ...rows[0] };
+
+    await logAudit(req.user.id, 'IMPORT', 'restore', JSON.stringify(restored));
+    res.json({ success: true, restored });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  } finally { if (conn) conn.release(); }
+});
+
 apiRouter.post('/leave-balances', writeLimiter, async (req, res) => {
   let conn;
   try {
@@ -707,6 +1079,49 @@ apiRouter.get('/notifications', async (req, res) => {
       [userId]
     );
     res.json(Array.from(rows));
+  } catch (e) { res.status(500).json({ error: e.message }); }
+  finally { if (conn) conn.release(); }
+});
+
+apiRouter.post('/notifications', writeLimiter, async (req, res) => {
+  let conn;
+  try {
+    const { recipient_id, sender_name, message, type } = req.body || {};
+    if (!recipient_id || !message)
+      return res.status(400).json({ error: 'recipient_id and message required' });
+    conn = await pool.getConnection();
+    await conn.query(
+      'INSERT INTO notifications (recipient_id, sender_name, message, type, is_read) VALUES (?, ?, ?, ?, 0)',
+      [recipient_id, sender_name || '', message, type || 'INFO']
+    );
+    // Best-effort email: only if SMTP configured AND recipient has an email.
+    if (MEMORY_CACHE.smtp_host) {
+      try {
+        const ur = await conn.query('SELECT email, full_name FROM users WHERE id = ?', [recipient_id]);
+        if (ur.length && ur[0].email) {
+          await sendMail({
+            to: ur[0].email,
+            subject: `${MEMORY_CACHE.software_name || 'SmartStock'}: ${type || 'notification'}`,
+            text: message,
+            html: `<p>${message}</p><p style="color:#94a3b8">— ${sender_name || 'System'}</p>`
+          });
+        }
+      } catch (_) { /* email failures are non-fatal */ }
+    }
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+  finally { if (conn) conn.release(); }
+});
+
+apiRouter.post('/notifications/clear-read', writeLimiter, async (req, res) => {
+  let conn;
+  try {
+    conn = await pool.getConnection();
+    await conn.query(
+      'DELETE FROM notifications WHERE recipient_id = ? AND is_read = 1',
+      [req.user.id]
+    );
+    res.json({ success: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
   finally { if (conn) conn.release(); }
 });

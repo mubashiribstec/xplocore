@@ -1,7 +1,8 @@
 
 import {
   User, Role, Department, SystemSettings, PersonalBudget, Employee,
-  AttendanceRecord, LeaveRequest, Notification, AuditLogEntry, LeaveBalance
+  AttendanceRecord, LeaveRequest, Notification, AuditLogEntry, LeaveBalance,
+  SystemInfo
 } from './types.ts';
 import { dbService } from './db.ts';
 
@@ -211,5 +212,59 @@ export const apiService = {
   async getGatePasses(): Promise<any[]> { return this.get('gate_passes'); },
 
   async genericSave(endpoint: string, data: any) { return this.post(endpoint, data); },
-  async genericDelete(endpoint: string, id: any) { return this.del(endpoint, id); }
+  async genericDelete(endpoint: string, id: any) { return this.del(endpoint, id); },
+
+  // --- Password reset (public) ---
+  async forgotPassword(username: string, email: string) {
+    const res = await fetch(`${API_BASE}/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, email })
+    });
+    return res.json().catch(() => ({}));
+  },
+  async resetPassword(token: string, newPassword: string) {
+    const res = await fetch(`${API_BASE}/reset-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, newPassword })
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Reset failed');
+    }
+    return res.json();
+  },
+
+  // --- CSV import (admin) ---
+  async importCsv(module: string, csv: string): Promise<{ inserted: number; failed: number; errors: string[] }> {
+    return this.post(`${module}/import`, { csv });
+  },
+
+  // --- JSON backup / restore ---
+  async downloadBackup(): Promise<void> {
+    const res = await fetch(`${API_BASE}/backup`, { headers: getHeaders() });
+    if (!res.ok) throw new Error('Backup failed');
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `smartstock-backup-${new Date().toISOString().split('T')[0]}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  },
+  async restoreBackup(backup: any, wipe = true) {
+    return this.post('restore', { backup, wipe });
+  },
+
+  // --- System info + SMTP test (admin) ---
+  async getSystemInfo(): Promise<SystemInfo> {
+    const res = await fetch(`${API_BASE}/system-info`, { headers: getHeaders() });
+    return parseResponse(res);
+  },
+  async testSmtp(to: string) { return this.post('smtp/test', { to }); },
+
+  async clearReadNotifications() { return this.post('notifications/clear-read', {}); }
 };

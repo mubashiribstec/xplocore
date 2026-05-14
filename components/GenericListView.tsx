@@ -1,5 +1,7 @@
 
-import React from 'react';
+import React, { useMemo, useState } from 'react';
+import toast from 'react-hot-toast';
+import { apiService } from '../api.ts';
 
 interface GenericListViewProps {
   title: string;
@@ -10,43 +12,127 @@ interface GenericListViewProps {
   onView?: (item: any) => void;
   onEdit?: (item: any) => void;
   onDelete?: (item: any) => void;
+  /** Enables CSV import + export + bulk delete buttons. Must be a real server module. */
+  module?: string;
+  /** Whether the current user can import (admin only on the server). */
+  canImport?: boolean;
+  /** Called after a successful import / bulk delete to refresh data. */
+  onUpdate?: () => void;
+  /** Plug in extra columns to show — e.g. computed status from the parent. */
+  currencySymbol?: string;
 }
 
-const GenericListView: React.FC<GenericListViewProps> = ({ title, icon, items, columns, onAdd, onView, onEdit, onDelete }) => {
+const GenericListView: React.FC<GenericListViewProps> = ({
+  title, icon, items, columns, onAdd, onView, onEdit, onDelete,
+  module, canImport, onUpdate, currencySymbol = 'Rs.'
+}) => {
+  const [search, setSearch] = useState('');
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [importing, setImporting] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+
+  const filteredItems = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter(i =>
+      columns.some(c => String(i?.[c] ?? '').toLowerCase().includes(q))
+    );
+  }, [items, columns, search]);
+
+  const allSelectedOnPage = filteredItems.length > 0 && filteredItems.every(i => selected.has(i.id));
+
+  const toggleOne = (id: string) => {
+    const next = new Set(selected);
+    next.has(id) ? next.delete(id) : next.add(id);
+    setSelected(next);
+  };
+  const togglePage = () => {
+    if (allSelectedOnPage) {
+      const next = new Set(selected);
+      filteredItems.forEach(i => next.delete(i.id));
+      setSelected(next);
+    } else {
+      const next = new Set(selected);
+      filteredItems.forEach(i => i.id && next.add(i.id));
+      setSelected(next);
+    }
+  };
+  const clearSelection = () => setSelected(new Set());
+
+  const handleBulkDelete = async () => {
+    if (!module || selected.size === 0) return;
+    if (!window.confirm(`Delete ${selected.size} ${title.toLowerCase()} record(s)? This cannot be undone.`)) return;
+    setBulkDeleting(true);
+    let failed = 0;
+    for (const id of selected) {
+      try { await apiService.genericDelete(module, id); }
+      catch (_) { failed++; }
+    }
+    setBulkDeleting(false);
+    clearSelection();
+    if (failed === 0) toast.success(`Deleted ${selected.size} record(s)`);
+    else toast.error(`Deleted ${selected.size - failed} of ${selected.size}; ${failed} failed`);
+    onUpdate?.();
+  };
+
+  const handleExport = async () => {
+    if (!module) return;
+    try {
+      await apiService.exportCsv(module);
+      toast.success('Export downloaded');
+    } catch (err: any) {
+      toast.error(err.message || 'Export failed');
+    }
+  };
+
+  const handleImport = async (file: File) => {
+    if (!module) return;
+    setImporting(true);
+    try {
+      const text = await file.text();
+      const r = await apiService.importCsv(module, text);
+      if (r.failed > 0) {
+        toast(`${r.inserted} imported, ${r.failed} failed`, { icon: '⚠️' });
+        if (r.errors?.length) console.warn('CSV import errors:', r.errors);
+      } else {
+        toast.success(`${r.inserted} rows imported`);
+      }
+      onUpdate?.();
+    } catch (err: any) {
+      toast.error(err.message || 'Import failed');
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const formatValue = (item: any, col: string, val: any) => {
-    // Handling is_active boolean column
     if (col === 'is_active') {
-      const active = val !== false;
+      const active = val !== false && val !== 0 && val !== '0';
       return (
         <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase border ${active ? 'bg-emerald-50 text-emerald-600 border-emerald-100' : 'bg-rose-50 text-rose-600 border-rose-100'}`}>
           {active ? 'Active' : 'Disabled'}
         </span>
       );
     }
-
-    // Special handling for audit logs details
     if (col === 'details' && typeof val === 'string') {
-        try {
-            const parsed = JSON.parse(val);
-            return <span className="text-[10px] text-slate-400 truncate max-w-[200px] block">{JSON.stringify(parsed)}</span>;
-        } catch (e) { return val; }
+      try {
+        const parsed = JSON.parse(val);
+        return <span className="text-[10px] text-slate-400 truncate max-w-[200px] block">{JSON.stringify(parsed)}</span>;
+      } catch { return val; }
     }
-
     if (col === 'spent') {
       return (
-        <button 
+        <button
           onClick={() => onView && onView(item)}
           className={`font-bold text-left transition ${onView ? 'text-indigo-600 hover:text-indigo-800 hover:underline' : 'text-slate-800'}`}
         >
-          Rs. {(Number(val) || 0).toLocaleString()}
+          {currencySymbol} {(Number(val) || 0).toLocaleString()}
         </button>
       );
     }
-
-    if (col === 'budget' || col === 'cost' || col === 'remaining') {
-      return <span className={`font-bold ${col === 'remaining' && val < 0 ? 'text-rose-600' : 'text-slate-800'}`}>Rs. {(Number(val) || 0).toLocaleString()}</span>;
+    if (col === 'budget' || col === 'cost' || col === 'remaining' || col === 'amount_paid' || col === 'total_limit') {
+      return <span className={`font-bold ${col === 'remaining' && Number(val) < 0 ? 'text-rose-600' : 'text-slate-800'}`}>{currencySymbol} {(Number(val) || 0).toLocaleString()}</span>;
     }
-    
     if (col === 'utilization') {
       const percent = Math.min(Math.max(Number(val) || 0, 0), 100);
       const color = percent > 90 ? 'bg-rose-500' : percent > 70 ? 'bg-amber-500' : 'bg-indigo-600';
@@ -61,48 +147,74 @@ const GenericListView: React.FC<GenericListViewProps> = ({ title, icon, items, c
         </div>
       );
     }
-
     if (col === 'status' || col === 'budget_status' || col === 'action') {
       const statusVal = String(val).toUpperCase();
-      const colors: any = {
+      const colors: Record<string, string> = {
         'OPEN': 'bg-rose-50 text-rose-600 border-rose-100',
         'PENDING': 'bg-amber-50 text-amber-600 border-amber-100',
         'FIXED': 'bg-emerald-50 text-emerald-600 border-emerald-100',
         'PURCHASED': 'bg-indigo-50 text-indigo-600 border-indigo-100',
         'ASSIGNED': 'bg-blue-50 text-blue-600 border-blue-100',
+        'IN-USE': 'bg-emerald-50 text-emerald-600 border-emerald-100',
+        'AVAILABLE': 'bg-indigo-50 text-indigo-600 border-indigo-100',
+        'BACKUP': 'bg-amber-50 text-amber-600 border-amber-100',
+        'FAULTY': 'bg-rose-50 text-rose-600 border-rose-100',
+        'SCRAPPED': 'bg-slate-100 text-slate-600',
+        'SOLD': 'bg-violet-50 text-violet-600 border-violet-100',
         'OVER BUDGET': 'bg-rose-50 text-rose-600 border-rose-100',
         'ON TRACK': 'bg-emerald-50 text-emerald-600 border-emerald-100',
         'NEAR LIMIT': 'bg-amber-50 text-amber-600 border-amber-100',
         'DELETE': 'bg-rose-50 text-rose-600 border-rose-100',
         'CREATE': 'bg-emerald-50 text-emerald-600 border-emerald-100',
         'UPDATE': 'bg-indigo-50 text-indigo-600 border-indigo-100',
+        'UPSERT': 'bg-indigo-50 text-indigo-600 border-indigo-100',
         'LOGIN': 'bg-slate-100 text-slate-600'
       };
       return <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase border ${colors[statusVal] || 'bg-slate-50 text-slate-500'}`}>{statusVal}</span>;
     }
-
-    if (col === 'timestamp') {
-        return <span className="text-[10px] text-slate-400">{new Date(val).toLocaleString()}</span>;
+    if (col === 'timestamp' || col === 'payment_date') {
+      try { return <span className="text-[10px] text-slate-400">{new Date(val).toLocaleString()}</span>; }
+      catch { return val; }
     }
-
-    return val;
+    return val ?? '-';
   };
 
   return (
     <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden animate-fadeIn">
-      <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-white sticky top-0 z-10">
+      <div className="p-6 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between bg-white sticky top-0 z-10 gap-3">
         <div className="flex items-center gap-3">
             <div className="w-10 h-10 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center">
                 <i className={`fas ${icon}`}></i>
             </div>
             <h3 className="font-bold text-slate-800 poppins text-lg">{title}</h3>
+            <span className="text-[10px] font-bold text-slate-400 bg-slate-50 border border-slate-100 rounded-full px-2 py-0.5">{items.length}</span>
         </div>
-        <div className="flex gap-2">
-            <button className="px-4 py-2 bg-slate-50 border border-slate-200 text-slate-600 rounded-xl text-xs font-bold hover:bg-slate-100 transition">
-                <i className="fas fa-filter mr-2"></i> Filter
-            </button>
+        <div className="flex flex-wrap gap-2">
+            <input
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search…"
+              className="px-3 py-2 bg-slate-50 border border-slate-100 rounded-xl text-xs w-40"
+            />
+            {module && (
+              <button onClick={handleExport} className="px-3 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold hover:bg-emerald-600 hover:text-white transition" title="Export CSV">
+                <i className="fas fa-file-csv"></i>
+              </button>
+            )}
+            {module && canImport && (
+              <label className="px-3 py-2 bg-amber-50 text-amber-700 border border-amber-200 rounded-xl text-xs font-bold hover:bg-amber-100 transition cursor-pointer" title="Import CSV">
+                {importing ? <i className="fas fa-spinner animate-spin"></i> : <i className="fas fa-file-import"></i>}
+                <input
+                  type="file"
+                  accept=".csv,text/csv"
+                  disabled={importing}
+                  className="hidden"
+                  onChange={e => { const f = e.target.files?.[0]; if (f) handleImport(f); e.target.value = ''; }}
+                />
+              </label>
+            )}
             {onAdd && (
-              <button 
+              <button
                 onClick={onAdd}
                 className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 transition"
               >
@@ -111,19 +223,55 @@ const GenericListView: React.FC<GenericListViewProps> = ({ title, icon, items, c
             )}
         </div>
       </div>
+
+      {selected.size > 0 && module && onDelete && (
+        <div className="px-6 py-3 bg-indigo-50/40 border-b border-indigo-100 flex items-center justify-between">
+          <p className="text-xs font-bold text-indigo-700">
+            <i className="fas fa-check-circle mr-2"></i>
+            {selected.size} selected
+          </p>
+          <div className="flex gap-2">
+            <button onClick={clearSelection} className="px-3 py-1.5 bg-white border border-slate-200 text-slate-600 rounded-lg text-[10px] font-bold uppercase">Clear</button>
+            <button
+              onClick={handleBulkDelete}
+              disabled={bulkDeleting}
+              className="px-3 py-1.5 bg-rose-600 text-white rounded-lg text-[10px] font-bold uppercase disabled:opacity-50"
+            >
+              {bulkDeleting ? <i className="fas fa-spinner animate-spin"></i> : <><i className="fas fa-trash-alt mr-1"></i> Delete selected</>}
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="overflow-x-auto">
         <table className="w-full text-left">
           <thead>
             <tr className="bg-slate-50 text-slate-500 text-[10px] font-bold uppercase tracking-wider">
+              {module && onDelete && (
+                <th className="pl-6 pr-2 py-4 w-8">
+                  <input type="checkbox" checked={allSelectedOnPage} onChange={togglePage} className="accent-indigo-600" />
+                </th>
+              )}
               {columns.map(col => (
-                <th key={col} className="px-6 py-4">{col.replace('_', ' ').charAt(0).toUpperCase() + col.replace('_', ' ').slice(1)}</th>
+                <th key={col} className="px-6 py-4">{col.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}</th>
               ))}
               {(onView || onEdit || onDelete) && <th className="px-6 py-4 text-center">Action</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-50">
-            {items.map((item, idx) => (
-              <tr key={idx} className="hover:bg-slate-50 transition">
+            {filteredItems.map((item, idx) => (
+              <tr key={item.id || idx} className={`hover:bg-slate-50 transition ${selected.has(item.id) ? 'bg-indigo-50/30' : ''}`}>
+                {module && onDelete && (
+                  <td className="pl-6 pr-2 py-4">
+                    <input
+                      type="checkbox"
+                      checked={!!item.id && selected.has(item.id)}
+                      onChange={() => item.id && toggleOne(item.id)}
+                      disabled={!item.id}
+                      className="accent-indigo-600"
+                    />
+                  </td>
+                )}
                 {columns.map(col => (
                   <td key={col} className="px-6 py-4 text-xs font-medium text-slate-700">
                     {formatValue(item, col, item[col])}
@@ -152,12 +300,12 @@ const GenericListView: React.FC<GenericListViewProps> = ({ title, icon, items, c
                 )}
               </tr>
             ))}
-            {items.length === 0 && (
+            {filteredItems.length === 0 && (
                 <tr>
-                    <td colSpan={columns.length + 1} className="px-6 py-20 text-center">
+                    <td colSpan={columns.length + (module && onDelete ? 2 : 1)} className="px-6 py-20 text-center">
                         <div className="flex flex-col items-center gap-3 opacity-30">
                             <i className="fas fa-folder-open text-4xl"></i>
-                            <p className="text-sm font-bold uppercase tracking-widest">No matching records</p>
+                            <p className="text-sm font-bold uppercase tracking-widest">{search ? 'No matches' : 'No records yet'}</p>
                         </div>
                     </td>
                 </tr>

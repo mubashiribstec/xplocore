@@ -2,6 +2,7 @@
 import React, { useState } from 'react';
 import { apiService } from '../api.ts';
 import { User } from '../types.ts';
+import ForgotPasswordModal from './ForgotPasswordModal.tsx';
 
 interface LoginProps {
   onLogin: (user: User) => void;
@@ -16,6 +17,7 @@ const Login: React.FC<LoginProps> = ({ onLogin, softwareName, themeColor = 'indi
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [showForgot, setShowForgot] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -96,7 +98,14 @@ const Login: React.FC<LoginProps> = ({ onLogin, softwareName, themeColor = 'indi
             </button>
           </form>
 
-          <div className="text-center pt-2">
+          <div className="text-center pt-2 space-y-2">
+            <button
+              type="button"
+              onClick={() => setShowForgot(true)}
+              className={`text-xs font-bold text-${themeColor}-600 hover:underline`}
+            >
+              Forgot password?
+            </button>
             <p className="text-[10px] text-slate-400 font-medium leading-relaxed uppercase tracking-tighter">
               Authorized Personnel Only <br/>
               Access is monitored and recorded
@@ -104,6 +113,7 @@ const Login: React.FC<LoginProps> = ({ onLogin, softwareName, themeColor = 'indi
           </div>
         </div>
       </div>
+      {showForgot && <ForgotPasswordModal onClose={() => setShowForgot(false)} />}
     </div>
   );
 };

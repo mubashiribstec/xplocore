@@ -14,6 +14,9 @@ interface SidebarProps {
   themeColor?: string;
   logoIcon?: string;
   licenseExpiry?: string;
+  /** Mobile drawer state controlled by parent. */
+  mobileOpen?: boolean;
+  onMobileClose?: () => void;
 }
 
 interface NavItem {
@@ -39,8 +42,15 @@ const Sidebar: React.FC<SidebarProps> = ({
   appName = 'Registry',
   themeColor = 'indigo',
   logoIcon = 'fa-warehouse',
-  licenseExpiry
+  licenseExpiry,
+  mobileOpen = false,
+  onMobileClose
 }) => {
+
+  const handleNav = (tab: any) => {
+    setActiveTab(tab);
+    if (onMobileClose) onMobileClose();
+  };
   const [unreadCount, setUnreadCount] = useState(0);
   const [userData, setUserData] = useState<any>(null);
   const isAdmin = userRole === UserRole.ADMIN;
@@ -113,6 +123,7 @@ const Sidebar: React.FC<SidebarProps> = ({
       items: [
         { id: 'user-mgmt', icon: 'fa-user-shield', label: 'Accounts', permission: 'hr.users' },
         { id: 'audit-logs', icon: 'fa-clipboard-list', label: 'Audit Log', permission: 'system.settings' },
+        { id: 'system-health', icon: 'fa-heartbeat', label: 'System Health', permission: 'system.settings' },
       ]
     }
   ];
@@ -121,7 +132,15 @@ const Sidebar: React.FC<SidebarProps> = ({
   const suffix = appName.includes(' ') ? appName.split(' ').slice(1).join(' ') : '';
 
   return (
-    <div className="fixed inset-y-0 left-0 w-64 bg-white border-r border-slate-200 flex flex-col z-30 shadow-sm hidden lg:flex poppins overflow-y-auto custom-scrollbar">
+    <>
+      {/* Mobile backdrop */}
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-30 lg:hidden"
+          onClick={onMobileClose}
+        />
+      )}
+    <div className={`fixed inset-y-0 left-0 w-64 bg-white border-r border-slate-200 flex-col z-40 shadow-2xl lg:shadow-sm poppins overflow-y-auto custom-scrollbar transition-transform duration-200 ${mobileOpen ? 'flex translate-x-0' : '-translate-x-full lg:flex lg:translate-x-0'}`}>
       <div className="p-6 border-b border-slate-50 mb-4 sticky top-0 bg-white z-10">
         <div className="flex items-center gap-3">
           <div className={`w-10 h-10 bg-${themeColor}-600 rounded-xl flex items-center justify-center text-white text-xl shadow-lg shadow-${themeColor}-100`}>
@@ -156,7 +175,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                 {visibleItems.map(item => (
                   <button
                     key={item.id}
-                    onClick={() => setActiveTab(item.id)}
+                    onClick={() => handleNav(item.id)}
                     className={`w-full flex items-center justify-between px-4 py-2.5 rounded-2xl transition-all duration-200 group ${activeTab === item.id
                       ? `bg-${themeColor}-600 text-white shadow-xl shadow-${themeColor}-100`
                       : 'text-slate-500 hover:bg-slate-50'
@@ -190,7 +209,7 @@ const Sidebar: React.FC<SidebarProps> = ({
 
         {(isAdmin || hasPermission('system.settings')) && (
           <button
-            onClick={() => setActiveTab('settings')}
+            onClick={() => handleNav('settings')}
             className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-2xl transition-all ${activeTab === 'settings' ? `bg-slate-800 text-white` : 'text-slate-500 hover:bg-slate-50'}`}
           >
             <i className="fas fa-cog w-6 text-center"></i>
@@ -217,6 +236,7 @@ const Sidebar: React.FC<SidebarProps> = ({
         </button>
       </div>
     </div>
+    </>
   );
 };
 

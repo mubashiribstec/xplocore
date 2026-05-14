@@ -16,6 +16,8 @@ import ManagementForm from './components/ManagementForm.tsx';
 import EmployeeDetails from './components/EmployeeDetails.tsx';
 import AuditLogViewer from './components/AuditLogViewer.tsx';
 import ChangePasswordModal from './components/ChangePasswordModal.tsx';
+import SystemHealthDashboard from './components/SystemHealthDashboard.tsx';
+import ResetPasswordView from './components/ResetPasswordView.tsx';
 
 // Inventory Components
 import Dashboard from './components/Dashboard.tsx';
@@ -83,6 +85,7 @@ const App: React.FC = () => {
   const [isActivating, setIsActivating] = useState(false);
   const [activationKey, setActivationKey] = useState('');
   const [showChangePassword, setShowChangePassword] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   // Modal States
   const [mgmtModal, setMgmtModal] = useState<{ open: boolean; type: string; data?: any }>({ open: false, type: 'Employee' });
@@ -321,6 +324,9 @@ const App: React.FC = () => {
           icon="fa-users-cog"
           items={filteredEmployees}
           columns={['id', 'name', 'department', 'role', 'joining_date', 'is_active']}
+          module="employees"
+          canImport={currentUser?.role === UserRole.ADMIN}
+          onUpdate={fetchCoreData}
           onAdd={currentUser?.role === UserRole.ADMIN ? (() => setMgmtModal({ open: true, type: 'Employee' })) : undefined}
           onEdit={currentUser?.role === UserRole.ADMIN ? ((item) => setMgmtModal({ open: true, type: 'Employee', data: item })) : undefined}
           onDelete={currentUser?.role === UserRole.ADMIN ? ((item) => handleDeleteGeneric('Employee', item.id)) : undefined}
@@ -334,6 +340,7 @@ const App: React.FC = () => {
       case 'notifications': return <NotificationCenter currentUser={currentUser!} />;
       case 'roles': return <RoleManagement />;
       case 'audit-logs': return <AuditLogViewer currentUser={currentUser!} />;
+      case 'system-health': return <SystemHealthDashboard currentUser={currentUser!} />;
 
       // Inventory Modules
       case 'dashboard': return <Dashboard stats={dashboardStats} movements={movements} items={items} onFullAudit={() => setActiveTab('movements')} onCheckIn={() => setActiveTab('attendance')} onManageDepartments={() => setActiveTab('departments')} themeColor={settings.primary_color} />;
@@ -355,6 +362,9 @@ const App: React.FC = () => {
           icon="fa-sitemap"
           items={departments}
           columns={['id', 'name', 'manager', 'head']}
+          module="departments"
+          canImport={currentUser?.role === UserRole.ADMIN}
+          onUpdate={fetchCoreData}
           onAdd={() => setMgmtModal({ open: true, type: 'Department' })}
           onEdit={(item) => setMgmtModal({ open: true, type: 'Department', data: item })}
           onDelete={(item) => handleDeleteGeneric('Department', item.id)}
@@ -368,6 +378,24 @@ const App: React.FC = () => {
     <div className="h-screen flex items-center justify-center bg-slate-50">
       <div className="w-10 h-10 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
     </div>
+  );
+
+  // Support /reset?token=... — render the reset view before the login screen.
+  const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const resetToken = urlParams?.get('token') && (window.location.pathname === '/reset' || urlParams?.has('reset'))
+    ? urlParams.get('token')
+    : null;
+
+  if (!currentUser && resetToken) return (
+    <>
+      <Toaster position="top-right" toastOptions={{ duration: 4000 }} />
+      <ResetPasswordView
+        token={resetToken}
+        softwareName={settings.software_name}
+        themeColor={settings.primary_color}
+        onDone={() => { window.history.replaceState({}, '', '/'); }}
+      />
+    </>
   );
 
   if (!currentUser) return (
@@ -415,6 +443,8 @@ const App: React.FC = () => {
         themeColor={settings.primary_color}
         logoIcon={settings.software_logo}
         licenseExpiry={licenseState.expiry}
+        mobileOpen={mobileSidebarOpen}
+        onMobileClose={() => setMobileSidebarOpen(false)}
       />
       <main className="flex-1 lg:ml-64 p-6 lg:p-12">
         {dataLoading && <div className="fixed top-0 left-0 w-full h-1 bg-indigo-600 animate-pulse z-50"></div>}
@@ -422,8 +452,15 @@ const App: React.FC = () => {
           <header className="mb-10 flex flex-col md:flex-row md:items-end justify-between gap-6 animate-fadeIn">
             <div className="space-y-1">
               <div className="flex items-center gap-3">
+                <button
+                  onClick={() => setMobileSidebarOpen(true)}
+                  className="lg:hidden w-9 h-9 rounded-xl bg-white border border-slate-200 text-slate-600 flex items-center justify-center hover:bg-slate-50 shadow-sm"
+                  title="Open menu"
+                >
+                  <i className="fas fa-bars"></i>
+                </button>
                 <div className="w-2 h-8 bg-indigo-600 rounded-full"></div>
-                <h1 className="text-3xl font-black text-slate-800 poppins tracking-tight">
+                <h1 className="text-2xl md:text-3xl font-black text-slate-800 poppins tracking-tight">
                   {activeTab.charAt(0).toUpperCase() + activeTab.slice(1).replace('-', ' ')}
                 </h1>
               </div>

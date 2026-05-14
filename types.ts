@@ -246,6 +246,27 @@ export interface SystemSettings {
   currency_symbol?: string;
   timezone?: string;
   default_leave_days?: number;
+  smtp_host?: string;
+  smtp_port?: number;
+  smtp_secure?: boolean;
+  smtp_user?: string;
+  smtp_password?: string;
+  smtp_from?: string;
+  public_url?: string;
+}
+
+export interface SystemInfo {
+  counts: Record<string, number | null>;
+  db_bytes: number;
+  node: string;
+  uptime_seconds: number;
+  memory: Record<string, number>;
+  env: string;
+  smtp_configured: boolean;
+  system_id?: string;
+  software_name?: string;
+  license_expiry?: string;
+  server_time: string;
 }
 
 // Allowed Tailwind theme accent colors. Listed explicitly so the JIT compiler

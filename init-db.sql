@@ -20,7 +20,14 @@ CREATE TABLE IF NOT EXISTS settings (
   working_hours_end VARCHAR(5) DEFAULT '17:00',
   currency_symbol VARCHAR(10) DEFAULT 'Rs.',
   timezone VARCHAR(50) DEFAULT 'UTC',
-  default_leave_days INT DEFAULT 20
+  default_leave_days INT DEFAULT 20,
+  smtp_host VARCHAR(255),
+  smtp_port INT DEFAULT 587,
+  smtp_secure BOOLEAN DEFAULT FALSE,
+  smtp_user VARCHAR(255),
+  smtp_password VARCHAR(255),
+  smtp_from VARCHAR(255),
+  public_url VARCHAR(255)
 );
 
 CREATE TABLE IF NOT EXISTS users (
@@ -33,6 +40,8 @@ CREATE TABLE IF NOT EXISTS users (
   email VARCHAR(150),
   is_active BOOLEAN DEFAULT TRUE,
   force_password_change BOOLEAN DEFAULT FALSE,
+  password_reset_token VARCHAR(80),
+  password_reset_expires DATETIME,
   shift_start_time VARCHAR(10) DEFAULT '09:00',
   team_lead_id VARCHAR(50),
   manager_id VARCHAR(50),

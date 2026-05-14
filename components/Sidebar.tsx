@@ -14,6 +14,8 @@ interface SidebarProps {
   themeColor?: string;
   logoIcon?: string;
   licenseExpiry?: string;
+  /** Optional small numeric badges keyed by nav id. */
+  badges?: Record<string, number>;
   /** Mobile drawer state controlled by parent. */
   mobileOpen?: boolean;
   onMobileClose?: () => void;
@@ -43,6 +45,7 @@ const Sidebar: React.FC<SidebarProps> = ({
   themeColor = 'indigo',
   logoIcon = 'fa-warehouse',
   licenseExpiry,
+  badges = {},
   mobileOpen = false,
   onMobileClose
 }) => {
@@ -172,7 +175,9 @@ const Sidebar: React.FC<SidebarProps> = ({
             <div key={groupIdx}>
               <p className="px-4 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-3 opacity-60">{group.title}</p>
               <div className="space-y-1">
-                {visibleItems.map(item => (
+                {visibleItems.map(item => {
+                  const badge = item.badge ?? badges[item.id];
+                  return (
                   <button
                     key={item.id}
                     onClick={() => handleNav(item.id)}
@@ -185,13 +190,14 @@ const Sidebar: React.FC<SidebarProps> = ({
                       <i className={`fas ${item.icon} w-6 text-center ${activeTab === item.id ? 'text-white' : `text-slate-400 group-hover:text-${themeColor}-600`}`}></i>
                       <span className="font-bold text-sm">{item.label}</span>
                     </div>
-                    {item.badge ? (
-                      <span className={`px-2 py-0.5 rounded-lg text-[10px] font-black ${activeTab === item.id ? 'bg-white/20 text-white' : 'bg-rose-50 text-rose-600'}`}>
-                        {item.badge}
+                    {badge ? (
+                      <span className={`px-2 py-0.5 rounded-lg text-[10px] font-black ${activeTab === item.id ? 'bg-white/20 text-white' : 'bg-amber-50 text-amber-600'}`}>
+                        {badge}
                       </span>
                     ) : null}
                   </button>
-                ))}
+                  );
+                })}
               </div>
             </div>
           );

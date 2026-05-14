@@ -1,12 +1,13 @@
 
 import React from 'react';
-import { InventoryItem, ItemStatus } from '../types';
+import { InventoryItem, ItemStatus } from '../types.ts';
 
 interface SalesListProps {
     items: InventoryItem[];
+    currencySymbol?: string;
 }
 
-const SalesList: React.FC<SalesListProps> = ({ items }) => {
+const SalesList: React.FC<SalesListProps> = ({ items, currencySymbol = 'Rs.' }) => {
     // Determine sold items, assuming they might store sale data in the item object itself or extended properties.
     // Based on SaleForm, we are adding sale_price, buyer_name etc to the item.
     // So we just filter by status SOLD.
@@ -26,7 +27,7 @@ const SalesList: React.FC<SalesListProps> = ({ items }) => {
                 </div>
                 <div className="bg-amber-50 px-6 py-3 rounded-2xl border border-amber-100">
                     <p className="text-xs font-bold text-amber-500 uppercase tracking-wider">Total Sales Revenue</p>
-                    <p className="text-xl font-black text-amber-700">Rs. {soldItems.reduce((acc, i) => acc + (i.salePrice || 0), 0).toLocaleString()}</p>
+                    <p className="text-xl font-black text-amber-700">{currencySymbol} {soldItems.reduce((acc, i) => acc + (i.salePrice || 0), 0).toLocaleString()}</p>
                 </div>
             </div>
 
@@ -52,7 +53,7 @@ const SalesList: React.FC<SalesListProps> = ({ items }) => {
                                     <div className="text-[10px] text-slate-400">{item.buyerContact}</div>
                                 </td>
                                 <td className="px-6 py-4 text-right text-xs font-black text-emerald-600">
-                                    Rs. {Number(item.salePrice || 0).toLocaleString()}
+                                    {currencySymbol} {Number(item.salePrice || 0).toLocaleString()}
                                 </td>
                             </tr>
                         ))}

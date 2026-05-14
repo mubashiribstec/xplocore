@@ -6,11 +6,30 @@ import { AuditLogEntry, User } from '../types.ts';
 
 interface AuditLogViewerProps {
   currentUser: User;
+  onJump?: (tab: string) => void;
 }
+
+const TABLE_TO_TAB: Record<string, string> = {
+  employees: 'employees',
+  users: 'user-mgmt',
+  roles: 'roles',
+  departments: 'departments',
+  items: 'items',
+  movements: 'movements',
+  maintenance_logs: 'maintenance',
+  suppliers: 'suppliers',
+  licenses: 'licenses',
+  gate_passes: 'gate_pass',
+  budgets: 'budgets',
+  leave_requests: 'leaves',
+  attendance: 'attendance',
+  salary_history: 'salaries',
+  notifications: 'notifications'
+};
 
 const ACTIONS = ['', 'UPSERT', 'DELETE', 'UPDATE'];
 
-const AuditLogViewer: React.FC<AuditLogViewerProps> = ({ currentUser }) => {
+const AuditLogViewer: React.FC<AuditLogViewerProps> = ({ currentUser, onJump }) => {
   const [entries, setEntries] = useState<AuditLogEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [filters, setFilters] = useState({
@@ -82,21 +101,35 @@ const AuditLogViewer: React.FC<AuditLogViewerProps> = ({ currentUser }) => {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-50">
-            {entries.map(e => (
-              <tr key={e.id} className="hover:bg-slate-50 transition text-xs">
-                <td className="px-6 py-3 font-mono text-slate-700">{new Date(e.timestamp).toLocaleString()}</td>
-                <td className="px-6 py-3 font-bold">{e.user_id}</td>
-                <td className="px-6 py-3">
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                    e.action === 'DELETE' ? 'bg-rose-50 text-rose-600' :
-                    e.action === 'UPDATE' ? 'bg-amber-50 text-amber-600' :
-                    'bg-emerald-50 text-emerald-600'
-                  }`}>{e.action}</span>
-                </td>
-                <td className="px-6 py-3">{e.table_name}</td>
-                <td className="px-6 py-3 font-mono text-slate-500">{e.record_id}</td>
-              </tr>
-            ))}
+            {entries.map(e => {
+              const targetTab = TABLE_TO_TAB[e.table_name];
+              const canJump = !!(targetTab && onJump);
+              return (
+                <tr key={e.id} className="hover:bg-slate-50 transition text-xs">
+                  <td className="px-6 py-3 font-mono text-slate-700">{new Date(e.timestamp).toLocaleString()}</td>
+                  <td className="px-6 py-3 font-bold">{e.user_id}</td>
+                  <td className="px-6 py-3">
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                      e.action === 'DELETE' ? 'bg-rose-50 text-rose-600' :
+                      e.action === 'UPDATE' ? 'bg-amber-50 text-amber-600' :
+                      'bg-emerald-50 text-emerald-600'
+                    }`}>{e.action}</span>
+                  </td>
+                  <td className="px-6 py-3">
+                    {canJump ? (
+                      <button
+                        onClick={() => onJump!(targetTab)}
+                        className="text-indigo-600 hover:underline font-bold"
+                        title={`Open ${e.table_name}`}
+                      >
+                        {e.table_name}
+                      </button>
+                    ) : e.table_name}
+                  </td>
+                  <td className="px-6 py-3 font-mono text-slate-500">{e.record_id}</td>
+                </tr>
+              );
+            })}
             {entries.length === 0 && !loading && (
               <tr><td colSpan={5} className="py-16 text-center text-slate-400 italic">No audit entries match those filters.</td></tr>
             )}

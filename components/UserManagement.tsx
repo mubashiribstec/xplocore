@@ -4,12 +4,24 @@ import toast from 'react-hot-toast';
 import { User, UserRole, Employee, Department } from '../types.ts';
 import { apiService } from '../api.ts';
 import GenericListView from './GenericListView.tsx';
+import ResetLinkModal from './ResetLinkModal.tsx';
 
 interface UserManagementProps {
   currentUser: User;
 }
 
 const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) => {
+  const [resetLink, setResetLink] = useState<{ link: string; username: string; emailed: boolean; email: string | null } | null>(null);
+
+  const handleResetPassword = async (u: User) => {
+    if (!window.confirm(`Generate a password-reset link for ${u.username}?`)) return;
+    try {
+      const r = await apiService.adminResetUserPassword(u.id);
+      setResetLink({ link: r.link, username: r.username, emailed: r.emailed, email: r.email });
+    } catch (err: any) {
+      toast.error(err.message || 'Could not generate reset link');
+    }
+  };
   const [users, setUsers] = useState<User[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [loading, setLoading] = useState(false);
@@ -291,6 +303,16 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) => {
               </div>
 
               <div className="flex gap-4 pt-4">
+                {editingUser && editingUser.id !== currentUser.id && (
+                  <button
+                    type="button"
+                    onClick={() => { setIsModalOpen(false); handleResetPassword(editingUser); }}
+                    className="px-5 py-4 bg-amber-50 text-amber-700 border border-amber-200 rounded-2xl font-bold hover:bg-amber-100 transition"
+                    title="Generate a password-reset link"
+                  >
+                    <i className="fas fa-key mr-1"></i> Reset password
+                  </button>
+                )}
                 <button type="button" onClick={() => setIsModalOpen(false)} className="flex-1 py-4 bg-slate-100 text-slate-600 rounded-2xl font-bold">Cancel</button>
                 <button type="submit" disabled={saving} className="flex-1 py-4 bg-indigo-600 text-white rounded-2xl font-bold disabled:opacity-50">
                   {saving ? <i className="fas fa-spinner animate-spin"></i> : 'Save Changes'}
@@ -299,6 +321,13 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) => {
             </form>
           </div>
         </div>
+      )}
+
+      {resetLink && (
+        <ResetLinkModal
+          {...resetLink}
+          onClose={() => setResetLink(null)}
+        />
       )}
     </div>
   );

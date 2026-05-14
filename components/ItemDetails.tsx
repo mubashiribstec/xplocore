@@ -24,6 +24,19 @@ const ItemDetails: React.FC<ItemDetailsProps> = ({ item, movements = [], currenc
     .filter(m => m.item === item.name)
     .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 
+  // Straight-line depreciation. Years elapsed since purchase × rate%.
+  const depreciation = (() => {
+    const rate = Number(item.depreciation_rate_yearly) || 0;
+    const cost = Number(item.cost) || 0;
+    if (!rate || !cost || !item.purchaseDate) return null;
+    const purchased = new Date(item.purchaseDate);
+    if (Number.isNaN(purchased.getTime())) return null;
+    const years = (Date.now() - purchased.getTime()) / (365.25 * 24 * 60 * 60 * 1000);
+    const depPct = Math.min(100, years * rate);
+    const bookValue = Math.max(0, cost * (1 - depPct / 100));
+    return { years, depPct, bookValue, rate };
+  })();
+
   const printLabel = () => {
     const win = window.open('', '_blank', 'width=420,height=240');
     if (!win) { toast.error('Popup blocked'); return; }
@@ -109,6 +122,17 @@ const ItemDetails: React.FC<ItemDetailsProps> = ({ item, movements = [], currenc
           <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Estimated Cost</label>
           <p className="text-sm font-bold text-slate-700">{currencySymbol} {Number(item.cost || 0).toLocaleString()}</p>
         </div>
+        {depreciation && (
+          <div>
+            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Book Value (after depreciation)</label>
+            <p className="text-sm font-bold text-emerald-600">
+              {currencySymbol} {depreciation.bookValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+            </p>
+            <p className="text-[10px] text-slate-400 mt-0.5">
+              {depreciation.rate}% / year × {depreciation.years.toFixed(1)} yrs = {depreciation.depPct.toFixed(1)}% depreciated
+            </p>
+          </div>
+        )}
       </div>
 
       {itemMovements.length > 0 && (

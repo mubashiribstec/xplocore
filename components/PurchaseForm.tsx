@@ -1,15 +1,17 @@
 import React, { useState } from 'react';
-import { ItemStatus, InventoryItem, Supplier, LocationRecord, Department } from '../types';
+import { ItemStatus, InventoryItem, Supplier, LocationRecord, Department, PersonalBudget } from '../types.ts';
 
 interface PurchaseFormProps {
   onSubmit: (item: InventoryItem) => void;
   suppliers: Supplier[];
   locations: LocationRecord[];
   departments: Department[];
+  budgets?: PersonalBudget[];
   initialData?: InventoryItem;
+  currencySymbol?: string;
 }
 
-const PurchaseForm: React.FC<PurchaseFormProps> = ({ onSubmit, suppliers, locations, departments, initialData }) => {
+const PurchaseForm: React.FC<PurchaseFormProps> = ({ onSubmit, suppliers, locations, departments, budgets, initialData, currencySymbol = 'Rs.' }) => {
   const [formData, setFormData] = useState({
     id: initialData?.id || '',
     name: initialData?.name || '',
@@ -20,7 +22,9 @@ const PurchaseForm: React.FC<PurchaseFormProps> = ({ onSubmit, suppliers, locati
     cost: initialData?.cost?.toString() || '',
     assignedTo: initialData?.assignedTo || '-',
     department: initialData?.department || (departments.length > 0 ? departments[0].name : '-'),
-    warrantyMonths: '12'
+    warrantyMonths: '12',
+    low_stock_threshold: initialData?.low_stock_threshold?.toString() || '0',
+    depreciation_rate_yearly: initialData?.depreciation_rate_yearly?.toString() || '0'
   });
 
   const formatDate = (dateInput: string | Date): string => {
@@ -48,6 +52,7 @@ const PurchaseForm: React.FC<PurchaseFormProps> = ({ onSubmit, suppliers, locati
     const finalItem: InventoryItem = {
       id: purchaseId,
       name: formData.name,
+      model: initialData?.model || '',
       category: formData.category,
       serial: formData.serial,
       status: formData.status as ItemStatus,
@@ -56,7 +61,9 @@ const PurchaseForm: React.FC<PurchaseFormProps> = ({ onSubmit, suppliers, locati
       department: formData.department,
       purchaseDate: formatDate(initialData?.purchaseDate || new Date()),
       warranty: formatDate(warrantyDate),
-      cost: parseFloat(formData.cost) || 0
+      cost: parseFloat(formData.cost) || 0,
+      low_stock_threshold: parseInt(formData.low_stock_threshold) || 0,
+      depreciation_rate_yearly: parseFloat(formData.depreciation_rate_yearly) || 0
     };
 
     onSubmit(finalItem);
@@ -118,7 +125,7 @@ const PurchaseForm: React.FC<PurchaseFormProps> = ({ onSubmit, suppliers, locati
           </select>
         </div>
         <div className="space-y-2">
-          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Purchase Cost (Rs.)</label>
+          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Purchase Cost ({currencySymbol})</label>
           <input 
             type="number" 
             step="0.01"
@@ -131,12 +138,39 @@ const PurchaseForm: React.FC<PurchaseFormProps> = ({ onSubmit, suppliers, locati
         </div>
         <div className="space-y-2">
           <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Storage Location</label>
-          <input 
-            type="text" 
+          <input
+            type="text"
             className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition"
             value={formData.location}
             onChange={e => setFormData({...formData, location: e.target.value})}
             placeholder="e.g. IT Store"
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="space-y-2">
+          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Low-stock alert at (units)</label>
+          <input
+            type="number"
+            min={0}
+            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition"
+            value={formData.low_stock_threshold}
+            onChange={e => setFormData({ ...formData, low_stock_threshold: e.target.value })}
+            placeholder="0 = no alert"
+          />
+        </div>
+        <div className="space-y-2">
+          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Annual depreciation (%)</label>
+          <input
+            type="number"
+            step="0.1"
+            min={0}
+            max={100}
+            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition"
+            value={formData.depreciation_rate_yearly}
+            onChange={e => setFormData({ ...formData, depreciation_rate_yearly: e.target.value })}
+            placeholder="e.g. 20 for 20%/yr"
           />
         </div>
       </div>

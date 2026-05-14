@@ -18,6 +18,8 @@ import AuditLogViewer from './components/AuditLogViewer.tsx';
 import ChangePasswordModal from './components/ChangePasswordModal.tsx';
 import SystemHealthDashboard from './components/SystemHealthDashboard.tsx';
 import ResetPasswordView from './components/ResetPasswordView.tsx';
+import LicenseBanner from './components/LicenseBanner.tsx';
+import PageSkeleton from './components/Skeleton.tsx';
 
 // Inventory Components
 import Dashboard from './components/Dashboard.tsx';
@@ -133,6 +135,19 @@ const App: React.FC = () => {
     () => items.filter(i => i.status !== ItemStatus.SOLD),
     [items]
   );
+
+  // Categories whose available stock is at or below the configured threshold.
+  const lowStockCount = useMemo(() => {
+    const byCat = new Map<string, { available: number; threshold: number }>();
+    inventoryItems.forEach(i => {
+      const cat = i.category || 'Uncategorised';
+      const slot = byCat.get(cat) || { available: 0, threshold: 0 };
+      if (i.status === ItemStatus.AVAILABLE || i.status === ItemStatus.BACKUP) slot.available++;
+      slot.threshold = Math.max(slot.threshold, Number(i.low_stock_threshold) || 0);
+      byCat.set(cat, slot);
+    });
+    return Array.from(byCat.values()).filter(v => v.threshold > 0 && v.available <= v.threshold).length;
+  }, [inventoryItems]);
 
   const dashboardStats: DashboardStats = useMemo(() => ({
     purchased: items.length,
@@ -339,19 +354,19 @@ const App: React.FC = () => {
       case 'salaries': return <SalaryModule employees={employees} currentUser={currentUser!} settings={settings} onRefresh={fetchCoreData} />;
       case 'notifications': return <NotificationCenter currentUser={currentUser!} />;
       case 'roles': return <RoleManagement />;
-      case 'audit-logs': return <AuditLogViewer currentUser={currentUser!} />;
+      case 'audit-logs': return <AuditLogViewer currentUser={currentUser!} onJump={(tab) => setActiveTab(tab)} />;
       case 'system-health': return <SystemHealthDashboard currentUser={currentUser!} />;
 
       // Inventory Modules
       case 'dashboard': return <Dashboard stats={dashboardStats} movements={movements} items={items} onFullAudit={() => setActiveTab('movements')} onCheckIn={() => setActiveTab('attendance')} onManageDepartments={() => setActiveTab('departments')} themeColor={settings.primary_color} />;
       case 'items': return <InventoryTable items={inventoryItems} onUpdate={fetchCoreData} onEdit={(i) => setMgmtModal({ open: true, type: 'Purchase', data: i })} onView={(i) => setViewModal({ open: true, type: 'Details', data: i })} onAddAsset={() => setMgmtModal({ open: true, type: 'AssetEntry' })} onAssign={(i) => setMgmtModal({ open: true, type: 'Assignment', data: i })} onDispose={(i) => setMgmtModal({ open: true, type: 'Dispose', data: i })} themeColor={settings.primary_color} currencySymbol={settings.currency_symbol} />;
-      case 'purchases': return <PurchaseModule items={items} onUpdate={fetchCoreData} onAdd={(i) => handleSaveGeneric(i)} budgets={budgets} departments={departments} suppliers={suppliers} />;
+      case 'purchases': return <PurchaseModule items={items} onUpdate={fetchCoreData} onAdd={(i) => handleSaveGeneric(i)} budgets={budgets} departments={departments} suppliers={suppliers} currencySymbol={settings.currency_symbol} />;
       case 'movements': return <GenericListView title="Transaction Ledger" icon="fa-exchange-alt" items={movements} columns={['date', 'item', 'from', 'to', 'employee', 'status']} />;
       case 'maintenance': return <MaintenanceList logs={maintenance} items={items} onUpdate={fetchCoreData} onAdd={() => setMgmtModal({ open: true, type: 'Maintenance' })} onEdit={(l) => setMgmtModal({ open: true, type: 'Maintenance', data: l })} onDelete={(item) => handleDeleteGeneric('Maintenance', item.id)} currencySymbol={settings.currency_symbol} />;
       case 'suppliers': return <SupplierList suppliers={suppliers} onAdd={() => setMgmtModal({ open: true, type: 'Supplier' })} onEdit={(s) => setMgmtModal({ open: true, type: 'Supplier', data: s })} onUpdate={fetchCoreData} />;
       case 'licenses': return <LicenseList licenses={licenses} suppliers={suppliers} onAdd={() => setMgmtModal({ open: true, type: 'License' })} onEdit={(l) => setMgmtModal({ open: true, type: 'License', data: l })} onUpdate={fetchCoreData} />;
-      case 'budgets': return <BudgetModule items={items} departments={departments} onUpdate={fetchCoreData} />;
-      case 'sales': return <SalesList items={items} />;
+      case 'budgets': return <BudgetModule items={items} departments={departments} onUpdate={fetchCoreData} currencySymbol={settings.currency_symbol} />;
+      case 'sales': return <SalesList items={items} currencySymbol={settings.currency_symbol} />;
       case 'gate_pass': return <GatePassList records={gatePasses} onAdd={() => setMgmtModal({ open: true, type: 'GatePass' })} onEdit={(r) => setMgmtModal({ open: true, type: 'GatePass', data: r })} onDelete={(item) => handleDeleteGeneric('Gate_Pass', item.id)} />;
 
       // System Modules
@@ -443,6 +458,7 @@ const App: React.FC = () => {
         themeColor={settings.primary_color}
         logoIcon={settings.software_logo}
         licenseExpiry={licenseState.expiry}
+        badges={{ items: lowStockCount }}
         mobileOpen={mobileSidebarOpen}
         onMobileClose={() => setMobileSidebarOpen(false)}
       />
@@ -483,7 +499,12 @@ const App: React.FC = () => {
               </div>
             </div>
           </header>
-          <div className="relative">{renderModule()}</div>
+          <LicenseBanner expiry={licenseState.expiry} onAction={() => setActiveTab('settings')} />
+          <div className="relative">
+            {dataLoading && allUsers.length === 0 && employees.length === 0 && items.length === 0
+              ? <PageSkeleton />
+              : renderModule()}
+          </div>
         </div>
       </main>
 
@@ -491,7 +512,7 @@ const App: React.FC = () => {
         <Modal title={`${mgmtModal.data ? 'Update' : 'New Registration:'} ${mgmtModal.type}`} onClose={() => setMgmtModal({ ...mgmtModal, open: false })}>
           {mgmtModal.type === 'Employee' && <ManagementForm type="Employee" initialData={mgmtModal.data} onSubmit={handleSaveGeneric} />}
           {mgmtModal.type === 'Department' && <ManagementForm type="Department" initialData={mgmtModal.data} onSubmit={handleSaveGeneric} />}
-          {mgmtModal.type === 'Purchase' && <PurchaseForm onSubmit={handleSaveGeneric} suppliers={suppliers} locations={[]} departments={departments} budgets={budgets} initialData={mgmtModal.data} />}
+          {mgmtModal.type === 'Purchase' && <PurchaseForm onSubmit={handleSaveGeneric} suppliers={suppliers} locations={[]} departments={departments} budgets={budgets} initialData={mgmtModal.data} currencySymbol={settings.currency_symbol} />}
           {mgmtModal.type === 'Assignment' && (
             <AssignmentForm
               items={items}
@@ -504,7 +525,7 @@ const App: React.FC = () => {
           {mgmtModal.type === 'Maintenance' && <MaintenanceForm items={items} onSubmit={(l) => handleSaveGeneric(l)} initialData={mgmtModal.data} currencySymbol={settings.currency_symbol} />}
           {mgmtModal.type === 'Supplier' && <SupplierForm onSubmit={(s) => handleSaveGeneric(s)} initialData={mgmtModal.data} />}
           {mgmtModal.type === 'License' && <LicenseForm suppliers={suppliers} onSubmit={(l) => handleSaveGeneric(l)} initialData={mgmtModal.data} />}
-          {mgmtModal.type === 'Dispose' && <SaleForm item={mgmtModal.data} onSubmit={(s) => handleSaveGeneric(s)} />}
+          {mgmtModal.type === 'Dispose' && <SaleForm item={mgmtModal.data} onSubmit={(s) => handleSaveGeneric(s)} currencySymbol={settings.currency_symbol} />}
           {mgmtModal.type === 'GatePass' && <GatePassForm items={items.filter(i => i.status !== ItemStatus.SOLD && i.status !== ItemStatus.SCRAPPED)} onSubmit={(g) => handleSaveGeneric(g)} initialData={mgmtModal.data} />}
           {mgmtModal.type === 'AssetEntry' && (
             <AssetEntrySelection

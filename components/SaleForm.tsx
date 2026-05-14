@@ -1,13 +1,14 @@
 
 import React, { useState } from 'react';
-import { InventoryItem, ItemStatus } from '../types';
+import { InventoryItem, ItemStatus } from '../types.ts';
 
 interface SaleFormProps {
     item?: InventoryItem; // The item being sold
     onSubmit: (data: any) => void;
+    currencySymbol?: string;
 }
 
-const SaleForm: React.FC<SaleFormProps> = ({ item, onSubmit }) => {
+const SaleForm: React.FC<SaleFormProps> = ({ item, onSubmit, currencySymbol = 'Rs.' }) => {
     const [formData, setFormData] = useState({
         salePrice: '',
         buyerName: '',
@@ -44,7 +45,7 @@ const SaleForm: React.FC<SaleFormProps> = ({ item, onSubmit }) => {
 
             <div className="grid grid-cols-2 gap-6">
                 <div className="space-y-2">
-                    <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Sale Price (PKR)</label>
+                    <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Sale Price ({currencySymbol})</label>
                     <input
                         type="number"
                         required

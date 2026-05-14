@@ -90,7 +90,9 @@ CREATE TABLE IF NOT EXISTS items (
   salePrice DECIMAL(15,2),
   buyerName VARCHAR(255),
   buyerContact VARCHAR(255),
-  saleDate DATE
+  saleDate DATE,
+  low_stock_threshold INT DEFAULT 0,
+  depreciation_rate_yearly DECIMAL(5,2) DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS departments (

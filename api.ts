@@ -266,5 +266,10 @@ export const apiService = {
   },
   async testSmtp(to: string) { return this.post('smtp/test', { to }); },
 
-  async clearReadNotifications() { return this.post('notifications/clear-read', {}); }
+  async clearReadNotifications() { return this.post('notifications/clear-read', {}); },
+
+  // --- Admin-initiated password reset (no SMTP required) ---
+  async adminResetUserPassword(userId: string): Promise<{ link: string; emailed: boolean; email: string | null; username: string }> {
+    return this.post(`users/${encodeURIComponent(userId)}/reset-link`, {});
+  }
 };

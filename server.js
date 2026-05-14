@@ -301,8 +301,13 @@ const initializeDb = async () => {
       salePrice DECIMAL(15,2),
       buyerName VARCHAR(255),
       buyerContact VARCHAR(255),
-      saleDate DATE
+      saleDate DATE,
+      low_stock_threshold INT DEFAULT 0,
+      depreciation_rate_yearly DECIMAL(5,2) DEFAULT 0
     )`);
+    // Forward-migration: add new item columns if upgrading.
+    await conn.query("ALTER TABLE items ADD COLUMN low_stock_threshold INT DEFAULT 0").catch(() => {});
+    await conn.query("ALTER TABLE items ADD COLUMN depreciation_rate_yearly DECIMAL(5,2) DEFAULT 0").catch(() => {});
 
     await conn.query(`CREATE TABLE IF NOT EXISTS departments (
       id VARCHAR(50) PRIMARY KEY,
@@ -776,6 +781,42 @@ apiRouter.post('/users/change-password', writeLimiter, async (req, res) => {
     );
     await logAudit(userId, 'UPDATE', 'users', userId);
     res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+  finally { if (conn) conn.release(); }
+});
+
+// --- Admin-initiated password reset link (works without SMTP) ---
+apiRouter.post('/users/:id/reset-link', writeLimiter, async (req, res) => {
+  if (req.user.role !== 'ADMIN') return res.status(403).json({ error: 'Admin access required' });
+  let conn;
+  try {
+    conn = await pool.getConnection();
+    const rows = await conn.query('SELECT id, username, email FROM users WHERE id = ? AND is_active = TRUE', [req.params.id]);
+    if (rows.length === 0) return res.status(404).json({ error: 'User not found' });
+    const target = rows[0];
+    const token = crypto.randomBytes(24).toString('hex');
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1h
+    await conn.query(
+      'UPDATE users SET password_reset_token = ?, password_reset_expires = ? WHERE id = ?',
+      [token, expiresAt, target.id]
+    );
+    const base = MEMORY_CACHE.public_url || `${req.protocol}://${req.get('host')}`;
+    const link = `${base.replace(/\/$/, '')}/reset?token=${token}`;
+    let emailed = false;
+    // If the user has an email AND SMTP is configured, also email them.
+    if (target.email && MEMORY_CACHE.smtp_host) {
+      try {
+        await sendMail({
+          to: target.email,
+          subject: `${MEMORY_CACHE.software_name || 'SmartStock'} password reset`,
+          text: `An administrator has reset your password. Open this link to choose a new password (valid for 1 hour): ${link}`,
+          html: `<p>An administrator has reset your password. Open this link to choose a new password (valid for 1 hour):</p><p><a href="${link}">${link}</a></p>`
+        });
+        emailed = true;
+      } catch (_) { /* admin still has the copyable link */ }
+    }
+    await logAudit(req.user.id, 'UPDATE', 'users', target.id);
+    res.json({ success: true, username: target.username, link, emailed, email: target.email || null });
   } catch (e) { res.status(500).json({ error: e.message }); }
   finally { if (conn) conn.release(); }
 });

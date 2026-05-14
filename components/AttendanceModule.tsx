@@ -172,6 +172,61 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
     }
   };
 
+  const handlePrintMonthlySummary = () => {
+    const monthName = months[selectedMonth];
+    const summary = matrixData.map(row => {
+      const totalDays = row.stats.present + row.stats.absent;
+      return {
+        username: row.username,
+        present: row.stats.present,
+        absent: row.stats.absent,
+        weeklyHrs: row.stats.weeklyHrs.toFixed(1),
+        monthlyHrs: row.stats.monthlyHrs.toFixed(1),
+        attendancePct: totalDays > 0 ? Math.round((row.stats.present / totalDays) * 100) : 0
+      };
+    });
+    const win = window.open('', '_blank', 'width=900,height=1000');
+    if (!win) { toast.error('Popup blocked'); return; }
+    const css = `
+      body { font-family: 'Segoe UI', Arial, sans-serif; padding: 32px; color: #1e293b; }
+      h1 { margin: 0; font-size: 22px; }
+      .sub { color: #64748b; font-size: 12px; margin-bottom: 24px; }
+      table { width: 100%; border-collapse: collapse; }
+      th, td { padding: 8px 12px; text-align: left; font-size: 12px; border-bottom: 1px solid #e2e8f0; }
+      th { background: #f8fafc; color: #475569; font-size: 10px; text-transform: uppercase; letter-spacing: 1px; }
+      .num { text-align: right; font-variant-numeric: tabular-nums; }
+      .footer { margin-top: 36px; font-size: 10px; color: #94a3b8; text-align: center; }
+    `;
+    const rowsHtml = summary.map(s => `
+      <tr>
+        <td>${s.username}</td>
+        <td class="num">${s.present}</td>
+        <td class="num">${s.absent}</td>
+        <td class="num">${s.attendancePct}%</td>
+        <td class="num">${s.weeklyHrs}</td>
+        <td class="num">${s.monthlyHrs}</td>
+      </tr>
+    `).join('');
+    win.document.write(`<!doctype html><html><head><title>Attendance ${monthName} ${selectedYear}</title><style>${css}</style></head><body>
+      <h1>Monthly Attendance Summary</h1>
+      <div class="sub">${monthName} ${selectedYear} · Generated ${new Date().toLocaleString()}</div>
+      <table>
+        <thead><tr>
+          <th>Personnel</th>
+          <th class="num">Present</th>
+          <th class="num">Absent</th>
+          <th class="num">Attendance %</th>
+          <th class="num">Weekly Hrs</th>
+          <th class="num">Monthly Hrs</th>
+        </tr></thead>
+        <tbody>${rowsHtml || '<tr><td colspan="6" style="text-align:center;color:#94a3b8;padding:32px">No data</td></tr>'}</tbody>
+      </table>
+      <div class="footer">Confidential · ${currentUser.full_name}</div>
+      <script>window.onload = () => window.print();</script>
+    </body></html>`);
+    win.document.close();
+  };
+
   const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   const daysInMonth = new Date(selectedYear, selectedMonth + 1, 0).getDate();
   const daysArray = Array.from({ length: daysInMonth }, (_, i) => i + 1);
@@ -305,13 +360,22 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
                 <button onClick={() => setViewMode('list')} className={`px-4 py-2 rounded-lg text-xs font-bold transition ${viewMode === 'list' ? 'bg-indigo-600 text-white' : 'text-slate-400'}`}>Full Ledger</button>
              </div>
              {isManagement && (
-               <button
-                 onClick={handleExport}
-                 className="px-3 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold hover:bg-emerald-600 hover:text-white transition flex items-center gap-2"
-                 title="Export attendance to CSV"
-               >
-                 <i className="fas fa-file-csv"></i>
-               </button>
+               <>
+                 <button
+                   onClick={handlePrintMonthlySummary}
+                   className="px-3 py-2 bg-blue-50 text-blue-700 border border-blue-200 rounded-xl text-xs font-bold hover:bg-blue-600 hover:text-white transition flex items-center gap-2"
+                   title="Print monthly summary"
+                 >
+                   <i className="fas fa-print"></i>
+                 </button>
+                 <button
+                   onClick={handleExport}
+                   className="px-3 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold hover:bg-emerald-600 hover:text-white transition flex items-center gap-2"
+                   title="Export attendance to CSV"
+                 >
+                   <i className="fas fa-file-csv"></i>
+                 </button>
+               </>
              )}
            </div>
         </div>

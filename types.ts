@@ -166,6 +166,10 @@ export interface InventoryItem {
   buyerName?: string;
   buyerContact?: string;
   saleDate?: string;
+  /** Per-item reorder threshold. Stock <= this raises a low-stock alert. */
+  low_stock_threshold?: number;
+  /** Yearly straight-line depreciation rate (percent). */
+  depreciation_rate_yearly?: number;
 }
 
 export interface Movement {

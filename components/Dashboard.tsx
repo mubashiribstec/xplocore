@@ -2,6 +2,97 @@
 import React, { useMemo } from 'react';
 import { DashboardStats, Movement, InventoryItem } from '../types.ts';
 
+// --- Inline SVG status donut ---
+const StatusDonut: React.FC<{ stats: DashboardStats; themeColor: string }> = ({ stats, themeColor }) => {
+  const slices = [
+    { label: 'Assigned', value: stats.assigned, color: 'fill-blue-500' },
+    { label: 'Backup',   value: stats.backup,   color: 'fill-amber-500' },
+    { label: 'Faulty',   value: stats.faulty,   color: 'fill-rose-500' }
+  ].filter(s => s.value > 0);
+  const total = slices.reduce((a, s) => a + s.value, 0) || 1;
+  const r = 60;
+  const C = 2 * Math.PI * r;
+  let acc = 0;
+  return (
+    <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm">
+      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-4">Asset Status Mix</p>
+      <div className="flex items-center gap-6">
+        <svg viewBox="-80 -80 160 160" className="w-32 h-32">
+          <circle r={r} cx={0} cy={0} className="fill-none stroke-slate-100" strokeWidth={16} />
+          {slices.map((s, i) => {
+            const len = (s.value / total) * C;
+            const el = (
+              <circle
+                key={i}
+                r={r} cx={0} cy={0}
+                fill="none"
+                strokeWidth={16}
+                className={s.color.replace('fill-', 'stroke-')}
+                strokeDasharray={`${len} ${C - len}`}
+                strokeDashoffset={-acc}
+                transform="rotate(-90)"
+              />
+            );
+            acc += len;
+            return el;
+          })}
+          <text textAnchor="middle" dy="0.35em" className="fill-slate-800 font-bold text-lg">{total}</text>
+        </svg>
+        <div className="flex-1 space-y-2">
+          {slices.map(s => (
+            <div key={s.label} className="flex items-center justify-between text-xs">
+              <div className="flex items-center gap-2">
+                <span className={`w-3 h-3 rounded ${s.color.replace('fill-', 'bg-')}`} />
+                <span className="font-bold text-slate-700">{s.label}</span>
+              </div>
+              <span className="font-bold text-slate-500">{s.value} <span className="text-slate-300">({Math.round((s.value / total) * 100)}%)</span></span>
+            </div>
+          ))}
+          {slices.length === 0 && <p className="text-xs text-slate-400 italic">No data yet.</p>}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// --- Inline SVG horizontal bar chart of items per category ---
+const CategoryBarChart: React.FC<{ items: InventoryItem[]; themeColor: string }> = ({ items, themeColor }) => {
+  const byCat = useMemo(() => {
+    const m = new Map<string, number>();
+    items.forEach(i => {
+      const k = i.category || 'Other';
+      m.set(k, (m.get(k) || 0) + 1);
+    });
+    return Array.from(m.entries()).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  }, [items]);
+  const max = Math.max(1, ...byCat.map(([, n]) => n));
+  return (
+    <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm h-full">
+      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-4">Inventory by Category</p>
+      {byCat.length === 0 ? (
+        <p className="text-xs text-slate-400 italic">No data yet.</p>
+      ) : (
+        <div className="space-y-3">
+          {byCat.map(([cat, n]) => {
+            const pct = (n / max) * 100;
+            return (
+              <div key={cat} className="text-xs">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="font-bold text-slate-700">{cat}</span>
+                  <span className="font-bold text-slate-500">{n}</span>
+                </div>
+                <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                  <div className={`h-full bg-${themeColor}-500 transition-all duration-700`} style={{ width: `${pct}%` }} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
 interface DashboardProps {
   stats: DashboardStats;
   movements: Movement[];
@@ -21,6 +112,21 @@ const Dashboard: React.FC<DashboardProps> = ({ stats, movements, items, onFullAu
       const w = new Date(i.warranty).getTime();
       return !Number.isNaN(w) && w >= now && w - now <= sevenDays;
     }).length;
+  }, [items]);
+
+  // Low-stock count per category: any category whose available items <= threshold.
+  const lowStockCategories = useMemo(() => {
+    const byCat = new Map<string, { available: number; threshold: number }>();
+    items.forEach(i => {
+      const cat = i.category || 'Uncategorised';
+      const slot = byCat.get(cat) || { available: 0, threshold: 0 };
+      if (i.status === 'AVAILABLE' || i.status === 'BACKUP') slot.available++;
+      slot.threshold = Math.max(slot.threshold, Number(i.low_stock_threshold) || 0);
+      byCat.set(cat, slot);
+    });
+    return Array.from(byCat.entries())
+      .filter(([_, v]) => v.threshold > 0 && v.available <= v.threshold)
+      .map(([k, v]) => ({ category: k, ...v }));
   }, [items]);
   const statCards = [
     { label: 'Total Stock', value: stats.purchased, icon: 'fa-shopping-cart', color: themeColor },
@@ -72,6 +178,15 @@ const Dashboard: React.FC<DashboardProps> = ({ stats, movements, items, onFullAu
           </div>
         ))}
       </div>
+
+      {items.length > 0 && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <StatusDonut stats={stats} themeColor={themeColor} />
+          <div className="lg:col-span-2">
+            <CategoryBarChart items={items} themeColor={themeColor} />
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         {/* Activity & Department View */}
@@ -162,6 +277,28 @@ const Dashboard: React.FC<DashboardProps> = ({ stats, movements, items, onFullAu
                   <p className="text-[10px] text-slate-400 font-medium">{warrantyAlerts > 0 ? `${warrantyAlerts} item(s) expiring within 7 days` : 'No items expiring this week'}</p>
                </div>
             </div>
+
+            {lowStockCategories.length > 0 && (
+              <div className="bg-white p-6 rounded-[2.5rem] border border-amber-100 shadow-sm">
+                <div className="flex items-center gap-3 mb-3">
+                  <div className="w-12 h-12 rounded-2xl flex items-center justify-center border bg-amber-50 text-amber-500 border-amber-100">
+                    <i className="fas fa-cubes-stacked"></i>
+                  </div>
+                  <div>
+                    <h5 className="text-xs font-bold text-slate-800">Low-Stock Alerts</h5>
+                    <p className="text-[10px] text-slate-400 font-medium">{lowStockCategories.length} category(ies) at or below threshold</p>
+                  </div>
+                </div>
+                <div className="space-y-1 mt-2 max-h-32 overflow-y-auto custom-scrollbar">
+                  {lowStockCategories.map(c => (
+                    <div key={c.category} className="flex items-center justify-between text-[11px] py-1 px-2 bg-amber-50/40 rounded-lg">
+                      <span className="font-bold text-slate-700">{c.category}</span>
+                      <span className="font-bold text-amber-700">{c.available} / {c.threshold} in stock</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
         </div>
       </div>
     </div>

@@ -5,7 +5,14 @@ import { apiService } from '../api.ts';
 import GenericListView from './GenericListView.tsx';
 import Modal from './Modal.tsx';
 
-const BudgetModule: React.FC = () => {
+interface BudgetModuleProps {
+  items?: any[];
+  departments?: any[];
+  onUpdate?: () => void;
+  currencySymbol?: string;
+}
+
+const BudgetModule: React.FC<BudgetModuleProps> = ({ currencySymbol = 'Rs.' }) => {
   const [budgets, setBudgets] = useState<PersonalBudget[]>([]);
   const [loading, setLoading] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -92,7 +99,7 @@ const BudgetModule: React.FC = () => {
             
             <div className="grid grid-cols-2 gap-6">
               <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Initial Limit (PKR)</label>
+                <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Initial Limit ({currencySymbol})</label>
                 <input 
                   type="number" required
                   className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-emerald-500 font-black text-xl"
@@ -101,7 +108,7 @@ const BudgetModule: React.FC = () => {
                 />
               </div>
               <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Current Spending (PKR)</label>
+                <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Current Spending ({currencySymbol})</label>
                 <input 
                   type="number"
                   className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-emerald-500 font-black text-xl text-rose-600"

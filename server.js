@@ -136,10 +136,12 @@ const verifyLicense = (licenseKey, currentSystemId) => {
   } catch (e) { return { valid: false, error: 'Invalid Payload' }; }
 };
 
-// --- Rate Limiters ---
+// --- Rate Limiters (express-rate-limit v8: `max` is replaced by `limit`) ---
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 10,
+  limit: 10,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
   message: { error: 'Too many login attempts. Please try again in 15 minutes.' }
 });
 
@@ -147,8 +149,8 @@ const loginLimiter = rateLimit({
 // stops obvious abuse. Applied to all mutating routes below.
 const writeLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 120,
-  standardHeaders: true,
+  limit: 120,
+  standardHeaders: 'draft-7',
   legacyHeaders: false,
   message: { error: 'Too many requests. Please slow down and try again shortly.' }
 });
@@ -652,7 +654,9 @@ apiRouter.post('/init-db', async (req, res) => {
 // --- Forgot password (public, rate-limited) ---
 const forgotLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
-  max: 10,
+  limit: 10,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
   message: { error: 'Too many password reset attempts. Try again in an hour.' }
 });
 
@@ -1361,7 +1365,8 @@ modules.forEach(m => {
 const staticPath = path.join(__dirname, 'dist');
 app.use('/api', apiRouter);
 app.use(express.static(staticPath));
-app.get('*', (req, res) => {
+// Express 5 requires a named splat for wildcard routes (path-to-regexp v7+).
+app.get('/*splat', (req, res) => {
   if (req.path.startsWith('/api')) return res.status(404).json({ error: 'API endpoint not found' });
   res.sendFile(path.join(staticPath, 'index.html'));
 });

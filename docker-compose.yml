@@ -1,13 +1,20 @@
 services:
   db:
-    image: mariadb:11.4
+    # Tracks the current MariaDB LTS line. Pin to a specific minor (e.g. 11.4.5)
+    # if you need fully reproducible builds.
+    image: mariadb:lts
     container_name: smartstock-db
     restart: always
     environment:
-      MARIADB_ROOT_PASSWORD: root_password
-      MARIADB_DATABASE: smartstock
-      MARIADB_USER: inventory_user
-      MARIADB_PASSWORD: inventory_password
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root_password}
+      MARIADB_DATABASE: ${DB_NAME:-smartstock}
+      MARIADB_USER: ${DB_USER:-inventory_user}
+      MARIADB_PASSWORD: ${DB_PASSWORD:-inventory_password}
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
     ports:
       - "3306:3306"
     volumes:
@@ -22,13 +29,17 @@ services:
       - "3000:3000"
     environment:
       - DB_HOST=db
-      - DB_USER=inventory_user
-      - DB_PASSWORD=inventory_password
-      - DB_NAME=smartstock
+      - DB_USER=${DB_USER:-inventory_user}
+      - DB_PASSWORD=${DB_PASSWORD:-inventory_password}
+      - DB_NAME=${DB_NAME:-smartstock}
+      - JWT_SECRET=${JWT_SECRET}
+      - LICENSE_SECRET=${LICENSE_SECRET}
+      - CORS_ORIGIN=${CORS_ORIGIN}
       - API_KEY=${API_KEY}
       - NODE_ENV=production
     depends_on:
-      - db
+      db:
+        condition: service_healthy
 
   phpmyadmin:
     image: phpmyadmin:latest
@@ -39,9 +50,10 @@ services:
     environment:
       - PMA_HOST=db
       - PMA_USER=root
-      - PMA_PASSWORD=root_password
+      - PMA_PASSWORD=${DB_ROOT_PASSWORD:-root_password}
     depends_on:
-      - db
+      db:
+        condition: service_healthy
 
 volumes:
   mariadb_data:

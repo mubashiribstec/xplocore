@@ -1,6 +1,7 @@
-# Linux Fresh Install Guide - SmartStock Pro Enterprise
+# Linux Fresh Install Guide — SmartStock HR Enterprise
 
-This guide is for users starting with a fresh Linux installation (Ubuntu 22.04+ or Debian 11+ recommended). Follow these steps to get your ERP system up and running.
+Ubuntu 22.04+ / 24.04 LTS or Debian 12+ recommended. Requires
+**Node 22 LTS**, **MariaDB 11 LTS** (via Docker), and Docker Compose v2.
 
 ---
 
@@ -29,20 +30,30 @@ sudo apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin dock
 sudo usermod -aG docker $USER
 ```
 
-### B. Install Node.js
+### B. Install Node.js 22 (LTS)
 ```bash
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt install -y nodejs
+node --version    # expect v22.x
+npm --version     # expect 10.x or 11.x
 ```
 
 ---
 
 ## 🚀 3. Deploy the Application
 
-### 1. Configure your API Key
+### 1. Configure environment
 Create a `.env` file in the root directory:
 ```bash
-API_KEY=YOUR_GEMINI_API_KEY_HERE
+# Secrets — the server refuses to start in production with the defaults.
+JWT_SECRET=replace_with_long_random_string
+LICENSE_SECRET=replace_with_long_random_string
+
+# CORS — leave blank for same-origin in production, "*" only in dev.
+CORS_ORIGIN=
+
+# Database
+DB_ROOT_PASSWORD=root_password
 DB_HOST=db
 DB_USER=inventory_user
 DB_PASSWORD=inventory_password

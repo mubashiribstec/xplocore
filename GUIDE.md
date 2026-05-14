@@ -40,10 +40,10 @@ SmartStock HR uses a **3-Tier Enterprise Architecture**:
 
 | Layer | Technology | Purpose |
 | :--- | :--- | :--- |
-| **Frontend** | React 19, Tailwind CSS | High-fidelity UI, real-time HR workflows. |
-| **Middleware** | Node.js, Express | API Gateway, authentication, and logic. |
-| **Intelligence** | Google Gemini API | Predictive analysis and NLP assistant. |
-| **Storage (Primary)** | MariaDB (Docker) | Relational persistence for personnel data. |
+| **Frontend** | React 19, Vite 8, Tailwind CSS | High-fidelity UI, real-time HR workflows. |
+| **Middleware** | Node 22 LTS, Express 5 | API gateway, authentication, business logic. |
+| **Mail** | nodemailer 8 | Password resets, leave-approval notifications. |
+| **Storage (Primary)** | MariaDB 11 LTS (Docker) | Relational persistence for personnel data. |
 | **Storage (Edge)** | IndexedDB (Browser) | Offline capabilities and local caching. |
 
 ---
@@ -75,10 +75,15 @@ SmartStock HR uses a **3-Tier Enterprise Architecture**:
 ## 🛡 4. Troubleshooting
 
 - **"Live Database Inactive"**: Ensure the Docker container `smartstock-db` is healthy.
-- **AI Assistant not responding**: Verify your `API_KEY` in the `.env` file.
+- **Email not sending**: SMTP host / port / credentials are blank, or the
+  remote server rejected auth. The *Send test email* button on the Settings
+  page surfaces the real error.
 - **License keeps rejecting**: `LICENSE_SECRET` must be the *same value* in
-  the server environment and when running `generate_license.js`. Default is
-  `smartstock_enterprise_master_key_2025` — change it in production.
+  the server environment and when running `generate_license.js`. The default
+  is `smartstock_enterprise_master_key_2025` — change it in production.
+- **Server refuses to start in production**: it requires `JWT_SECRET`,
+  `LICENSE_SECRET`, and `DB_PASSWORD` to be set to non-default values when
+  `NODE_ENV=production`.
 - **Sync Errors**: The system is standalone; ensure your local network or firewall
   is not blocking requests to the Node.js API on port 3000.
 - **Local dev (no Docker)**: Vite serves the UI on `:5173` and proxies `/api`
@@ -86,4 +91,4 @@ SmartStock HR uses a **3-Tier Enterprise Architecture**:
   (`:3000`) requires `npm run build` first so the bundle exists in `dist/`.
 
 ---
-*SmartStock HR Enterprise v1.0.0 - Built for Modern Workforce Management.*
+*SmartStock HR Enterprise v1.1.0 — Node 22 LTS · React 19 · Express 5 · MariaDB 11 LTS.*

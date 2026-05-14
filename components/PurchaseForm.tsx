@@ -24,7 +24,8 @@ const PurchaseForm: React.FC<PurchaseFormProps> = ({ onSubmit, suppliers, locati
     department: initialData?.department || (departments.length > 0 ? departments[0].name : '-'),
     warrantyMonths: '12',
     low_stock_threshold: initialData?.low_stock_threshold?.toString() || '0',
-    depreciation_rate_yearly: initialData?.depreciation_rate_yearly?.toString() || '0'
+    depreciation_rate_yearly: initialData?.depreciation_rate_yearly?.toString() || '0',
+    budget_id: (initialData as any)?.budget_id || ''
   });
 
   const formatDate = (dateInput: string | Date): string => {
@@ -63,7 +64,8 @@ const PurchaseForm: React.FC<PurchaseFormProps> = ({ onSubmit, suppliers, locati
       warranty: formatDate(warrantyDate),
       cost: parseFloat(formData.cost) || 0,
       low_stock_threshold: parseInt(formData.low_stock_threshold) || 0,
-      depreciation_rate_yearly: parseFloat(formData.depreciation_rate_yearly) || 0
+      depreciation_rate_yearly: parseFloat(formData.depreciation_rate_yearly) || 0,
+      budget_id: formData.budget_id || undefined
     };
 
     onSubmit(finalItem);
@@ -147,6 +149,32 @@ const PurchaseForm: React.FC<PurchaseFormProps> = ({ onSubmit, suppliers, locati
           />
         </div>
       </div>
+
+      {budgets && budgets.length > 0 && (
+        <div className="space-y-2">
+          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Charge to budget</label>
+          <select
+            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition"
+            value={formData.budget_id}
+            onChange={e => setFormData({ ...formData, budget_id: e.target.value })}
+          >
+            <option value="">— No budget (uncharged) —</option>
+            {budgets.map(b => {
+              const total = Number(b.total_limit) || 0;
+              const spent = Number(b.spent_amount) || 0;
+              const remaining = total - spent;
+              return (
+                <option key={b.id} value={b.id}>
+                  {b.person_name || b.category || b.id} · {currencySymbol} {remaining.toLocaleString()} remaining
+                </option>
+              );
+            })}
+          </select>
+          <p className="text-[10px] text-slate-400 font-bold">
+            Linking a budget will deduct this purchase from its <em>spent</em> column automatically.
+          </p>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="space-y-2">

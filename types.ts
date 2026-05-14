@@ -35,7 +35,8 @@ export interface AuditLogEntry {
 
 export interface LeaveBalance {
   id: string;
-  user_id: string;
+  user_id: string | null;
+  employee_id?: string | null;
   leave_type: string;
   year: number;
   total_days: number;
@@ -86,24 +87,36 @@ export interface AttendanceDeleteRequest {
 
 export interface AttendanceRecord {
   id: string;
-  user_id: string;
+  user_id: string | null;
+  employee_id?: string | null;
   username: string;
   date: string;
   check_in: string | null;
   check_out: string | null;
   status: 'PRESENT' | 'LATE' | 'HALF-DAY' | 'ABSENT' | 'ON-LEAVE';
   location: string;
+  logged_by?: string;
 }
 
 export interface LeaveRequest {
   id: string;
-  user_id: string;
+  user_id: string | null;
+  employee_id?: string | null;
   username: string;
   start_date: string;
   end_date: string;
   leave_type: 'VACATION' | 'SICK' | 'CASUAL' | 'OTHER';
   reason: string;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  logged_by?: string;
+}
+
+export interface Holiday {
+  id: string;
+  date: string;
+  label: string;
+  type?: 'PUBLIC' | 'COMPANY' | 'OPTIONAL';
+  recurring?: boolean;
 }
 
 export interface Notification {

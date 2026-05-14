@@ -6,6 +6,31 @@ import { apiService } from '../api.ts';
 import GenericListView from './GenericListView.tsx';
 import ResetLinkModal from './ResetLinkModal.tsx';
 
+/**
+ * The MariaDB driver normalises DATE columns into JS Date objects (or full
+ * ISO strings depending on serialisation), but `<input type="date">` only
+ * accepts YYYY-MM-DD. Strip whatever we got down to a plain local date.
+ */
+const toYmd = (val: unknown): string => {
+  if (!val) return '';
+  if (typeof val === 'string') {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(val)) return val;
+    const m = val.match(/^(\d{4}-\d{2}-\d{2})/);
+    if (m) return m[1];
+    const d = new Date(val);
+    if (!Number.isNaN(d.getTime())) {
+      const pad = (n: number) => n.toString().padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
+    return '';
+  }
+  if (val instanceof Date && !Number.isNaN(val.getTime())) {
+    const pad = (n: number) => n.toString().padStart(2, '0');
+    return `${val.getFullYear()}-${pad(val.getMonth() + 1)}-${pad(val.getDate())}`;
+  }
+  return '';
+};
+
 interface UserManagementProps {
   currentUser: User;
 }
@@ -74,6 +99,8 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) => {
   const handleOpenModal = (user?: User) => {
     if (user) {
       setEditingUser(user);
+      const today = new Date();
+      const todayYmd = `${today.getFullYear()}-${(today.getMonth() + 1).toString().padStart(2, '0')}-${today.getDate().toString().padStart(2, '0')}`;
       setFormData({
         username: user.username,
         password: '', // Don't show existing passwords
@@ -84,7 +111,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) => {
         shift_start_time: user.shift_start_time || '09:00',
         team_lead_id: user.team_lead_id || '',
         manager_id: user.manager_id || '',
-        joining_date: user.joining_date || new Date().toISOString().split('T')[0],
+        joining_date: toYmd(user.joining_date) || todayYmd,
         designation: user.designation || '',
         is_active: user.is_active,
         base_salary: 30000,

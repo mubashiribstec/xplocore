@@ -92,7 +92,17 @@ CREATE TABLE IF NOT EXISTS items (
   buyerContact VARCHAR(255),
   saleDate DATE,
   low_stock_threshold INT DEFAULT 0,
-  depreciation_rate_yearly DECIMAL(5,2) DEFAULT 0
+  depreciation_rate_yearly DECIMAL(5,2) DEFAULT 0,
+  budget_id VARCHAR(50)
+);
+
+CREATE TABLE IF NOT EXISTS holidays (
+  id VARCHAR(50) PRIMARY KEY,
+  date DATE NOT NULL,
+  label VARCHAR(255) NOT NULL,
+  type VARCHAR(20) DEFAULT 'PUBLIC',
+  recurring BOOLEAN DEFAULT FALSE,
+  UNIQUE KEY uq_holiday_date (date)
 );
 
 CREATE TABLE IF NOT EXISTS departments (
@@ -106,23 +116,27 @@ CREATE TABLE IF NOT EXISTS departments (
 CREATE TABLE IF NOT EXISTS attendance (
   id VARCHAR(100) PRIMARY KEY,
   user_id VARCHAR(50),
+  employee_id VARCHAR(50),
   username VARCHAR(100),
   date DATE,
   check_in DATETIME,
   check_out DATETIME,
   status VARCHAR(20),
-  location VARCHAR(100)
+  location VARCHAR(100),
+  logged_by VARCHAR(50)
 );
 
 CREATE TABLE IF NOT EXISTS leave_requests (
   id VARCHAR(50) PRIMARY KEY,
   user_id VARCHAR(50),
+  employee_id VARCHAR(50),
   username VARCHAR(100),
   start_date DATE,
   end_date DATE,
   leave_type VARCHAR(20),
   reason TEXT,
-  status VARCHAR(20) DEFAULT 'PENDING'
+  status VARCHAR(20) DEFAULT 'PENDING',
+  logged_by VARCHAR(50)
 );
 
 CREATE TABLE IF NOT EXISTS roles (
@@ -245,6 +259,7 @@ CREATE TABLE IF NOT EXISTS attendance_delete_requests (
 CREATE TABLE IF NOT EXISTS leave_balances (
   id VARCHAR(80) PRIMARY KEY,
   user_id VARCHAR(50),
+  employee_id VARCHAR(50),
   leave_type VARCHAR(20),
   year INT,
   total_days INT,

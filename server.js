@@ -177,6 +177,22 @@ const licenseGuard = (req, res, next) => {
   next();
 };
 
+// --- Budget helpers ---
+// When an item is upserted with a `budget_id`, keep `budgets.spent_amount` in
+// sync. We compute the sum of all items charged to that budget so updates and
+// deletes also stay correct, instead of incrementing blindly.
+const recomputeBudgetSpent = async (conn, budgetId) => {
+  if (!budgetId) return;
+  try {
+    const r = await conn.query(
+      'SELECT COALESCE(SUM(cost), 0) AS total FROM items WHERE budget_id = ?',
+      [budgetId]
+    );
+    const total = Number(r[0]?.total || 0);
+    await conn.query('UPDATE budgets SET spent_amount = ? WHERE id = ?', [total, budgetId]);
+  } catch (_) { /* non-fatal */ }
+};
+
 // --- Audit Logger ---
 const logAudit = async (userId, action, tableName, recordId) => {
   let conn;
@@ -305,11 +321,13 @@ const initializeDb = async () => {
       buyerContact VARCHAR(255),
       saleDate DATE,
       low_stock_threshold INT DEFAULT 0,
-      depreciation_rate_yearly DECIMAL(5,2) DEFAULT 0
+      depreciation_rate_yearly DECIMAL(5,2) DEFAULT 0,
+      budget_id VARCHAR(50)
     )`);
     // Forward-migration: add new item columns if upgrading.
     await conn.query("ALTER TABLE items ADD COLUMN low_stock_threshold INT DEFAULT 0").catch(() => {});
     await conn.query("ALTER TABLE items ADD COLUMN depreciation_rate_yearly DECIMAL(5,2) DEFAULT 0").catch(() => {});
+    await conn.query("ALTER TABLE items ADD COLUMN budget_id VARCHAR(50)").catch(() => {});
 
     await conn.query(`CREATE TABLE IF NOT EXISTS departments (
       id VARCHAR(50) PRIMARY KEY,
@@ -322,24 +340,45 @@ const initializeDb = async () => {
     await conn.query(`CREATE TABLE IF NOT EXISTS attendance (
       id VARCHAR(100) PRIMARY KEY,
       user_id VARCHAR(50),
+      employee_id VARCHAR(50),
       username VARCHAR(100),
       date DATE,
       check_in DATETIME,
       check_out DATETIME,
       status VARCHAR(20),
-      location VARCHAR(100)
+      location VARCHAR(100),
+      logged_by VARCHAR(50)
     )`);
+    await conn.query("ALTER TABLE attendance ADD COLUMN employee_id VARCHAR(50)").catch(() => {});
+    await conn.query("ALTER TABLE attendance ADD COLUMN logged_by VARCHAR(50)").catch(() => {});
 
     await conn.query(`CREATE TABLE IF NOT EXISTS leave_requests (
       id VARCHAR(50) PRIMARY KEY,
       user_id VARCHAR(50),
+      employee_id VARCHAR(50),
       username VARCHAR(100),
       start_date DATE,
       end_date DATE,
       leave_type VARCHAR(20),
       reason TEXT,
-      status VARCHAR(20) DEFAULT 'PENDING'
+      status VARCHAR(20) DEFAULT 'PENDING',
+      logged_by VARCHAR(50)
     )`);
+    await conn.query("ALTER TABLE leave_requests ADD COLUMN employee_id VARCHAR(50)").catch(() => {});
+    await conn.query("ALTER TABLE leave_requests ADD COLUMN logged_by VARCHAR(50)").catch(() => {});
+
+    // Holidays calendar (used by AttendanceModule to not flag working-day absences).
+    await conn.query(`CREATE TABLE IF NOT EXISTS holidays (
+      id VARCHAR(50) PRIMARY KEY,
+      date DATE NOT NULL,
+      label VARCHAR(255) NOT NULL,
+      type VARCHAR(20) DEFAULT 'PUBLIC',
+      recurring BOOLEAN DEFAULT FALSE,
+      UNIQUE KEY uq_holiday_date (date)
+    )`);
+
+    // leave_balances also gets employee_id so non-account staff can have allotments.
+    await conn.query("ALTER TABLE leave_balances ADD COLUMN employee_id VARCHAR(50)").catch(() => {});
 
     await conn.query(`CREATE TABLE IF NOT EXISTS roles (
       id VARCHAR(50) PRIMARY KEY,
@@ -852,14 +891,16 @@ apiRouter.get('/audit-logs', async (req, res) => {
 });
 
 // --- Leave balance ---
-apiRouter.get('/leave-balances/:userId', async (req, res) => {
+// GET balance for either an account (user_id) or a non-account employee (?employee_id=…)
+apiRouter.get('/leave-balances/:identityId', async (req, res) => {
   let conn;
   try {
     conn = await pool.getConnection();
     const year = parseInt(req.query.year) || new Date().getFullYear();
+    const column = req.query.kind === 'employee' ? 'employee_id' : 'user_id';
     const rows = await conn.query(
-      'SELECT * FROM leave_balances WHERE user_id = ? AND year = ?',
-      [req.params.userId, year]
+      `SELECT * FROM leave_balances WHERE \`${column}\` = ? AND year = ?`,
+      [req.params.identityId, year]
     );
     res.json(Array.from(rows));
   } catch (e) { res.status(500).json({ error: e.message }); }
@@ -1012,7 +1053,7 @@ const BACKUPABLE_TABLES = [
   'settings','users','employees','items','departments','attendance',
   'leave_requests','leave_balances','roles','notifications','budgets',
   'gate_passes','movements','suppliers','maintenance_logs','licenses',
-  'salary_history','attendance_delete_requests','audit_logs'
+  'salary_history','attendance_delete_requests','audit_logs','holidays'
 ];
 
 apiRouter.get('/backup', async (req, res) => {
@@ -1096,16 +1137,19 @@ apiRouter.post('/restore', writeLimiter, async (req, res) => {
 apiRouter.post('/leave-balances', writeLimiter, async (req, res) => {
   let conn;
   try {
-    const { user_id, leave_type, year, total_days, used_days } = req.body;
-    if (!user_id || !leave_type || !year)
-      return res.status(400).json({ error: 'user_id, leave_type, year required' });
-    const id = `${user_id}-${leave_type}-${year}`;
+    const { user_id = null, employee_id = null, leave_type, year, total_days, used_days } = req.body;
+    if ((!user_id && !employee_id) || !leave_type || !year)
+      return res.status(400).json({ error: 'user_id (or employee_id), leave_type, year required' });
+    if (req.user.role !== 'ADMIN' && user_id !== req.user.id)
+      return res.status(403).json({ error: 'Admin access required to modify others\' balances' });
+    const identity = user_id || `emp-${employee_id}`;
+    const id = `${identity}-${leave_type}-${year}`;
     conn = await pool.getConnection();
     await conn.query(
-      `INSERT INTO leave_balances (id, user_id, leave_type, year, total_days, used_days)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE total_days = VALUES(total_days), used_days = VALUES(used_days)`,
-      [id, user_id, leave_type, year, total_days || 0, used_days || 0]
+      `INSERT INTO leave_balances (id, user_id, employee_id, leave_type, year, total_days, used_days)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE total_days = VALUES(total_days), used_days = VALUES(used_days), employee_id = VALUES(employee_id)`,
+      [id, user_id, employee_id, leave_type, year, total_days || 0, used_days || 0]
     );
     await logAudit(req.user.id, 'UPSERT', 'leave_balances', id);
     res.json({ success: true });
@@ -1240,7 +1284,8 @@ const SEARCHABLE_COLUMNS = {
   licenses: ['softwareName', 'supplier'],
   roles: ['label', 'description'],
   salary_history: ['employee_name', 'month_year'],
-  attendance_delete_requests: ['requested_by', 'status']
+  attendance_delete_requests: ['requested_by', 'status'],
+  holidays: ['label', 'type']
 };
 
 // --- Generic CRUD with pagination, search, and audit logging ---
@@ -1248,7 +1293,7 @@ const modules = [
   'departments', 'employees', 'users', 'roles', 'attendance',
   'leave_requests', 'items', 'budgets', 'gate_passes',
   'movements', 'suppliers', 'maintenance_logs', 'licenses',
-  'salary_history', 'attendance_delete_requests'
+  'salary_history', 'attendance_delete_requests', 'holidays'
 ];
 
 modules.forEach(m => {
@@ -1336,6 +1381,11 @@ modules.forEach(m => {
         result = await conn.query(sql, Object.values(data));
       }
 
+      // Auto-deduct from the linked budget when items are upserted.
+      if (m === 'items' && data.budget_id) {
+        await recomputeBudgetSpent(conn, data.budget_id);
+      }
+
       await logAudit(req.user?.id, 'UPSERT', m, data.id || result.insertId);
       res.json({ success: true, affectedRows: result.affectedRows });
     } catch (e) { res.status(500).json({ error: e.message }); }
@@ -1353,7 +1403,32 @@ modules.forEach(m => {
           return res.status(400).json({ error: 'You cannot delete your own account' });
       }
       conn = await pool.getConnection();
+      // For items, capture the budget_id before delete so we can re-sum it.
+      let prevBudgetId = null;
+      if (m === 'items') {
+        try {
+          const r = await conn.query('SELECT budget_id FROM items WHERE id = ?', [req.params.id]);
+          prevBudgetId = r[0]?.budget_id || null;
+        } catch (_) {}
+      }
       await conn.query(`DELETE FROM \`${m}\` WHERE id = ?`, [req.params.id]);
+      // When a user or employee is deleted, archive-orphan their HR records
+      // by clearing the foreign reference rather than cascade-deleting (so
+      // history remains visible for audit).
+      if (m === 'users') {
+        await conn.query('UPDATE attendance       SET user_id = NULL WHERE user_id = ?', [req.params.id]).catch(() => {});
+        await conn.query('UPDATE leave_requests   SET user_id = NULL WHERE user_id = ?', [req.params.id]).catch(() => {});
+        await conn.query('UPDATE leave_balances   SET user_id = NULL WHERE user_id = ?', [req.params.id]).catch(() => {});
+        await conn.query('UPDATE notifications    SET recipient_id = NULL WHERE recipient_id = ?', [req.params.id]).catch(() => {});
+      }
+      if (m === 'employees') {
+        await conn.query('UPDATE attendance       SET employee_id = NULL WHERE employee_id = ?', [req.params.id]).catch(() => {});
+        await conn.query('UPDATE leave_requests   SET employee_id = NULL WHERE employee_id = ?', [req.params.id]).catch(() => {});
+        await conn.query('UPDATE leave_balances   SET employee_id = NULL WHERE employee_id = ?', [req.params.id]).catch(() => {});
+      }
+      if (m === 'items' && prevBudgetId) {
+        await recomputeBudgetSpent(conn, prevBudgetId);
+      }
       await logAudit(req.user?.id, 'DELETE', m, req.params.id);
       res.json({ success: true });
     } catch (e) { res.status(500).json({ error: e.message }); }

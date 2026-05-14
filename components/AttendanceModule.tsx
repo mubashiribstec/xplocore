@@ -1,26 +1,36 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import toast from 'react-hot-toast';
-import { AttendanceRecord, User, UserRole, SystemSettings } from '../types.ts';
+import { AttendanceRecord, Employee, User, UserRole, SystemSettings } from '../types.ts';
 import { apiService } from '../api.ts';
+import Modal from './Modal.tsx';
 
 interface AttendanceModuleProps {
   currentUser: User;
   allUsers?: User[];
+  employees?: Employee[];
   settings: SystemSettings;
 }
 
-const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUsers = [], settings }) => {
+const pad = (n: number) => n.toString().padStart(2, '0');
+// Format a JS Date as a *local* YYYY-MM-DD. The default `toISOString()` returns
+// UTC which silently drifts the date by ±1 day for anyone outside UTC.
+const localYmd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const localDatetime = (d: Date) =>
+  `${localYmd(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+
+const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUsers = [], employees = [], settings }) => {
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [activeSession, setActiveSession] = useState<AttendanceRecord | null>(null);
   const [viewMode, setViewMode] = useState<'matrix' | 'list'>('matrix');
-  
+  const [proxyModalOpen, setProxyModalOpen] = useState(false);
+
   const now = new Date();
   const [selectedMonth, setSelectedMonth] = useState(now.getMonth());
   const [selectedYear, setSelectedYear] = useState(now.getFullYear());
 
-  const todayStr = now.toISOString().split('T')[0];
+  const todayStr = localYmd(now);
   const isAdmin = currentUser.role === UserRole.ADMIN;
   const isManager = currentUser.role === UserRole.MANAGER;
   const isManagement = currentUser.role !== UserRole.STAFF;
@@ -34,12 +44,18 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
     } catch (e) { return 0; }
   };
 
+  // Reads either a string ("2024-08-15" or "2024-08-15T00:00:00Z") or a Date
+  // (the mariadb driver returns DATE columns as JS Date) and normalises both
+  // to the local YYYY-MM-DD, never via toISOString.
   const sanitizeDateForSQL = (d: any): string => {
     if (!d) return todayStr;
     try {
+      // If it's already a YYYY-MM-DD string, keep it as-is so we don't
+      // re-introduce a timezone shift.
+      if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}/.test(d)) return d.slice(0, 10);
       const dateObj = typeof d === 'string' ? new Date(d) : d;
       if (isNaN(dateObj.getTime())) return todayStr;
-      return dateObj.toISOString().split('T')[0];
+      return localYmd(dateObj);
     } catch (e) { return todayStr; }
   };
 
@@ -47,8 +63,7 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
     if (!dateVal) return null;
     try {
       const d = typeof dateVal === 'string' ? new Date(dateVal.replace(' ', 'T')) : dateVal;
-      const pad = (n: number) => n.toString().padStart(2, '0');
-      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+      return localDatetime(d);
     } catch (e) { return null; }
   };
 
@@ -56,14 +71,23 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
     if (currentUser.role === UserRole.ADMIN || currentUser.role === UserRole.HR) return records;
     if (currentUser.role === UserRole.MANAGER) {
       const deptUserIds = allUsers.filter(u => u.department === currentUser.department).map(u => u.id);
-      return records.filter(r => deptUserIds.includes(r.user_id) || r.user_id === currentUser.id);
+      // Non-account staff in this manager's department surface via employee_id.
+      const deptEmpIds = employees.filter(e => e.department === currentUser.department).map(e => e.id);
+      return records.filter(r =>
+        (r.user_id && (deptUserIds.includes(r.user_id) || r.user_id === currentUser.id)) ||
+        (r.employee_id && deptEmpIds.includes(r.employee_id))
+      );
     }
     if (currentUser.role === UserRole.TEAM_LEAD) {
-      const subordinateIds = allUsers.filter(u => u.team_lead_id === currentUser.id).map(u => u.id);
-      return records.filter(r => subordinateIds.includes(r.user_id) || r.user_id === currentUser.id);
+      const subordinateUserIds = allUsers.filter(u => u.team_lead_id === currentUser.id).map(u => u.id);
+      const subordinateEmpIds = employees.filter(e => e.team_lead_id === currentUser.id).map(e => e.id);
+      return records.filter(r =>
+        (r.user_id && (subordinateUserIds.includes(r.user_id) || r.user_id === currentUser.id)) ||
+        (r.employee_id && subordinateEmpIds.includes(r.employee_id))
+      );
     }
     return records.filter(r => r.user_id === currentUser.id);
-  }, [records, currentUser, allUsers]);
+  }, [records, currentUser, allUsers, employees]);
 
   const fetchRecords = async () => {
     setLoading(true);
@@ -94,7 +118,9 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
     const alreadyCheckedInToday = records.some(
       r => r.user_id === currentUser.id && sanitizeDateForSQL(r.date) === todayStr
     );
-    if (alreadyCheckedInToday && currentUser.role === UserRole.STAFF) {
+    // Universal guard — admins and managers also can't accidentally double check-in
+    // for themselves. They can still log on behalf of other staff via the proxy modal.
+    if (alreadyCheckedInToday) {
       toast.error('You have already checked in today.');
       return;
     }
@@ -103,12 +129,14 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
       await apiService.saveAttendance({
         id: `ATT-${currentUser.id}-${Date.now()}`,
         user_id: currentUser.id,
+        employee_id: null,
         username: currentUser.username,
         date: todayStr,
         check_in: formatDateTimeForSQL(checkInDate),
         check_out: null,
         status: computeStatus(checkInDate),
-        location: 'Office'
+        location: 'Office',
+        logged_by: currentUser.id
       });
       toast.success('Checked in');
       fetchRecords();
@@ -119,6 +147,16 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
 
   const handleCheckOut = async () => {
     if (!activeSession) return;
+    if (!activeSession.check_in) {
+      toast.error('Cannot check out — there is no open check-in.');
+      return;
+    }
+    const minHours = Number(settings.min_checkout_hours || 0);
+    const elapsedHours = (Date.now() - new Date(activeSession.check_in.replace(' ', 'T')).getTime()) / (1000 * 60 * 60);
+    if (minHours > 0 && elapsedHours < minHours) {
+      toast.error(`You must wait at least ${minHours} hour(s) after check-in before checking out.`);
+      return;
+    }
     try {
       await apiService.saveAttendance({
         ...activeSession,
@@ -128,6 +166,43 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
       fetchRecords();
     } catch (err: any) {
       toast.error(err.message || 'Check-out failed');
+    }
+  };
+
+  // Admin-only: log attendance on behalf of a non-account employee (office boy, peon, etc.).
+  const handleProxyLog = async (data: {
+    targetEmployeeId: string;
+    targetName: string;
+    date: string;
+    checkIn: string;
+    checkOut: string;
+    status: AttendanceRecord['status'];
+  }) => {
+    try {
+      const dateOnly = data.date;
+      const ciDate = new Date(`${dateOnly}T${data.checkIn || '09:00'}:00`);
+      const coDate = data.checkOut ? new Date(`${dateOnly}T${data.checkOut}:00`) : null;
+      if (coDate && coDate < ciDate) {
+        toast.error('Check-out must be after check-in.');
+        return;
+      }
+      await apiService.saveAttendance({
+        id: `ATT-EMP-${data.targetEmployeeId}-${Date.now()}`,
+        user_id: null,
+        employee_id: data.targetEmployeeId,
+        username: data.targetName,
+        date: dateOnly,
+        check_in: localDatetime(ciDate),
+        check_out: coDate ? localDatetime(coDate) : null,
+        status: data.status,
+        location: 'Office',
+        logged_by: currentUser.id
+      });
+      toast.success(`Logged attendance for ${data.targetName}`);
+      setProxyModalOpen(false);
+      fetchRecords();
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to log attendance');
     }
   };
 
@@ -330,7 +405,7 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
             <p className="text-slate-500 font-medium">Tracking Scoped Logs</p>
           </div>
         </div>
-        <div className="flex gap-4">
+        <div className="flex gap-3">
           {!activeSession ? (
             <button onClick={handleCheckIn} className="px-8 py-4 bg-indigo-600 text-white rounded-2xl font-bold hover:bg-indigo-700 transition flex items-center gap-2 shadow-lg shadow-indigo-100">
               <i className="fas fa-sign-in-alt"></i> Check In
@@ -338,6 +413,15 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
           ) : (
             <button onClick={handleCheckOut} className="px-8 py-4 bg-rose-600 text-white rounded-2xl font-bold hover:bg-rose-700 transition flex items-center gap-2 shadow-lg shadow-rose-100">
               <i className="fas fa-sign-out-alt"></i> Check Out
+            </button>
+          )}
+          {isAdmin && (
+            <button
+              onClick={() => setProxyModalOpen(true)}
+              className="px-5 py-4 bg-white border border-slate-200 text-slate-700 rounded-2xl font-bold hover:bg-slate-50 transition flex items-center gap-2"
+              title="Log attendance for a non-account staff member"
+            >
+              <i className="fas fa-user-edit"></i> Log for staff
             </button>
           )}
         </div>
@@ -502,7 +586,121 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
           </table>
         </div>
       )}
+
+      {proxyModalOpen && (
+        <ProxyAttendanceModal
+          employees={employees}
+          allUsers={allUsers}
+          defaultDate={todayStr}
+          defaultStart={settings.working_hours_start || '09:00'}
+          defaultEnd={settings.working_hours_end || '17:00'}
+          onCancel={() => setProxyModalOpen(false)}
+          onSubmit={handleProxyLog}
+        />
+      )}
     </div>
+  );
+};
+
+// --- Proxy attendance modal (admin logs attendance for non-account staff) ---
+interface ProxyAttendanceModalProps {
+  employees: Employee[];
+  allUsers: User[];
+  defaultDate: string;
+  defaultStart: string;
+  defaultEnd: string;
+  onCancel: () => void;
+  onSubmit: (data: {
+    targetEmployeeId: string;
+    targetName: string;
+    date: string;
+    checkIn: string;
+    checkOut: string;
+    status: AttendanceRecord['status'];
+  }) => void;
+}
+
+const ProxyAttendanceModal: React.FC<ProxyAttendanceModalProps> = ({
+  employees, allUsers, defaultDate, defaultStart, defaultEnd, onCancel, onSubmit
+}) => {
+  const nonAccountEmployees = useMemo(() => {
+    // Heuristic: employees whose name isn't represented by an active user.
+    const accountedNames = new Set(allUsers.map(u => u.full_name).filter(Boolean));
+    return employees.filter(e => !accountedNames.has(e.name));
+  }, [employees, allUsers]);
+
+  const [targetId, setTargetId] = useState(nonAccountEmployees[0]?.id || '');
+  const [date, setDate] = useState(defaultDate);
+  const [checkIn, setCheckIn] = useState(defaultStart);
+  const [checkOut, setCheckOut] = useState(defaultEnd);
+  const [status, setStatus] = useState<AttendanceRecord['status']>('PRESENT');
+
+  const target = employees.find(e => e.id === targetId);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!target) { toast.error('Pick an employee.'); return; }
+    onSubmit({
+      targetEmployeeId: target.id,
+      targetName: target.name,
+      date,
+      checkIn,
+      checkOut,
+      status
+    });
+  };
+
+  return (
+    <Modal title="Log attendance for non-account staff" onClose={onCancel}>
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <p className="text-xs text-slate-500">
+          For employees who do not have a login account (office boy, peon, contractor).
+          Their attendance is tracked against the employee record directly.
+        </p>
+        <div className="space-y-1">
+          <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Employee</label>
+          <select required value={targetId} onChange={e => setTargetId(e.target.value)} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl">
+            <option value="">— Select —</option>
+            {nonAccountEmployees.length > 0 ? (
+              <optgroup label="Non-account staff">
+                {nonAccountEmployees.map(e => <option key={e.id} value={e.id}>{e.name} · {e.department || '—'}</option>)}
+              </optgroup>
+            ) : null}
+            <optgroup label="All employees">
+              {employees.map(e => <option key={`all-${e.id}`} value={e.id}>{e.name} · {e.department || '—'}</option>)}
+            </optgroup>
+          </select>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div className="space-y-1">
+            <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Date</label>
+            <input required type="date" value={date} onChange={e => setDate(e.target.value)} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Check-in</label>
+            <input required type="time" value={checkIn} onChange={e => setCheckIn(e.target.value)} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Check-out</label>
+            <input type="time" value={checkOut} onChange={e => setCheckOut(e.target.value)} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" />
+          </div>
+        </div>
+        <div className="space-y-1">
+          <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Status</label>
+          <select value={status} onChange={e => setStatus(e.target.value as AttendanceRecord['status'])} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl">
+            <option value="PRESENT">Present</option>
+            <option value="LATE">Late</option>
+            <option value="HALF-DAY">Half-day</option>
+            <option value="ABSENT">Absent</option>
+            <option value="ON-LEAVE">On leave</option>
+          </select>
+        </div>
+        <div className="flex gap-3 pt-2">
+          <button type="button" onClick={onCancel} className="flex-1 py-3 bg-slate-100 text-slate-600 rounded-2xl font-bold">Cancel</button>
+          <button type="submit" className="flex-1 py-3 bg-indigo-600 text-white rounded-2xl font-bold">Save record</button>
+        </div>
+      </form>
+    </Modal>
   );
 };
 

@@ -1,12 +1,14 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import toast from 'react-hot-toast';
-import { LeaveRequest, User, UserRole, LeaveBalance, SystemSettings } from '../types.ts';
+import { LeaveRequest, User, UserRole, LeaveBalance, SystemSettings, Employee } from '../types.ts';
 import { apiService } from '../api.ts';
+import Modal from './Modal.tsx';
 
 interface LeaveModuleProps {
   currentUser: User;
   allUsers?: User[];
+  employees?: Employee[];
   settings: SystemSettings;
 }
 
@@ -21,7 +23,8 @@ const daysBetween = (start: string, end: string) => {
   return Math.floor((e - s) / (1000 * 60 * 60 * 24)) + 1;
 };
 
-const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, allUsers = [], settings }) => {
+const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, allUsers = [], employees = [], settings }) => {
+  const [allocModalOpen, setAllocModalOpen] = useState(false);
   const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
   const [balances, setBalances] = useState<LeaveBalance[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -257,12 +260,23 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, allUsers = [], s
             <p className="text-slate-500 font-medium">Request time off or manage staff leave applications</p>
           </div>
         </div>
-        <button
-          onClick={() => handleOpenModal()}
-          className="px-8 py-4 bg-indigo-600 text-white rounded-2xl font-bold hover:bg-indigo-700 shadow-lg shadow-indigo-100 transition"
-        >
-          Apply for Leave
-        </button>
+        <div className="flex gap-3">
+          {currentUser.role === UserRole.ADMIN && (
+            <button
+              onClick={() => setAllocModalOpen(true)}
+              className="px-5 py-4 bg-white border border-slate-200 text-slate-700 rounded-2xl font-bold hover:bg-slate-50 transition"
+              title="Allocate annual leave days per employee"
+            >
+              <i className="fas fa-sliders-h mr-2"></i> Allocate leaves
+            </button>
+          )}
+          <button
+            onClick={() => handleOpenModal()}
+            className="px-8 py-4 bg-indigo-600 text-white rounded-2xl font-bold hover:bg-indigo-700 shadow-lg shadow-indigo-100 transition"
+          >
+            Apply for Leave
+          </button>
+        </div>
       </div>
 
       {/* Personal leave balance cards */}
@@ -446,7 +460,146 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, allUsers = [], s
           </div>
         </div>
       )}
+
+      {allocModalOpen && (
+        <AllocateLeavesModal
+          allUsers={allUsers}
+          employees={employees}
+          defaultDays={defaultDays}
+          year={new Date().getFullYear()}
+          onClose={() => setAllocModalOpen(false)}
+          onSaved={() => { setAllocModalOpen(false); fetchBalances(); }}
+        />
+      )}
     </div>
+  );
+};
+
+// --- Admin: allocate annual leave-day totals per employee per type ---
+interface AllocateLeavesModalProps {
+  allUsers: User[];
+  employees: Employee[];
+  defaultDays: number;
+  year: number;
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+const AllocateLeavesModal: React.FC<AllocateLeavesModalProps> = ({
+  allUsers, employees, defaultDays, year, onClose, onSaved
+}) => {
+  // Build a unified target list — account users first, then non-account employees.
+  type Target = { kind: 'user' | 'employee'; id: string; label: string; sub: string };
+  const targets = useMemo<Target[]>(() => {
+    const accountedNames = new Set(allUsers.map(u => u.full_name).filter(Boolean));
+    const fromUsers: Target[] = allUsers.map(u => ({
+      kind: 'user', id: u.id, label: u.full_name, sub: u.department || '—'
+    }));
+    const fromEmps: Target[] = employees
+      .filter(e => !accountedNames.has(e.name))
+      .map(e => ({ kind: 'employee', id: e.id, label: e.name, sub: `${e.department || '—'} · no account` }));
+    return [...fromUsers, ...fromEmps];
+  }, [allUsers, employees]);
+
+  const [targetIdx, setTargetIdx] = useState(0);
+  const target = targets[targetIdx];
+  const [allotments, setAllotments] = useState<Record<string, number>>({
+    VACATION: defaultDays, SICK: defaultDays, CASUAL: defaultDays, OTHER: defaultDays
+  });
+  const [busy, setBusy] = useState(false);
+
+  // When the target changes, fetch their existing allotments.
+  useEffect(() => {
+    if (!target) return;
+    let alive = true;
+    (async () => {
+      try {
+        const data = await apiService.getLeaveBalances(target.id, year, target.kind);
+        if (!alive) return;
+        const next: Record<string, number> = {
+          VACATION: defaultDays, SICK: defaultDays, CASUAL: defaultDays, OTHER: defaultDays
+        };
+        data.forEach(b => { next[b.leave_type] = b.total_days; });
+        setAllotments(next);
+      } catch (_) { /* keep defaults */ }
+    })();
+    return () => { alive = false; };
+  }, [target?.id, target?.kind, year, defaultDays]);
+
+  if (!target) {
+    return (
+      <Modal title="Allocate leave days" onClose={onClose}>
+        <p className="text-sm text-slate-500">No employees or users on file yet.</p>
+      </Modal>
+    );
+  }
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    let failed = 0;
+    for (const [leave_type, total_days] of Object.entries(allotments)) {
+      try {
+        await apiService.saveLeaveBalance({
+          user_id: target.kind === 'user' ? target.id : null,
+          employee_id: target.kind === 'employee' ? target.id : null,
+          leave_type,
+          year,
+          total_days: Number(total_days) || 0,
+          used_days: 0  // server preserves existing used_days via the ON DUPLICATE KEY UPDATE
+        });
+      } catch (_) { failed++; }
+    }
+    setBusy(false);
+    if (failed === 0) {
+      toast.success(`Saved allotments for ${target.label}`);
+      onSaved();
+    } else {
+      toast.error(`Saved with ${failed} error(s)`);
+    }
+  };
+
+  return (
+    <Modal title={`Allocate leave days · ${year}`} onClose={onClose}>
+      <form onSubmit={handleSave} className="space-y-5">
+        <div className="space-y-1">
+          <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Employee</label>
+          <select value={targetIdx} onChange={e => setTargetIdx(Number(e.target.value))} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl">
+            {targets.map((t, i) => (
+              <option key={`${t.kind}-${t.id}`} value={i}>
+                {t.label} · {t.sub}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4">
+          {LEAVE_TYPES.map(t => (
+            <div key={t} className="space-y-1">
+              <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">{t}</label>
+              <input
+                type="number" min={0}
+                value={allotments[t] ?? defaultDays}
+                onChange={e => setAllotments({ ...allotments, [t]: Number(e.target.value) })}
+                className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold"
+              />
+            </div>
+          ))}
+        </div>
+
+        <p className="text-[10px] text-slate-400 font-bold">
+          These are total allotments for {year}. Used days are tracked automatically
+          when leave requests are approved and are not reset by this form.
+        </p>
+
+        <div className="flex gap-3 pt-2">
+          <button type="button" onClick={onClose} className="flex-1 py-3 bg-slate-100 text-slate-600 rounded-2xl font-bold">Cancel</button>
+          <button type="submit" disabled={busy} className="flex-1 py-3 bg-indigo-600 text-white rounded-2xl font-bold disabled:opacity-50">
+            {busy ? <i className="fas fa-spinner animate-spin"></i> : 'Save allotments'}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 };
 

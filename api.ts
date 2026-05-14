@@ -197,11 +197,14 @@ export const apiService = {
     const qs = params.toString();
     return this.get(`audit-logs${qs ? `?${qs}` : ''}`);
   },
-  async getLeaveBalances(userId: string, year?: number): Promise<LeaveBalance[]> {
+  async getLeaveBalances(identityId: string, year?: number, kind: 'user' | 'employee' = 'user'): Promise<LeaveBalance[]> {
     const y = year || new Date().getFullYear();
-    return this.get(`leave-balances/${encodeURIComponent(userId)}?year=${y}`);
+    const qs = new URLSearchParams({ year: String(y) });
+    if (kind === 'employee') qs.set('kind', 'employee');
+    return this.get(`leave-balances/${encodeURIComponent(identityId)}?${qs}`);
   },
   async saveLeaveBalance(b: Omit<LeaveBalance, 'id'>) { return this.post('leave-balances', b); },
+  async getHolidays(): Promise<import('./types.ts').Holiday[]> { return this.get('holidays'); },
 
   // --- Inventory & Infrastructure ---
   async deleteItem(id: string) { return this.del('items', id); },

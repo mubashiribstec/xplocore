@@ -103,6 +103,9 @@ const RoleManagement: React.FC = () => {
         permissions: formData.permissions.map(p => p.trim()).filter(Boolean).join(',')
       });
       toast.success(isCreating ? 'Role created' : 'Role updated');
+      // Tell the app to refetch the active user's role so sidebar/permissions
+      // refresh without requiring a logout.
+      window.dispatchEvent(new CustomEvent('smartstock:roles-changed', { detail: { roleId: newId } }));
       setEditingRole(null);
       setIsCreating(false);
       fetchRoles();
@@ -120,6 +123,7 @@ const RoleManagement: React.FC = () => {
     try {
       await apiService.genericDelete('roles', id);
       toast.success('Role deleted');
+      window.dispatchEvent(new CustomEvent('smartstock:roles-changed', { detail: { roleId: id } }));
       fetchRoles();
     } catch (err: any) {
       toast.error(err.message || 'Delete failed');

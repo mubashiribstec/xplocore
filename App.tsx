@@ -243,6 +243,29 @@ const App: React.FC = () => {
     return () => window.removeEventListener('smartstock:session-expired', onExpire);
   }, []);
 
+  // Re-fetch the active user's role when an admin edits/deletes roles so the
+  // sidebar permissions reflect the new config without forcing a logout.
+  useEffect(() => {
+    if (!currentUser) return;
+    const onRolesChanged = async () => {
+      try {
+        const allRoles = await apiService.getRoles();
+        const fresh = allRoles.find(r => r.id === currentUser.role);
+        if (fresh) {
+          setCurrentRole(fresh);
+          toast.success('Permissions updated');
+        } else if (currentRole) {
+          // The active user's role was deleted; bounce to login.
+          handleLogout();
+          toast.error('Your role was removed. Please log in again.');
+        }
+      } catch (_) { /* non-fatal */ }
+    };
+    window.addEventListener('smartstock:roles-changed', onRolesChanged);
+    return () => window.removeEventListener('smartstock:roles-changed', onRolesChanged);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.id, currentUser?.role]);
+
   // Refresh the JWT every 10 minutes while the user is active.
   useEffect(() => {
     if (!currentUser) return;
@@ -348,8 +371,8 @@ const App: React.FC = () => {
           onView={(item) => setViewModal({ open: true, type: 'Employee', data: item })}
         />
       );
-      case 'attendance': return <AttendanceModule currentUser={currentUser!} allUsers={allUsers} settings={settings} />;
-      case 'leaves': return <LeaveModule currentUser={currentUser!} allUsers={allUsers} settings={settings} />;
+      case 'attendance': return <AttendanceModule currentUser={currentUser!} allUsers={allUsers} employees={employees} settings={settings} />;
+      case 'leaves': return <LeaveModule currentUser={currentUser!} allUsers={allUsers} employees={employees} settings={settings} />;
       case 'user-mgmt': return <UserManagement currentUser={currentUser!} />;
       case 'salaries': return <SalaryModule employees={employees} currentUser={currentUser!} settings={settings} onRefresh={fetchCoreData} />;
       case 'notifications': return <NotificationCenter currentUser={currentUser!} />;

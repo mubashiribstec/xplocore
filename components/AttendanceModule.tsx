@@ -1,20 +1,20 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
+import toast from 'react-hot-toast';
 import { AttendanceRecord, User, UserRole, SystemSettings } from '../types.ts';
 import { apiService } from '../api.ts';
 
 interface AttendanceModuleProps {
   currentUser: User;
   allUsers?: User[];
+  settings: SystemSettings;
 }
 
-const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUsers = [] }) => {
+const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUsers = [], settings }) => {
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [activeSession, setActiveSession] = useState<AttendanceRecord | null>(null);
   const [viewMode, setViewMode] = useState<'matrix' | 'list'>('matrix');
-  const [settings, setSettings] = useState<SystemSettings | null>(null);
-  const [historyFilter, setHistoryFilter] = useState('');
   
   const now = new Date();
   const [selectedMonth, setSelectedMonth] = useState(now.getMonth());
@@ -65,52 +65,89 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
     return records.filter(r => r.user_id === currentUser.id);
   }, [records, currentUser, allUsers]);
 
-  const fetchRecordsAndSettings = async () => {
+  const fetchRecords = async () => {
     setLoading(true);
     try {
-      const [all, s] = await Promise.all([apiService.getAttendance(), apiService.getSettings()]);
+      const all = await apiService.getAttendance();
       setRecords(all || []);
-      setSettings(s as SystemSettings);
-      const active = all.filter(r => r.user_id === currentUser.id && !r.check_out).sort((a, b) => b.date.localeCompare(a.date))[0];
+      const active = all
+        .filter(r => r.user_id === currentUser.id && !r.check_out)
+        .sort((a, b) => b.date.localeCompare(a.date))[0];
       setActiveSession(active || null);
-    } catch (err) { console.error(err); }
-    finally { setLoading(false); }
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to load attendance');
+    } finally { setLoading(false); }
   };
 
-  useEffect(() => { fetchRecordsAndSettings(); }, [currentUser.id]);
+  useEffect(() => { fetchRecords(); }, [currentUser.id]);
+
+  // Compute if a check-in is LATE based on org working hours (with 15-min grace).
+  const computeStatus = (checkInDate: Date): AttendanceRecord['status'] => {
+    const start = settings.working_hours_start || '09:00';
+    const [h, m] = start.split(':').map(n => parseInt(n) || 0);
+    const cutoff = new Date(checkInDate);
+    cutoff.setHours(h, m + 15, 0, 0);
+    return checkInDate > cutoff ? 'LATE' : 'PRESENT';
+  };
 
   const handleCheckIn = async () => {
-    const alreadyCheckedInToday = records.some(r => r.user_id === currentUser.id && sanitizeDateForSQL(r.date) === todayStr);
+    const alreadyCheckedInToday = records.some(
+      r => r.user_id === currentUser.id && sanitizeDateForSQL(r.date) === todayStr
+    );
     if (alreadyCheckedInToday && currentUser.role === UserRole.STAFF) {
-      alert("Policy: You have already checked in today.");
+      toast.error('You have already checked in today.');
       return;
     }
-    const checkInTime = formatDateTimeForSQL(new Date());
-    await apiService.saveAttendance({ id: `ATT-${currentUser.id}-${Date.now()}`, user_id: currentUser.id, username: currentUser.username, date: todayStr, check_in: checkInTime, check_out: null, status: 'PRESENT', location: 'Office' });
-    fetchRecordsAndSettings();
+    const checkInDate = new Date();
+    try {
+      await apiService.saveAttendance({
+        id: `ATT-${currentUser.id}-${Date.now()}`,
+        user_id: currentUser.id,
+        username: currentUser.username,
+        date: todayStr,
+        check_in: formatDateTimeForSQL(checkInDate),
+        check_out: null,
+        status: computeStatus(checkInDate),
+        location: 'Office'
+      });
+      toast.success('Checked in');
+      fetchRecords();
+    } catch (err: any) {
+      toast.error(err.message || 'Check-in failed');
+    }
   };
 
   const handleCheckOut = async () => {
     if (!activeSession) return;
-    const checkOutTime = formatDateTimeForSQL(new Date());
-    await apiService.saveAttendance({ ...activeSession, check_out: checkOutTime });
-    fetchRecordsAndSettings();
+    try {
+      await apiService.saveAttendance({
+        ...activeSession,
+        check_out: formatDateTimeForSQL(new Date())
+      });
+      toast.success('Checked out');
+      fetchRecords();
+    } catch (err: any) {
+      toast.error(err.message || 'Check-out failed');
+    }
   };
 
   const handleDeleteRecord = async (id: string) => {
     if (!isAdmin) {
-      alert("Permission Denied: Only Admins can delete records.");
+      toast.error('Only admins can delete attendance records.');
       return;
     }
-    if (!window.confirm("Are you sure you want to permanently delete this attendance record?")) return;
+    if (!window.confirm('Permanently delete this attendance record?')) return;
     try {
       await apiService.genericDelete('attendance', id);
-      fetchRecordsAndSettings();
-    } catch (err) { alert(err); }
+      toast.success('Record deleted');
+      fetchRecords();
+    } catch (err: any) {
+      toast.error(err.message || 'Delete failed');
+    }
   };
 
   const handleRequestDelete = async (record: AttendanceRecord) => {
-    const reason = window.prompt("Reason for deletion request:");
+    const reason = window.prompt('Reason for deletion request:');
     if (!reason) return;
     try {
       await apiService.genericSave('attendance_delete_requests', {
@@ -120,8 +157,19 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
         reason,
         status: 'PENDING'
       });
-      alert("Deletion request sent to Admin.");
-    } catch (e) { alert("Failed to send request."); }
+      toast.success('Deletion request sent to admin.');
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to send request.');
+    }
+  };
+
+  const handleExport = async () => {
+    try {
+      await apiService.exportCsv('attendance');
+      toast.success('Attendance exported');
+    } catch (err: any) {
+      toast.error(err.message || 'Export failed');
+    }
   };
 
   const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -180,7 +228,7 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
       });
 
       const stats = {
-        present: monthlyRecords.filter(r => r.status === 'PRESENT').length,
+        present: monthlyRecords.filter(r => r.status === 'PRESENT' || r.status === 'LATE').length,
         absent: 0,
         weeklyHrs: userRecords
           .filter(r => {
@@ -251,9 +299,20 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
                 {[2024, 2025, 2026].map(y => <option key={y} value={y}>{y}</option>)}
               </select>
            </div>
-           <div className="flex bg-slate-50 p-1 rounded-xl border border-slate-200">
-              <button onClick={() => setViewMode('matrix')} className={`px-4 py-2 rounded-lg text-xs font-bold transition ${viewMode === 'matrix' ? 'bg-indigo-600 text-white' : 'text-slate-400'}`}>Grid View</button>
-              <button onClick={() => setViewMode('list')} className={`px-4 py-2 rounded-lg text-xs font-bold transition ${viewMode === 'list' ? 'bg-indigo-600 text-white' : 'text-slate-400'}`}>Full Ledger</button>
+           <div className="flex items-center gap-2">
+             <div className="flex bg-slate-50 p-1 rounded-xl border border-slate-200">
+                <button onClick={() => setViewMode('matrix')} className={`px-4 py-2 rounded-lg text-xs font-bold transition ${viewMode === 'matrix' ? 'bg-indigo-600 text-white' : 'text-slate-400'}`}>Grid View</button>
+                <button onClick={() => setViewMode('list')} className={`px-4 py-2 rounded-lg text-xs font-bold transition ${viewMode === 'list' ? 'bg-indigo-600 text-white' : 'text-slate-400'}`}>Full Ledger</button>
+             </div>
+             {isManagement && (
+               <button
+                 onClick={handleExport}
+                 className="px-3 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold hover:bg-emerald-600 hover:text-white transition flex items-center gap-2"
+                 title="Export attendance to CSV"
+               >
+                 <i className="fas fa-file-csv"></i>
+               </button>
+             )}
            </div>
         </div>
         <div className="bg-white px-6 py-4 rounded-[2rem] border border-slate-100 shadow-sm flex flex-col justify-center">
@@ -352,6 +411,8 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
                     <td className="px-8 py-4 text-center">
                       <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase border ${
                         record.status === 'PRESENT' ? 'bg-emerald-50 text-emerald-600 border-emerald-100' :
+                        record.status === 'LATE' ? 'bg-amber-50 text-amber-600 border-amber-100' :
+                        record.status === 'ON-LEAVE' ? 'bg-blue-50 text-blue-600 border-blue-100' :
                         'bg-rose-50 text-rose-600 border-rose-100'
                       }`}>
                         {record.status}

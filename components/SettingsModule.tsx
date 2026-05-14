@@ -1,73 +1,88 @@
 
-import React, { useState, useRef } from 'react';
-import { SystemSettings } from '../types.ts';
+import React, { useState } from 'react';
+import toast from 'react-hot-toast';
+import { SystemSettings, THEME_COLORS } from '../types.ts';
 import { apiService } from '../api.ts';
 
 interface SettingsModuleProps {
-  settings: any;
-  onUpdate: (settings: any) => void;
+  settings: SystemSettings;
+  onUpdate: (settings: SystemSettings) => void;
   onNavigate?: (tab: string) => void;
 }
 
+const LOGO_ICONS = [
+  'fa-user-shield', 'fa-warehouse', 'fa-building', 'fa-cube',
+  'fa-briefcase', 'fa-shield-alt', 'fa-cogs', 'fa-rocket', 'fa-bolt'
+];
+
+const COMMON_TIMEZONES = [
+  'UTC',
+  'Asia/Karachi', 'Asia/Kolkata', 'Asia/Dhaka', 'Asia/Dubai',
+  'Asia/Singapore', 'Asia/Tokyo', 'Asia/Shanghai',
+  'Europe/London', 'Europe/Berlin', 'Europe/Paris',
+  'America/New_York', 'America/Chicago', 'America/Los_Angeles',
+  'Australia/Sydney'
+];
+
 const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onNavigate }) => {
-  const [formData, setFormData] = useState<any>({ ...settings });
+  const [formData, setFormData] = useState<SystemSettings>({ ...settings });
   const [newKey, setNewKey] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [activating, setActivating] = useState(false);
+  const [wiping, setWiping] = useState(false);
+
+  const themeColor = formData.primary_color || 'indigo';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
+    setSaving(true);
     try {
       await apiService.updateSettings(formData);
-      onUpdate(formData);
-      alert("Settings updated successfully.");
+      const fresh = await apiService.getSettings();
+      onUpdate(fresh);
+      setFormData(fresh);
+      toast.success('Settings saved');
     } catch (err: any) {
-      alert(err.message);
-    } finally { setLoading(false); }
+      toast.error(err.message || 'Save failed');
+    } finally { setSaving(false); }
   };
 
   const handleApplyLicense = async () => {
     if (!newKey) return;
-    setLoading(true);
+    setActivating(true);
     try {
       await apiService.updateSettings({ ...settings, license_key: newKey });
       const fresh = await apiService.getSettings();
       onUpdate(fresh);
       setFormData(fresh);
       setNewKey('');
-      alert("New Yearly License applied successfully!");
+      toast.success('License activated');
     } catch (err: any) {
-      alert("Invalid License Key: Signature Verification Failed.");
-    } finally { setLoading(false); }
+      toast.error(err.message || 'Invalid license key');
+    } finally { setActivating(false); }
   };
 
   const handleWipeData = async () => {
-    const confirmation = window.confirm("CRITICAL SECURITY ALERT: This will permanently delete ALL personnel records, attendance logs, salary history, and organizational data. This action is irreversible.\n\nAre you absolutely sure you want to proceed with a Factory Reset?");
-    
-    if (confirmation) {
-      const doubleCheck = window.prompt("Type 'WIPE' to confirm full system purge:");
-      if (doubleCheck === 'WIPE') {
-        setLoading(true);
-        try {
-          await apiService.initDatabase(true); // true triggers clearAllData
-          alert("System data has been successfully purged. The application will now reload.");
-          window.location.reload();
-        } catch (err: any) {
-          alert("Error during data purge: " + err.message);
-        } finally {
-          setLoading(false);
-        }
-      } else {
-        alert("Wipe cancelled. Input did not match.");
-      }
+    if (!window.confirm('CRITICAL: This permanently deletes ALL records. Are you sure?')) return;
+    const conf = window.prompt("Type 'WIPE' to confirm full system purge:");
+    if (conf !== 'WIPE') {
+      toast.error('Wipe cancelled — input did not match.');
+      return;
     }
+    setWiping(true);
+    try {
+      await apiService.initDatabase(true);
+      toast.success('System data purged.');
+      setTimeout(() => window.location.reload(), 1200);
+    } catch (err: any) {
+      toast.error('Error during purge: ' + (err.message || err));
+    } finally { setWiping(false); }
   };
-
-  const themeColor = formData.primary_color || 'indigo';
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 animate-fadeIn max-w-6xl mx-auto pb-20 poppins">
       <div className="lg:col-span-2 space-y-8">
+        {/* Branding & identity */}
         <form onSubmit={handleSubmit} className="bg-white rounded-[32px] border border-slate-100 shadow-sm overflow-hidden">
           <div className="p-8 border-b border-slate-50 flex items-center gap-4">
              <div className={`w-12 h-12 bg-${themeColor}-50 rounded-2xl flex items-center justify-center text-${themeColor}-600 border border-${themeColor}-100`}>
@@ -75,44 +90,91 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
              </div>
              <div>
                 <h3 className="text-xl font-bold text-slate-800">Software Identity</h3>
-                <p className="text-xs text-slate-400 font-bold uppercase tracking-widest">Global Branding & UI Themes</p>
+                <p className="text-xs text-slate-400 font-bold uppercase tracking-widest">Branding, theme, and copy</p>
              </div>
           </div>
           <div className="p-8 space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-slate-500">Platform Name</label>
-                  <input type="text" className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl font-bold" value={formData.software_name} onChange={e => setFormData({...formData, software_name: e.target.value})} />
+                  <input type="text" className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl font-bold" value={formData.software_name || ''} onChange={e => setFormData({ ...formData, software_name: e.target.value })} />
                 </div>
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-slate-500">Theme Color</label>
-                  <select className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl" value={formData.primary_color} onChange={e => setFormData({...formData, primary_color: e.target.value})}>
-                     <option value="indigo">Indigo</option>
-                     <option value="rose">Rose</option>
-                     <option value="emerald">Emerald</option>
-                     <option value="blue">Blue</option>
-                  </select>
+                  <div className="grid grid-cols-9 gap-2">
+                    {THEME_COLORS.map(c => (
+                      <button key={c} type="button"
+                        onClick={() => setFormData({ ...formData, primary_color: c })}
+                        className={`h-10 rounded-xl border-2 bg-${c}-500 ${formData.primary_color === c ? 'ring-2 ring-offset-2 ring-slate-400 border-white' : 'border-transparent opacity-60 hover:opacity-100'}`}
+                        title={c}
+                      >
+                        {formData.primary_color === c && <i className="fas fa-check text-white text-xs"></i>}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
-              <div className="pt-6 border-t border-slate-50">
-                 <div className="bg-indigo-50/50 p-6 rounded-3xl border border-indigo-100">
-                    <h4 className="text-sm font-bold text-indigo-900 mb-4 flex items-center gap-2">
-                       <i className="fas fa-info-circle"></i> System Policy Note
-                    </h4>
-                    <p className="text-xs text-slate-500 leading-relaxed italic">
-                       Checkout locks are currently disabled. Staff members are permitted to check out immediately after check-in without restriction.
-                    </p>
-                 </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-500">Tagline / Description</label>
+                <input type="text" className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl" value={formData.software_description || ''} onChange={e => setFormData({ ...formData, software_description: e.target.value })} placeholder="Enterprise resource planning" />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-500">Logo Icon</label>
+                <div className="grid grid-cols-9 gap-2">
+                  {LOGO_ICONS.map(icon => (
+                    <button key={icon} type="button"
+                      onClick={() => setFormData({ ...formData, software_logo: icon })}
+                      className={`h-12 rounded-xl border flex items-center justify-center text-lg transition ${formData.software_logo === icon ? `bg-${themeColor}-600 text-white border-transparent shadow-lg shadow-${themeColor}-100` : 'bg-slate-50 border-slate-100 text-slate-500 hover:bg-slate-100'}`}
+                      title={icon}
+                    >
+                      <i className={`fas ${icon}`}></i>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pt-6 border-t border-slate-50 grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-500">Currency Symbol</label>
+                  <input type="text" maxLength={6} className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl font-bold" value={formData.currency_symbol || ''} onChange={e => setFormData({ ...formData, currency_symbol: e.target.value })} placeholder="Rs." />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-500">Timezone</label>
+                  <select className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl" value={formData.timezone || 'UTC'} onChange={e => setFormData({ ...formData, timezone: e.target.value })}>
+                    {COMMON_TIMEZONES.map(tz => <option key={tz} value={tz}>{tz}</option>)}
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-500">Default Leave Days (per type / year)</label>
+                  <input type="number" min={0} className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl font-bold" value={formData.default_leave_days ?? 20} onChange={e => setFormData({ ...formData, default_leave_days: Number(e.target.value) })} />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-500">Working Hours Start</label>
+                  <input type="time" className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl font-bold" value={formData.working_hours_start || '09:00'} onChange={e => setFormData({ ...formData, working_hours_start: e.target.value })} />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-500">Working Hours End</label>
+                  <input type="time" className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl font-bold" value={formData.working_hours_end || '17:00'} onChange={e => setFormData({ ...formData, working_hours_end: e.target.value })} />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-500">Min. Hours between in/out</label>
+                  <input type="number" step="0.25" min={0} className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl font-bold" value={formData.min_checkout_hours ?? 0.5} onChange={e => setFormData({ ...formData, min_checkout_hours: Number(e.target.value) })} />
+                </div>
               </div>
           </div>
           <div className="p-8 border-t border-slate-50 flex justify-end">
-            <button type="submit" disabled={loading} className={`px-10 py-4 bg-${themeColor}-600 text-white rounded-2xl font-bold shadow-lg shadow-${themeColor}-100 transition disabled:opacity-50`}>
-              Save Settings
+            <button type="submit" disabled={saving} className={`px-10 py-4 bg-${themeColor}-600 text-white rounded-2xl font-bold shadow-lg shadow-${themeColor}-100 transition disabled:opacity-50`}>
+              {saving ? <i className="fas fa-spinner animate-spin"></i> : 'Save Settings'}
             </button>
           </div>
         </form>
 
+        {/* License */}
         <div className="bg-white rounded-[32px] border border-slate-100 shadow-sm overflow-hidden">
            <div className="p-8 border-b border-slate-100 flex items-center gap-4 bg-indigo-50/20">
               <div className="w-12 h-12 bg-white rounded-2xl flex items-center justify-center text-indigo-600 shadow-sm border border-indigo-100">
@@ -127,7 +189,20 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                  <div>
                     <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">System ID</label>
-                    <p className="font-mono font-bold text-slate-700 bg-slate-50 p-4 rounded-2xl border border-slate-100 select-all mt-2">{settings.system_id}</p>
+                    <div className="font-mono font-bold text-slate-700 bg-slate-50 p-4 rounded-2xl border border-slate-100 mt-2 flex items-center justify-between">
+                      <span className="select-all">{settings.system_id}</span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try { await navigator.clipboard.writeText(settings.system_id || ''); toast.success('System ID copied'); }
+                          catch { toast.error('Copy failed'); }
+                        }}
+                        className="ml-3 text-slate-400 hover:text-indigo-600"
+                        title="Copy"
+                      >
+                        <i className="fas fa-copy"></i>
+                      </button>
+                    </div>
                  </div>
                  <div>
                     <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Active Until</label>
@@ -137,28 +212,29 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
 
               <div className="space-y-4 pt-4 border-t border-slate-50">
                  <label className="text-xs font-bold text-slate-500">Apply New Signed License Key</label>
-                 <textarea 
+                 <textarea
                    rows={4}
                    className="w-full p-4 bg-slate-50 border border-slate-200 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-mono text-xs"
                    placeholder="Paste new signed key here..."
                    value={newKey}
                    onChange={e => setNewKey(e.target.value)}
                  />
-                 <button 
+                 <button
                    onClick={handleApplyLicense}
-                   disabled={loading || !newKey}
+                   disabled={activating || !newKey}
                    className="w-full py-4 bg-indigo-600 text-white rounded-2xl font-bold hover:bg-indigo-700 transition disabled:opacity-50"
                  >
-                   Verify & Activate Key
+                   {activating ? <i className="fas fa-spinner animate-spin"></i> : 'Verify & Activate Key'}
                  </button>
               </div>
            </div>
         </div>
       </div>
+
       <div className="space-y-8">
         <div className="bg-white p-8 rounded-[32px] border border-slate-100 shadow-sm">
             <div className="flex items-center gap-4 mb-6">
-                <div className="w-10 h-10 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center">
+                <div className={`w-10 h-10 bg-${themeColor}-50 text-${themeColor}-600 rounded-xl flex items-center justify-center`}>
                     <i className="fas fa-user-tag"></i>
                 </div>
                 <div>
@@ -166,14 +242,35 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
                     <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Permissions Hub</p>
                 </div>
             </div>
-            <p className="text-xs text-slate-500 leading-relaxed mb-6">
-                Manage organizational roles, custom permission levels, and staff access scopes from the dedicated Roles module.
+            <p className="text-xs text-slate-500 leading-relaxed mb-4">
+                Manage organizational roles and custom permission levels.
             </p>
-            <button 
-                onClick={() => onNavigate && onNavigate('roles')}
+            <button
+                onClick={() => onNavigate?.('roles')}
                 className="w-full py-3 bg-slate-50 text-indigo-600 rounded-2xl font-bold text-xs hover:bg-indigo-50 transition border border-indigo-100"
             >
                 Configure Global Roles
+            </button>
+        </div>
+
+        <div className="bg-white p-8 rounded-[32px] border border-slate-100 shadow-sm">
+            <div className="flex items-center gap-4 mb-6">
+                <div className="w-10 h-10 bg-amber-50 text-amber-600 rounded-xl flex items-center justify-center">
+                    <i className="fas fa-clipboard-list"></i>
+                </div>
+                <div>
+                    <h4 className="font-bold text-slate-800">Audit Log</h4>
+                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Compliance trail</p>
+                </div>
+            </div>
+            <p className="text-xs text-slate-500 leading-relaxed mb-4">
+                Review every create / update / delete action across the system, filtered by user or table.
+            </p>
+            <button
+                onClick={() => onNavigate?.('audit-logs')}
+                className="w-full py-3 bg-slate-50 text-amber-600 rounded-2xl font-bold text-xs hover:bg-amber-50 transition border border-amber-100"
+            >
+                Open Audit Log Viewer
             </button>
         </div>
 
@@ -188,14 +285,14 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
                 </div>
             </div>
             <p className="text-xs text-slate-500 leading-relaxed mb-6">
-                Perform a factory reset to wipe all existing data. This is useful for clearing practice data before going live.
+                Perform a factory reset to wipe all existing data. Useful for clearing practice data before going live.
             </p>
-            <button 
+            <button
                 onClick={handleWipeData}
-                disabled={loading}
+                disabled={wiping}
                 className="w-full py-3 bg-white text-rose-600 rounded-2xl font-bold text-xs hover:bg-rose-500 hover:text-white transition border border-rose-200 shadow-sm disabled:opacity-50"
             >
-                {loading ? <i className="fas fa-spinner animate-spin"></i> : "Purge All System Data"}
+                {wiping ? <i className="fas fa-spinner animate-spin"></i> : 'Purge All System Data'}
             </button>
         </div>
       </div>

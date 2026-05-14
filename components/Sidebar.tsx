@@ -8,6 +8,7 @@ interface SidebarProps {
   activeTab: string;
   setActiveTab: (tab: any) => void;
   onLogout: () => void;
+  onChangePassword?: () => void;
   permissions: string[];
   appName?: string;
   themeColor?: string;
@@ -33,6 +34,7 @@ const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   setActiveTab,
   onLogout,
+  onChangePassword,
   permissions,
   appName = 'Registry',
   themeColor = 'indigo',
@@ -110,6 +112,7 @@ const Sidebar: React.FC<SidebarProps> = ({
       title: 'Access Control',
       items: [
         { id: 'user-mgmt', icon: 'fa-user-shield', label: 'Accounts', permission: 'hr.users' },
+        { id: 'audit-logs', icon: 'fa-clipboard-list', label: 'Audit Log', permission: 'system.settings' },
       ]
     }
   ];
@@ -192,6 +195,16 @@ const Sidebar: React.FC<SidebarProps> = ({
           >
             <i className="fas fa-cog w-6 text-center"></i>
             <span className="text-sm font-bold">Settings</span>
+          </button>
+        )}
+
+        {onChangePassword && (
+          <button
+            onClick={onChangePassword}
+            className="w-full flex items-center gap-3 px-4 py-2.5 rounded-2xl text-slate-500 hover:bg-slate-50 transition font-bold text-sm"
+          >
+            <i className="fas fa-key w-6 text-center"></i>
+            <span>Change Password</span>
           </button>
         )}
 

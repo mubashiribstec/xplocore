@@ -1,8 +1,11 @@
 
 
 import React, { useState, useEffect } from 'react';
+import toast from 'react-hot-toast';
 import { Role, PERMISSION_GROUPS } from '../types.ts';
 import { apiService } from '../api.ts';
+
+const PROTECTED_ROLES = ['ADMIN', 'HR', 'MANAGER', 'TEAM_LEAD', 'STAFF'];
 
 const COLORS = [
   { name: 'Indigo', value: 'indigo' },
@@ -82,34 +85,44 @@ const RoleManagement: React.FC = () => {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    const newId = isCreating
+      ? formData.label.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '')
+      : formData.id;
+    if (!newId) {
+      toast.error('Role label is required.');
+      return;
+    }
+    if (isCreating && roles.some(r => r.id === newId)) {
+      toast.error(`A role with id "${newId}" already exists.`);
+      return;
+    }
     try {
-      const payload = {
+      await apiService.genericSave('roles', {
         ...formData,
-        permissions: formData.permissions.join(','),
-        id: isCreating ? formData.label.toUpperCase().replace(/\s+/g, '_') : formData.id
-      };
-      
-      await apiService.genericSave('roles', payload);
+        id: newId,
+        permissions: formData.permissions.map(p => p.trim()).filter(Boolean).join(',')
+      });
+      toast.success(isCreating ? 'Role created' : 'Role updated');
       setEditingRole(null);
       setIsCreating(false);
       fetchRoles();
-    } catch (err) {
-      alert(err);
+    } catch (err: any) {
+      toast.error(err.message || 'Save failed');
     }
   };
 
   const handleDelete = async (id: string) => {
-    if (['ADMIN', 'STAFF'].includes(id)) {
-      alert("System protected roles cannot be deleted.");
+    if (PROTECTED_ROLES.includes(id)) {
+      toast.error('System-protected roles cannot be deleted.');
       return;
     }
-    if (window.confirm(`Are you sure you want to delete the ${id} role? This may leave users without valid permissions.`)) {
-      try {
-        await apiService.genericDelete('roles', id);
-        fetchRoles();
-      } catch (err) {
-        alert(err);
-      }
+    if (!window.confirm(`Delete the ${id} role? Users with this role may lose access.`)) return;
+    try {
+      await apiService.genericDelete('roles', id);
+      toast.success('Role deleted');
+      fetchRoles();
+    } catch (err: any) {
+      toast.error(err.message || 'Delete failed');
     }
   };
 
@@ -181,8 +194,8 @@ const RoleManagement: React.FC = () => {
                 >
                   <i className="fas fa-sliders-h"></i> Configure
                 </button>
-                <button 
-                  disabled={['ADMIN', 'STAFF'].includes(role.id)}
+                <button
+                  disabled={PROTECTED_ROLES.includes(role.id)}
                   onClick={() => handleDelete(role.id)}
                   className="py-3 bg-slate-50 text-slate-400 rounded-xl text-xs font-bold hover:bg-rose-50 hover:text-rose-500 transition flex items-center justify-center gap-2 disabled:opacity-30 disabled:cursor-not-allowed"
                 >

@@ -1,29 +1,40 @@
 
-import { User, Role, Department, SystemSettings, PersonalBudget, Employee, AttendanceRecord, LeaveRequest, Notification } from './types.ts';
+import {
+  User, Role, Department, SystemSettings, PersonalBudget, Employee,
+  AttendanceRecord, LeaveRequest, Notification, AuditLogEntry, LeaveBalance
+} from './types.ts';
 import { dbService } from './db.ts';
 
 const API_BASE = '/api';
 
-const getHeaders = () => {
-  const token = localStorage.getItem('smartstock_token');
+const getToken = () => localStorage.getItem('smartstock_token');
+
+const getHeaders = (): Record<string, string> => {
+  const token = getToken();
   const userStr = localStorage.getItem('smartstock_user');
   const user = userStr ? JSON.parse(userStr) : null;
-  return {
+  const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
     'x-user-id': user?.id || 'SYSTEM'
   };
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  return headers;
 };
 
-// Handle 401 globally — clear session and reload to login screen
+// Track whether we've already dispatched a forced-logout to avoid loops.
+let unauthorizedHandled = false;
+
 const handleUnauthorized = () => {
+  if (unauthorizedHandled) return;
+  unauthorizedHandled = true;
   localStorage.removeItem('smartstock_token');
   localStorage.removeItem('smartstock_user');
-  window.location.reload();
+  // Notify the app to drop to the login screen without a hard reload.
+  window.dispatchEvent(new CustomEvent('smartstock:session-expired'));
 };
 
 const parseResponse = async (res: Response) => {
-  if (res.status === 401) {
+  if (res.status === 401 && getToken()) {
     handleUnauthorized();
     throw new Error('Session expired. Please log in again.');
   }
@@ -35,7 +46,7 @@ const parseResponse = async (res: Response) => {
 };
 
 export const apiService = {
-  // Authentication
+  // --- Auth ---
   async login(username: string, password: string): Promise<User> {
     const response = await fetch(`${API_BASE}/login`, {
       method: 'POST',
@@ -43,12 +54,13 @@ export const apiService = {
       body: JSON.stringify({ username, password })
     });
     if (!response.ok) {
-      const err = await response.json();
+      const err = await response.json().catch(() => ({}));
       throw new Error(err.error || 'Login failed');
     }
     const { token, user } = await response.json();
     localStorage.setItem('smartstock_token', token);
     localStorage.setItem('smartstock_user', JSON.stringify(user));
+    unauthorizedHandled = false;
     await dbService.saveUser(user).catch(() => {});
     return user;
   },
@@ -56,6 +68,24 @@ export const apiService = {
   logout() {
     localStorage.removeItem('smartstock_token');
     localStorage.removeItem('smartstock_user');
+    unauthorizedHandled = false;
+  },
+
+  async getMe(): Promise<User> {
+    const res = await fetch(`${API_BASE}/me`, { headers: getHeaders() });
+    const { user } = await parseResponse(res);
+    localStorage.setItem('smartstock_user', JSON.stringify(user));
+    return user;
+  },
+
+  async refreshToken(): Promise<string> {
+    const res = await fetch(`${API_BASE}/refresh`, {
+      method: 'POST',
+      headers: getHeaders()
+    });
+    const { token } = await parseResponse(res);
+    localStorage.setItem('smartstock_token', token);
+    return token;
   },
 
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {
@@ -84,7 +114,7 @@ export const apiService = {
     }
   },
 
-  async updateSettings(s: SystemSettings) {
+  async updateSettings(s: Partial<SystemSettings>) {
     const res = await fetch(`${API_BASE}/settings`, {
       method: 'POST',
       headers: getHeaders(),
@@ -95,10 +125,9 @@ export const apiService = {
 
   async get<T>(path: string): Promise<T[]> {
     const res = await fetch(`${API_BASE}/${path}`, { headers: getHeaders() });
-    if (res.status === 401) { handleUnauthorized(); throw new Error('Session expired'); }
+    if (res.status === 401 && getToken()) { handleUnauthorized(); throw new Error('Session expired'); }
     if (!res.ok) throw new Error(`Communication failure: ${path}`);
     const result = await res.json();
-    // Support both flat array (legacy) and paginated { data: [] } format
     return Array.isArray(result) ? result : (result.data || []);
   },
 
@@ -107,7 +136,7 @@ export const apiService = {
     if (search) params.set('search', search);
     if (status) params.set('status', status);
     const res = await fetch(`${API_BASE}/${path}?${params}`, { headers: getHeaders() });
-    if (res.status === 401) { handleUnauthorized(); throw new Error('Session expired'); }
+    if (res.status === 401 && getToken()) { handleUnauthorized(); throw new Error('Session expired'); }
     if (!res.ok) throw new Error(`Communication failure: ${path}`);
     return res.json();
   },
@@ -137,11 +166,13 @@ export const apiService = {
     const a = document.createElement('a');
     a.href = url;
     a.download = `${module}_export.csv`;
+    document.body.appendChild(a);
     a.click();
+    document.body.removeChild(a);
     URL.revokeObjectURL(url);
   },
 
-  // Specialized HR & Account Methods
+  // --- HR & Accounts ---
   async getRoles(): Promise<Role[]> { return this.get('roles'); },
   async getNotifications(_uid: string): Promise<Notification[]> { return this.get('notifications'); },
   async createNotification(n: any) { return this.post('notifications', n); },
@@ -156,7 +187,22 @@ export const apiService = {
   async deleteUser(id: string) { return this.del('users', id); },
   async saveEmployee(emp: Employee) { return this.post('employees', emp); },
 
-  // Inventory & Infrastructure Methods
+  // --- Audit + leave balances ---
+  async getAuditLogs(filters: { table?: string; user?: string; action?: string; from?: string; to?: string; limit?: number } = {}): Promise<AuditLogEntry[]> {
+    const params = new URLSearchParams();
+    Object.entries(filters).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') params.set(k, String(v));
+    });
+    const qs = params.toString();
+    return this.get(`audit-logs${qs ? `?${qs}` : ''}`);
+  },
+  async getLeaveBalances(userId: string, year?: number): Promise<LeaveBalance[]> {
+    const y = year || new Date().getFullYear();
+    return this.get(`leave-balances/${encodeURIComponent(userId)}?year=${y}`);
+  },
+  async saveLeaveBalance(b: Omit<LeaveBalance, 'id'>) { return this.post('leave-balances', b); },
+
+  // --- Inventory & Infrastructure ---
   async deleteItem(id: string) { return this.del('items', id); },
   async deleteLicense(id: string | number) { return this.del('licenses', id); },
   async getDepartments(): Promise<Department[]> { return this.get('departments'); },

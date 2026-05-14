@@ -1,6 +1,6 @@
 
 import React, { useState } from 'react';
-import { Supplier } from '../types';
+import { Supplier } from '../types.ts';
 
 interface LicenseFormProps {
   suppliers: Supplier[];
@@ -10,51 +10,49 @@ interface LicenseFormProps {
 
 const LicenseForm: React.FC<LicenseFormProps> = ({ suppliers, onSubmit, initialData }) => {
   const [formData, setFormData] = useState({
-    software_name: initialData?.software_name || '',
-    product_key: initialData?.product_key || '',
-    total_seats: initialData?.total_seats || 1,
-    assigned_seats: initialData?.assigned_seats || 0,
-    expiration_date: initialData?.expiration_date || '',
-    supplier_id: initialData?.supplier_id || ''
+    softwareName: initialData?.softwareName || '',
+    keyString:    initialData?.keyString    || '',
+    seatsTotal:   initialData?.seatsTotal   ?? 1,
+    seatsUsed:    initialData?.seatsUsed    ?? 0,
+    expiryDate:   initialData?.expiryDate
+      ? String(initialData.expiryDate).split('T')[0]
+      : '',
+    supplier:     initialData?.supplier     || '',
+    cost:         initialData?.cost         ?? 0
   });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    
-    // Clean data before submission to avoid SQL integer errors
-    const cleanedData = {
+    onSubmit({
       ...formData,
-      id: initialData?.id || Math.floor(Math.random() * 1000000),
-      // If supplier_id is an empty string, send null so the database doesn't complain about incorrect integer value
-      supplier_id: formData.supplier_id === '' ? null : Number(formData.supplier_id),
-      total_seats: Number(formData.total_seats),
-      assigned_seats: Number(formData.assigned_seats)
-    };
-    
-    onSubmit(cleanedData);
+      id: initialData?.id || `LIC-${Date.now()}`,
+      seatsTotal: Number(formData.seatsTotal) || 0,
+      seatsUsed:  Number(formData.seatsUsed)  || 0,
+      cost:       Number(formData.cost)       || 0
+    });
   };
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
       <div className="space-y-2">
         <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Software Package</label>
-        <input 
-          type="text" 
+        <input
+          type="text"
           className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500"
-          value={formData.software_name}
-          onChange={(e) => setFormData({...formData, software_name: e.target.value})}
+          value={formData.softwareName}
+          onChange={(e) => setFormData({ ...formData, softwareName: e.target.value })}
           placeholder="e.g. Adobe Creative Cloud"
           required
         />
       </div>
 
       <div className="space-y-2">
-        <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">License/Product Key</label>
-        <input 
-          type="text" 
+        <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">License / Product Key</label>
+        <input
+          type="text"
           className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 font-mono"
-          value={formData.product_key}
-          onChange={(e) => setFormData({...formData, product_key: e.target.value})}
+          value={formData.keyString}
+          onChange={(e) => setFormData({ ...formData, keyString: e.target.value })}
           placeholder="XXXXX-XXXXX-XXXXX-XXXXX"
           required
         />
@@ -63,24 +61,24 @@ const LicenseForm: React.FC<LicenseFormProps> = ({ suppliers, onSubmit, initialD
       <div className="grid grid-cols-2 gap-6">
         <div className="space-y-2">
           <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Total Seats</label>
-          <input 
-            type="number" 
+          <input
+            type="number"
             className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500"
-            value={formData.total_seats}
-            onChange={(e) => setFormData({...formData, total_seats: Number(e.target.value)})}
-            min="1"
+            value={formData.seatsTotal}
+            onChange={(e) => setFormData({ ...formData, seatsTotal: Number(e.target.value) })}
+            min={1}
             required
           />
         </div>
         <div className="space-y-2">
           <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Seats Assigned</label>
-          <input 
-            type="number" 
+          <input
+            type="number"
             className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500"
-            value={formData.assigned_seats}
-            onChange={(e) => setFormData({...formData, assigned_seats: Number(e.target.value)})}
-            min="0"
-            max={formData.total_seats}
+            value={formData.seatsUsed}
+            onChange={(e) => setFormData({ ...formData, seatsUsed: Number(e.target.value) })}
+            min={0}
+            max={formData.seatsTotal}
           />
         </div>
       </div>
@@ -88,27 +86,39 @@ const LicenseForm: React.FC<LicenseFormProps> = ({ suppliers, onSubmit, initialD
       <div className="grid grid-cols-2 gap-6">
         <div className="space-y-2">
           <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Expiration Date</label>
-          <input 
-            type="date" 
+          <input
+            type="date"
             className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500"
-            value={formData.expiration_date}
-            onChange={(e) => setFormData({...formData, expiration_date: e.target.value})}
+            value={formData.expiryDate}
+            onChange={(e) => setFormData({ ...formData, expiryDate: e.target.value })}
             required
           />
         </div>
         <div className="space-y-2">
-          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Vendor/Supplier</label>
-          <select 
+          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Vendor / Supplier</label>
+          <select
             className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500"
-            value={formData.supplier_id}
-            onChange={(e) => setFormData({...formData, supplier_id: e.target.value})}
+            value={formData.supplier}
+            onChange={(e) => setFormData({ ...formData, supplier: e.target.value })}
           >
-            <option value="">Direct/Internal</option>
+            <option value="">Direct / Internal</option>
             {suppliers.map(s => (
-              <option key={s.id} value={s.id}>{s.name}</option>
+              <option key={s.id} value={s.name}>{s.name}</option>
             ))}
           </select>
         </div>
+      </div>
+
+      <div className="space-y-2">
+        <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Cost</label>
+        <input
+          type="number"
+          step="0.01"
+          className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500"
+          value={formData.cost}
+          onChange={(e) => setFormData({ ...formData, cost: Number(e.target.value) })}
+          min={0}
+        />
       </div>
 
       <div className="pt-6 border-t border-slate-50">

@@ -1,13 +1,13 @@
 
-import React, { useState } from 'react';
-import { Department, InventoryItem } from '../types.ts';
-import { apiService } from '../api.ts';
-import GenericListView from './GenericListView.tsx';
+import React, { useState, useMemo } from 'react';
+import { Department, InventoryItem, User } from '../types.ts';
 import BudgetBreakdown from './BudgetBreakdown.tsx';
 
 interface DepartmentModuleProps {
     departments: Department[];
     items: InventoryItem[];
+    allUsers?: User[];
+    currencySymbol?: string;
     onUpdate: () => void;
     onEdit?: (dept: Department) => void;
     onDelete?: (id: string) => void;
@@ -15,12 +15,23 @@ interface DepartmentModuleProps {
 }
 
 
-const DepartmentModule: React.FC<DepartmentModuleProps> = ({ departments, items, onUpdate, onEdit, onDelete, onAdd }) => {
+const DepartmentModule: React.FC<DepartmentModuleProps> = ({ departments, items, allUsers = [], currencySymbol = 'Rs.', onUpdate, onEdit, onDelete, onAdd }) => {
     const [selectedDept, setSelectedDept] = useState<Department | null>(null);
 
-    const handleDeptClick = (dept: Department) => {
-        setSelectedDept(dept);
+    // Map assignee names → department for fallback when the item row lacks one.
+    const userDeptByName = useMemo(() => {
+        const m = new Map<string, string>();
+        allUsers.forEach(u => { if (u.full_name && u.department) m.set(u.full_name, u.department); });
+        return m;
+    }, [allUsers]);
+
+    const itemDepartment = (i: InventoryItem) => {
+        if (i.department && i.department !== '-') return i.department;
+        if (i.assignedTo && i.assignedTo !== '-') return userDeptByName.get(i.assignedTo) || '';
+        return '';
     };
+
+    const handleDeptClick = (dept: Department) => setSelectedDept(dept);
 
     if (selectedDept) {
         return (
@@ -31,24 +42,22 @@ const DepartmentModule: React.FC<DepartmentModuleProps> = ({ departments, items,
                 >
                     <i className="fas fa-arrow-left"></i> Back to Department Registry
                 </button>
-                <BudgetBreakdown department={selectedDept} items={items} />
+                <BudgetBreakdown department={selectedDept} items={items.filter(i => itemDepartment(i) === selectedDept.name)} currencySymbol={currencySymbol} />
             </div>
         );
     }
 
-    // Calculate stats for list view
     const enrichedDepts = departments.map(d => {
-        const deptItems = items.filter(i => i.department === d.name);
+        const deptItems = items.filter(i => itemDepartment(i) === d.name);
         const assetCount = deptItems.length;
         const totalValue = deptItems.reduce((acc, i) => acc + (Number(i.cost) || 0), 0);
         const budget = Number(d.budget_allocated) || 0;
         const utilization = budget > 0 ? (totalValue / budget) * 100 : 0;
-
         return {
             ...d,
             assetCount,
-            totalValue: totalValue.toLocaleString(),
-            budget: budget.toLocaleString(),
+            totalValue,
+            budget,
             utilization: Math.min(utilization, 100),
             isOverBudget: totalValue > budget && budget > 0
         };
@@ -102,7 +111,7 @@ const DepartmentModule: React.FC<DepartmentModuleProps> = ({ departments, items,
                         <div className="pt-4 border-t border-slate-50 flex justify-between items-center">
                             <span className="text-xs font-bold text-slate-400">Total Asset Value</span>
                             <div className="flex items-center gap-2">
-                                <span className="text-sm font-bold text-slate-800 mr-2">Rs. {dept.totalValue?.toLocaleString()}</span>
+                                <span className="text-sm font-bold text-slate-800 mr-2">{currencySymbol} {Number(dept.totalValue || 0).toLocaleString()}</span>
                                 <button
                                     onClick={(e) => { e.stopPropagation(); onEdit && onEdit(dept); }}
                                     className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-100 transition flex items-center justify-center"

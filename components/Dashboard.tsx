@@ -1,5 +1,5 @@
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import { DashboardStats, Movement, InventoryItem } from '../types.ts';
 
 interface DashboardProps {
@@ -8,10 +8,20 @@ interface DashboardProps {
   items: InventoryItem[];
   onFullAudit: () => void;
   onCheckIn: () => void;
+  onManageDepartments?: () => void;
   themeColor?: string;
 }
 
-const Dashboard: React.FC<DashboardProps> = ({ stats, movements, items, onFullAudit, onCheckIn, themeColor = 'indigo' }) => {
+const Dashboard: React.FC<DashboardProps> = ({ stats, movements, items, onFullAudit, onCheckIn, onManageDepartments, themeColor = 'indigo' }) => {
+  const warrantyAlerts = useMemo(() => {
+    const now = Date.now();
+    const sevenDays = 7 * 24 * 60 * 60 * 1000;
+    return items.filter(i => {
+      if (!i.warranty) return false;
+      const w = new Date(i.warranty).getTime();
+      return !Number.isNaN(w) && w >= now && w - now <= sevenDays;
+    }).length;
+  }, [items]);
   const statCards = [
     { label: 'Total Stock', value: stats.purchased, icon: 'fa-shopping-cart', color: themeColor },
     { label: 'Assigned', value: stats.assigned, icon: 'fa-user-check', color: 'blue' },
@@ -133,18 +143,23 @@ const Dashboard: React.FC<DashboardProps> = ({ stats, movements, items, onFullAu
                     <p className="text-xs text-slate-400 italic text-center py-4">No department data available.</p>
                   )}
                 </div>
-                <button className={`w-full mt-6 py-3 bg-slate-50 text-slate-600 rounded-xl text-[10px] font-bold uppercase hover:bg-slate-100 transition border border-slate-100`}>
-                  Manage Departments
-                </button>
+                {onManageDepartments && (
+                  <button
+                    onClick={onManageDepartments}
+                    className="w-full mt-6 py-3 bg-slate-50 text-slate-600 rounded-xl text-[10px] font-bold uppercase hover:bg-slate-100 transition border border-slate-100"
+                  >
+                    Manage Departments
+                  </button>
+                )}
             </div>
 
             <div className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm flex items-center gap-4">
-               <div className="w-12 h-12 bg-rose-50 rounded-2xl flex items-center justify-center text-rose-500 border border-rose-100">
+               <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border ${warrantyAlerts > 0 ? 'bg-rose-50 text-rose-500 border-rose-100' : 'bg-emerald-50 text-emerald-500 border-emerald-100'}`}>
                   <i className="fas fa-clock"></i>
                </div>
                <div>
                   <h5 className="text-xs font-bold text-slate-800">Warranty Alerts</h5>
-                  <p className="text-[10px] text-slate-400 font-medium">3 items expiring this week</p>
+                  <p className="text-[10px] text-slate-400 font-medium">{warrantyAlerts > 0 ? `${warrantyAlerts} item(s) expiring within 7 days` : 'No items expiring this week'}</p>
                </div>
             </div>
         </div>

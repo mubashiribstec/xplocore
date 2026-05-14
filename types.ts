@@ -14,12 +14,32 @@ export interface User {
   role: UserRole;
   full_name: string;
   department: string;
+  email?: string;
   is_active: boolean;
+  force_password_change?: boolean;
   team_lead_id?: string;
   manager_id?: string;
   joining_date?: string;
   designation?: string;
   shift_start_time?: string;
+}
+
+export interface AuditLogEntry {
+  id: number;
+  user_id: string;
+  action: string;
+  table_name: string;
+  record_id: string;
+  timestamp: string;
+}
+
+export interface LeaveBalance {
+  id: string;
+  user_id: string;
+  leave_type: string;
+  year: number;
+  total_days: number;
+  used_days: number;
 }
 
 export interface Role {
@@ -182,13 +202,14 @@ export interface Category {
 }
 
 export interface License {
-  id: string;
+  id: string | number;
   softwareName: string;
   keyString: string;
   seatsTotal: number;
   seatsUsed: number;
   expiryDate: string;
   supplier?: string;
+  cost?: number;
 }
 
 export interface MaintenanceLog {
@@ -220,7 +241,19 @@ export interface SystemSettings {
   software_logo?: string;
   software_description?: string;
   min_checkout_hours?: number;
+  working_hours_start?: string;
+  working_hours_end?: string;
+  currency_symbol?: string;
+  timezone?: string;
+  default_leave_days?: number;
 }
+
+// Allowed Tailwind theme accent colors. Listed explicitly so the JIT compiler
+// keeps the matching utility classes (see index.html safelist).
+export const THEME_COLORS = [
+  'indigo', 'rose', 'emerald', 'amber', 'blue', 'violet', 'cyan', 'teal', 'slate'
+] as const;
+export type ThemeColor = typeof THEME_COLORS[number];
 
 export const PERMISSION_GROUPS = {
   'Human Resources': [

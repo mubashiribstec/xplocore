@@ -1,6 +1,7 @@
 
 import React, { useState } from 'react';
-import { InventoryItem, ItemStatus, Employee } from '../types';
+import toast from 'react-hot-toast';
+import { InventoryItem, ItemStatus, Employee } from '../types.ts';
 import { apiService } from '../api.ts';
 
 interface InventoryTableProps {
@@ -9,11 +10,17 @@ interface InventoryTableProps {
   onEdit: (item: InventoryItem) => void;
   onView: (item: InventoryItem) => void;
   onAddAsset?: () => void;
+  onAssign?: (item: InventoryItem) => void;
+  onDispose?: (item: InventoryItem) => void;
   onViewEmployee?: (emp: Employee) => void;
   themeColor?: string;
+  currencySymbol?: string;
 }
 
-const InventoryTable: React.FC<InventoryTableProps> = ({ items, onUpdate, onEdit, onView, onAddAsset, onViewEmployee, themeColor = 'indigo' }) => {
+const InventoryTable: React.FC<InventoryTableProps> = ({
+  items, onUpdate, onEdit, onView, onAddAsset, onAssign, onDispose, onViewEmployee,
+  themeColor = 'indigo', currencySymbol = 'Rs.'
+}) => {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<ItemStatus | ''>('');
 
@@ -26,13 +33,13 @@ const InventoryTable: React.FC<InventoryTableProps> = ({ items, onUpdate, onEdit
   });
 
   const handleDelete = async (id: string) => {
-    if (window.confirm(`Are you sure you want to permanently delete item ${id}?`)) {
-      try {
-        await apiService.deleteItem(id);
-        onUpdate();
-      } catch (err) {
-        alert("Error deleting item: " + err);
-      }
+    if (!window.confirm(`Permanently delete item ${id}?`)) return;
+    try {
+      await apiService.deleteItem(id);
+      toast.success('Item deleted');
+      onUpdate();
+    } catch (err: any) {
+      toast.error(err.message || 'Delete failed');
     }
   };
 
@@ -93,6 +100,7 @@ const InventoryTable: React.FC<InventoryTableProps> = ({ items, onUpdate, onEdit
                 <th className="px-6 py-5">Status</th>
                 <th className="px-6 py-5">Location</th>
                 <th className="px-6 py-5">User</th>
+                <th className="px-6 py-5 text-right">Cost</th>
                 <th className="px-6 py-5 text-center">Actions</th>
               </tr>
             </thead>
@@ -117,35 +125,54 @@ const InventoryTable: React.FC<InventoryTableProps> = ({ items, onUpdate, onEdit
                   </td>
                   <td className="px-6 py-4 text-xs font-bold text-slate-700">{item.location || 'N/A'}</td>
                   <td className="px-6 py-4">
-                    <button 
+                    <button
                       onClick={() => {
-                        if (onViewEmployee && item.assignedTo !== '-') {
+                        if (onViewEmployee && item.assignedTo && item.assignedTo !== '-') {
                           onViewEmployee({ name: item.assignedTo, department: item.department } as any);
                         }
                       }}
-                      className={`text-xs font-bold text-left ${item.assignedTo !== '-' ? `text-${themeColor}-600 hover:underline` : 'text-slate-800'}`}
+                      className={`text-xs font-bold text-left ${item.assignedTo && item.assignedTo !== '-' ? `text-${themeColor}-600 hover:underline` : 'text-slate-800'}`}
                     >
                       {item.assignedTo || '-'}
                     </button>
                     <p className="text-[10px] text-slate-400">{item.department || '-'}</p>
                   </td>
+                  <td className="px-6 py-4 text-xs font-bold text-right text-slate-700">{currencySymbol} {Number(item.cost || 0).toLocaleString()}</td>
                   <td className="px-6 py-4">
                     <div className="flex items-center justify-center gap-2">
-                      <button 
+                      <button
                         onClick={() => onView(item)}
                         className={`w-8 h-8 rounded-lg bg-${themeColor}-50 text-${themeColor}-600 hover:bg-${themeColor}-100 transition flex items-center justify-center`}
                         title="View Details"
                       >
                         <i className="fas fa-eye text-xs"></i>
                       </button>
-                      <button 
+                      {onAssign && (item.status === ItemStatus.AVAILABLE || item.status === ItemStatus.BACKUP) && (
+                        <button
+                          onClick={() => onAssign(item)}
+                          className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition flex items-center justify-center"
+                          title="Assign"
+                        >
+                          <i className="fas fa-user-plus text-xs"></i>
+                        </button>
+                      )}
+                      <button
                         onClick={() => onEdit(item)}
                         className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-100 transition flex items-center justify-center"
                         title="Edit Asset"
                       >
                         <i className="fas fa-edit text-xs"></i>
                       </button>
-                      <button 
+                      {onDispose && item.status !== ItemStatus.SOLD && item.status !== ItemStatus.SCRAPPED && (
+                        <button
+                          onClick={() => onDispose(item)}
+                          className="w-8 h-8 rounded-lg bg-violet-50 text-violet-600 hover:bg-violet-100 transition flex items-center justify-center"
+                          title="Dispose / Sell"
+                        >
+                          <i className="fas fa-tag text-xs"></i>
+                        </button>
+                      )}
+                      <button
                         onClick={() => handleDelete(item.id)}
                         className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 transition flex items-center justify-center"
                         title="Delete Asset"

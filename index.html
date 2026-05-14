@@ -11,7 +11,21 @@
     // Critical: Initialize process shim
     window.process = { env: { API_KEY: '' } };
     
+    // Safelist of dynamic Tailwind color utilities. Tailwind JIT only
+    // emits classes it can see in the source; runtime concatenation like
+    // `bg-${color}-600` is invisible to it, so non-indigo themes render
+    // unstyled without this safelist.
+    const SAFE_THEME_COLORS = ['indigo','rose','emerald','amber','blue','violet','cyan','teal','slate'];
+    const safelist = SAFE_THEME_COLORS.flatMap(c => [
+      `bg-${c}-50`, `bg-${c}-100`, `bg-${c}-500`, `bg-${c}-600`, `bg-${c}-700`,
+      `text-${c}-50`, `text-${c}-100`, `text-${c}-500`, `text-${c}-600`, `text-${c}-700`,
+      `border-${c}-100`, `border-${c}-500`,
+      `hover:bg-${c}-700`, `hover:text-${c}-600`, `hover:bg-${c}-100`,
+      `shadow-${c}-100`, `ring-${c}-500`, `focus:ring-${c}-500`,
+      `from-${c}-500`, `to-${c}-700`
+    ]);
     tailwind.config = {
+      safelist,
       theme: {
         extend: {
           fontFamily: {

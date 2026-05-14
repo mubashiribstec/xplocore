@@ -1,14 +1,27 @@
 import React from 'react';
+import toast from 'react-hot-toast';
 import { Department, InventoryItem } from '../types.ts';
+import { apiService } from '../api.ts';
 
 interface BudgetBreakdownProps {
   department: Department;
   items: InventoryItem[];
+  currencySymbol?: string;
 }
 
-const BudgetBreakdown: React.FC<BudgetBreakdownProps> = ({ department, items }) => {
-  const deptItems = items.filter(i => i.department === department.name);
+const BudgetBreakdown: React.FC<BudgetBreakdownProps> = ({ department, items, currencySymbol = 'Rs.' }) => {
+  // Items are already filtered to this department by the caller.
+  const deptItems = items;
   const totalCost = deptItems.reduce((acc, i) => acc + (Number(i.cost) || 0), 0);
+
+  const handleExport = async () => {
+    try {
+      await apiService.exportCsv('items');
+      toast.success('Asset list exported');
+    } catch (err: any) {
+      toast.error(err.message || 'Export failed');
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -19,7 +32,7 @@ const BudgetBreakdown: React.FC<BudgetBreakdownProps> = ({ department, items }) 
         </div>
         <div className="text-right">
           <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Total Asset Value</p>
-          <p className="text-2xl font-bold text-indigo-600">Rs. {totalCost.toLocaleString()}</p>
+          <p className="text-2xl font-bold text-indigo-600">{currencySymbol} {totalCost.toLocaleString()}</p>
         </div>
       </div>
 
@@ -55,7 +68,7 @@ const BudgetBreakdown: React.FC<BudgetBreakdownProps> = ({ department, items }) 
                   </div>
                 </div>
                 <div className="text-right">
-                  <p className="text-sm font-bold text-slate-700">Rs. {(Number(item.cost) || 0).toLocaleString()}</p>
+                  <p className="text-sm font-bold text-slate-700">{currencySymbol} {(Number(item.cost) || 0).toLocaleString()}</p>
                   <p className="text-[9px] font-bold text-slate-400 uppercase tracking-tighter">{item.status.replace('-', ' ')}</p>
                 </div>
               </div>
@@ -69,7 +82,10 @@ const BudgetBreakdown: React.FC<BudgetBreakdownProps> = ({ department, items }) 
       </div>
 
       <div className="pt-4 border-t border-slate-100 flex gap-4">
-        <button className="flex-1 py-3 bg-white border border-slate-200 text-slate-600 rounded-2xl font-bold text-sm hover:bg-slate-50 transition">
+        <button
+          onClick={handleExport}
+          className="flex-1 py-3 bg-white border border-slate-200 text-slate-600 rounded-2xl font-bold text-sm hover:bg-slate-50 transition"
+        >
           <i className="fas fa-file-export mr-2"></i> Export List
         </button>
       </div>

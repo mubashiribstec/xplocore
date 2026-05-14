@@ -14,6 +14,8 @@ import GenericListView from './components/GenericListView.tsx';
 import Modal from './components/Modal.tsx';
 import ManagementForm from './components/ManagementForm.tsx';
 import EmployeeDetails from './components/EmployeeDetails.tsx';
+import AuditLogViewer from './components/AuditLogViewer.tsx';
+import ChangePasswordModal from './components/ChangePasswordModal.tsx';
 
 // Inventory Components
 import Dashboard from './components/Dashboard.tsx';
@@ -26,9 +28,7 @@ import PurchaseForm from './components/PurchaseForm.tsx';
 import AssignmentForm from './components/AssignmentForm.tsx';
 import MaintenanceForm from './components/MaintenanceForm.tsx';
 import LicenseForm from './components/LicenseForm.tsx';
-import DepartmentForm from './components/DepartmentForm.tsx';
 import SupplierForm from './components/SupplierForm.tsx';
-import DepartmentModule from './components/DepartmentModule.tsx';
 import PurchaseModule from './components/PurchaseModule.tsx';
 import BudgetModule from './components/BudgetModule.tsx';
 import AssetEntrySelection from './components/AssetEntrySelection.tsx';
@@ -42,7 +42,7 @@ import {
   User, Role, Department, Employee, UserRole,
   InventoryItem, Movement, Supplier, License,
   MaintenanceLog, ItemStatus, DashboardStats,
-  PersonalBudget, GatePassRecord
+  PersonalBudget, GatePassRecord, SystemSettings
 } from './types.ts';
 import { apiService } from './api.ts';
 import { dbService } from './db.ts';
@@ -58,26 +58,31 @@ const STORE_NAME: Record<string, string> = {
   License: 'licenses',
   Purchase: 'items',
   DirectAdd: 'items',
-  Dispose: 'items',
-  Assignment: 'movements',
+  Dispose: 'items'
 };
 
 const App: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [currentRole, setCurrentRole] = useState<Role | null>(null);
   const [allUsers, setAllUsers] = useState<User[]>([]);
-  const [settings, setSettings] = useState<any>({
+  const [settings, setSettings] = useState<SystemSettings>({
     id: 'GLOBAL',
     software_name: 'SmartStock Enterprise',
     primary_color: 'indigo',
-    system_id: null,
-    is_db_connected: false
+    system_id: undefined,
+    is_db_connected: false,
+    currency_symbol: 'Rs.',
+    working_hours_start: '09:00',
+    working_hours_end: '17:00',
+    timezone: 'UTC',
+    default_leave_days: 20
   });
   const [activeTab, setActiveTab] = useState<string>('employees');
   const [isInitialized, setIsInitialized] = useState(false);
   const [dataLoading, setDataLoading] = useState(false);
   const [isActivating, setIsActivating] = useState(false);
   const [activationKey, setActivationKey] = useState('');
+  const [showChangePassword, setShowChangePassword] = useState(false);
 
   // Modal States
   const [mgmtModal, setMgmtModal] = useState<{ open: boolean; type: string; data?: any }>({ open: false, type: 'Employee' });
@@ -195,6 +200,7 @@ const App: React.FC = () => {
           const user = JSON.parse(sessionUser);
           setCurrentUser(user);
           setActiveTab(user.role === UserRole.STAFF ? 'attendance' : 'employees');
+          if (user.force_password_change) setShowChangePassword(true);
           const allRoles = await apiService.getRoles();
           const role = allRoles.find(r => r.id === user.role);
           if (role) setCurrentRole(role);
@@ -207,10 +213,32 @@ const App: React.FC = () => {
 
   useEffect(() => { if (currentUser) fetchCoreData(); }, [currentUser, fetchCoreData]);
 
+  // Drop to login when the api layer signals the session expired.
+  useEffect(() => {
+    const onExpire = () => {
+      setCurrentUser(null);
+      setCurrentRole(null);
+      setActiveTab('employees');
+      toast.error('Your session has expired. Please log in again.');
+    };
+    window.addEventListener('smartstock:session-expired', onExpire);
+    return () => window.removeEventListener('smartstock:session-expired', onExpire);
+  }, []);
+
+  // Refresh the JWT every 10 minutes while the user is active.
+  useEffect(() => {
+    if (!currentUser) return;
+    const id = setInterval(() => {
+      apiService.refreshToken().catch(() => {});
+    }, 10 * 60 * 1000);
+    return () => clearInterval(id);
+  }, [currentUser]);
+
   // Login handler — no page reload needed
   const handleLogin = useCallback(async (u: User) => {
     setCurrentUser(u);
     setActiveTab(u.role === UserRole.STAFF ? 'attendance' : 'employees');
+    if (u.force_password_change) setShowChangePassword(true);
     try {
       const allRoles = await apiService.getRoles();
       const role = allRoles.find(r => r.id === u.role);
@@ -299,21 +327,22 @@ const App: React.FC = () => {
           onView={(item) => setViewModal({ open: true, type: 'Employee', data: item })}
         />
       );
-      case 'attendance': return <AttendanceModule currentUser={currentUser!} allUsers={allUsers} />;
-      case 'leaves': return <LeaveModule currentUser={currentUser!} allUsers={allUsers} />;
-      case 'user-mgmt': return <UserManagement />;
-      case 'salaries': return <SalaryModule employees={employees} currentUser={currentUser!} />;
+      case 'attendance': return <AttendanceModule currentUser={currentUser!} allUsers={allUsers} settings={settings} />;
+      case 'leaves': return <LeaveModule currentUser={currentUser!} allUsers={allUsers} settings={settings} />;
+      case 'user-mgmt': return <UserManagement currentUser={currentUser!} />;
+      case 'salaries': return <SalaryModule employees={employees} currentUser={currentUser!} settings={settings} onRefresh={fetchCoreData} />;
       case 'notifications': return <NotificationCenter currentUser={currentUser!} />;
       case 'roles': return <RoleManagement />;
+      case 'audit-logs': return <AuditLogViewer currentUser={currentUser!} />;
 
       // Inventory Modules
-      case 'dashboard': return <Dashboard stats={dashboardStats} movements={movements} items={items} onFullAudit={() => setActiveTab('movements')} onCheckIn={() => setMgmtModal({ open: true, type: 'Assignment' })} themeColor={settings.primary_color} />;
-      case 'items': return <InventoryTable items={inventoryItems} onUpdate={fetchCoreData} onEdit={(i) => setMgmtModal({ open: true, type: 'Purchase', data: i })} onView={(i) => setViewModal({ open: true, type: 'Details', data: i })} onAddAsset={() => setMgmtModal({ open: true, type: 'AssetEntry' })} onAssign={(i) => setMgmtModal({ open: true, type: 'Assignment', data: i })} onDispose={(i) => setMgmtModal({ open: true, type: 'Dispose', data: i })} themeColor={settings.primary_color} />;
+      case 'dashboard': return <Dashboard stats={dashboardStats} movements={movements} items={items} onFullAudit={() => setActiveTab('movements')} onCheckIn={() => setActiveTab('attendance')} onManageDepartments={() => setActiveTab('departments')} themeColor={settings.primary_color} />;
+      case 'items': return <InventoryTable items={inventoryItems} onUpdate={fetchCoreData} onEdit={(i) => setMgmtModal({ open: true, type: 'Purchase', data: i })} onView={(i) => setViewModal({ open: true, type: 'Details', data: i })} onAddAsset={() => setMgmtModal({ open: true, type: 'AssetEntry' })} onAssign={(i) => setMgmtModal({ open: true, type: 'Assignment', data: i })} onDispose={(i) => setMgmtModal({ open: true, type: 'Dispose', data: i })} themeColor={settings.primary_color} currencySymbol={settings.currency_symbol} />;
       case 'purchases': return <PurchaseModule items={items} onUpdate={fetchCoreData} onAdd={(i) => handleSaveGeneric(i)} budgets={budgets} departments={departments} suppliers={suppliers} />;
       case 'movements': return <GenericListView title="Transaction Ledger" icon="fa-exchange-alt" items={movements} columns={['date', 'item', 'from', 'to', 'employee', 'status']} />;
-      case 'maintenance': return <MaintenanceList logs={maintenance} items={items} onUpdate={fetchCoreData} onAdd={() => setMgmtModal({ open: true, type: 'Maintenance' })} onEdit={(l) => setMgmtModal({ open: true, type: 'Maintenance', data: l })} onDelete={(item) => handleDeleteGeneric('Maintenance', item.id)} />;
-      case 'suppliers': return <SupplierList suppliers={suppliers} onAdd={() => setMgmtModal({ open: true, type: 'Supplier' })} />;
-      case 'licenses': return <LicenseList licenses={licenses} suppliers={suppliers} onAdd={() => setMgmtModal({ open: true, type: 'License' })} onUpdate={fetchCoreData} />;
+      case 'maintenance': return <MaintenanceList logs={maintenance} items={items} onUpdate={fetchCoreData} onAdd={() => setMgmtModal({ open: true, type: 'Maintenance' })} onEdit={(l) => setMgmtModal({ open: true, type: 'Maintenance', data: l })} onDelete={(item) => handleDeleteGeneric('Maintenance', item.id)} currencySymbol={settings.currency_symbol} />;
+      case 'suppliers': return <SupplierList suppliers={suppliers} onAdd={() => setMgmtModal({ open: true, type: 'Supplier' })} onEdit={(s) => setMgmtModal({ open: true, type: 'Supplier', data: s })} onUpdate={fetchCoreData} />;
+      case 'licenses': return <LicenseList licenses={licenses} suppliers={suppliers} onAdd={() => setMgmtModal({ open: true, type: 'License' })} onEdit={(l) => setMgmtModal({ open: true, type: 'License', data: l })} onUpdate={fetchCoreData} />;
       case 'budgets': return <BudgetModule items={items} departments={departments} onUpdate={fetchCoreData} />;
       case 'sales': return <SalesList items={items} />;
       case 'gate_pass': return <GatePassList records={gatePasses} onAdd={() => setMgmtModal({ open: true, type: 'GatePass' })} onEdit={(r) => setMgmtModal({ open: true, type: 'GatePass', data: r })} onDelete={(item) => handleDeleteGeneric('Gate_Pass', item.id)} />;
@@ -380,6 +409,7 @@ const App: React.FC = () => {
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         onLogout={handleLogout}
+        onChangePassword={() => setShowChangePassword(true)}
         permissions={currentRole?.permissions?.split(',') || []}
         appName={settings.software_name}
         themeColor={settings.primary_color}
@@ -425,10 +455,18 @@ const App: React.FC = () => {
           {mgmtModal.type === 'Employee' && <ManagementForm type="Employee" initialData={mgmtModal.data} onSubmit={handleSaveGeneric} />}
           {mgmtModal.type === 'Department' && <ManagementForm type="Department" initialData={mgmtModal.data} onSubmit={handleSaveGeneric} />}
           {mgmtModal.type === 'Purchase' && <PurchaseForm onSubmit={handleSaveGeneric} suppliers={suppliers} locations={[]} departments={departments} budgets={budgets} initialData={mgmtModal.data} />}
-          {mgmtModal.type === 'Assignment' && <AssignmentForm items={items} onSubmit={handleSaveGeneric} />}
-          {mgmtModal.type === 'Maintenance' && <MaintenanceForm items={items} onSubmit={(l) => handleSaveGeneric(l)} initialData={mgmtModal.data} />}
+          {mgmtModal.type === 'Assignment' && (
+            <AssignmentForm
+              items={items}
+              departments={departments}
+              initialItem={mgmtModal.data}
+              onSubmit={async () => { setMgmtModal({ ...mgmtModal, open: false }); await fetchCoreData(); }}
+              onCancel={() => setMgmtModal({ ...mgmtModal, open: false })}
+            />
+          )}
+          {mgmtModal.type === 'Maintenance' && <MaintenanceForm items={items} onSubmit={(l) => handleSaveGeneric(l)} initialData={mgmtModal.data} currencySymbol={settings.currency_symbol} />}
           {mgmtModal.type === 'Supplier' && <SupplierForm onSubmit={(s) => handleSaveGeneric(s)} initialData={mgmtModal.data} />}
-          {mgmtModal.type === 'License' && <LicenseForm suppliers={suppliers} onSubmit={(l) => handleSaveGeneric(l)} />}
+          {mgmtModal.type === 'License' && <LicenseForm suppliers={suppliers} onSubmit={(l) => handleSaveGeneric(l)} initialData={mgmtModal.data} />}
           {mgmtModal.type === 'Dispose' && <SaleForm item={mgmtModal.data} onSubmit={(s) => handleSaveGeneric(s)} />}
           {mgmtModal.type === 'GatePass' && <GatePassForm items={items.filter(i => i.status !== ItemStatus.SOLD && i.status !== ItemStatus.SCRAPPED)} onSubmit={(g) => handleSaveGeneric(g)} initialData={mgmtModal.data} />}
           {mgmtModal.type === 'AssetEntry' && (
@@ -452,8 +490,22 @@ const App: React.FC = () => {
               linkedUser={allUsers.find(u => u.full_name === viewModal.data.name || u.id === viewModal.data.id.replace('EMP-U-', ''))}
             />
           )}
-          {viewModal.type === 'Details' && <ItemDetails item={viewModal.data} />}
+          {viewModal.type === 'Details' && <ItemDetails item={viewModal.data} movements={movements} currencySymbol={settings.currency_symbol} />}
         </Modal>
+      )}
+
+      {showChangePassword && (
+        <ChangePasswordModal
+          forced={!!currentUser.force_password_change}
+          onClose={() => setShowChangePassword(false)}
+          onChanged={async () => {
+            setShowChangePassword(false);
+            try {
+              const refreshed = await apiService.getMe();
+              setCurrentUser(refreshed);
+            } catch (_) {}
+          }}
+        />
       )}
     </div>
   );

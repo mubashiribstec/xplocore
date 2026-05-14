@@ -1,11 +1,14 @@
 import React from 'react';
-import { InventoryItem, ItemStatus } from '../types';
+import toast from 'react-hot-toast';
+import { InventoryItem, ItemStatus, Movement } from '../types.ts';
 
 interface ItemDetailsProps {
   item: InventoryItem;
+  movements?: Movement[];
+  currencySymbol?: string;
 }
 
-const ItemDetails: React.FC<ItemDetailsProps> = ({ item }) => {
+const ItemDetails: React.FC<ItemDetailsProps> = ({ item, movements = [], currencySymbol = 'Rs.' }) => {
   const getStatusBadge = (status: ItemStatus) => {
     switch (status) {
       case ItemStatus.IN_USE: return 'bg-emerald-50 text-emerald-600 border-emerald-100';
@@ -17,9 +20,44 @@ const ItemDetails: React.FC<ItemDetailsProps> = ({ item }) => {
     }
   };
 
+  const itemMovements = movements
+    .filter(m => m.item === item.name)
+    .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+  const printLabel = () => {
+    const win = window.open('', '_blank', 'width=420,height=240');
+    if (!win) { toast.error('Popup blocked'); return; }
+    const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(item.id)}`;
+    win.document.write(`<!doctype html><html><head><title>${item.id} label</title>
+      <style>
+        body { font-family: 'Segoe UI', Arial, sans-serif; padding: 20px; }
+        .row { display: flex; gap: 20px; align-items: center; }
+        h1 { margin: 0; font-size: 16px; }
+        .sub { color: #64748b; font-size: 11px; margin-top: 2px; }
+        .meta { font-size: 11px; margin-top: 6px; color: #1e293b; }
+        img { border: 1px solid #e2e8f0; padding: 4px; background: white; }
+      </style></head><body>
+      <div class="row">
+        <img src="${qrSrc}" alt="QR" />
+        <div>
+          <h1>${item.name}</h1>
+          <div class="sub">${item.id} • ${item.serial || ''}</div>
+          <div class="meta">${item.category || ''} ${item.department ? '• ' + item.department : ''}</div>
+          <div class="meta">${item.assignedTo ? 'Assigned: ' + item.assignedTo : ''}</div>
+        </div>
+      </div>
+      <script>window.onload = () => window.print();</script>
+    </body></html>`);
+    win.document.close();
+  };
+
+  const copyId = async () => {
+    try { await navigator.clipboard.writeText(item.id); toast.success('Asset ID copied'); }
+    catch { toast.error('Copy failed'); }
+  };
+
   return (
     <div className="space-y-8">
-      {/* Header Info */}
       <div className="flex items-start gap-6">
         <div className="w-20 h-20 bg-indigo-50 text-indigo-600 rounded-3xl flex items-center justify-center text-3xl shadow-inner">
           <i className={`fas ${item.category === 'Computers' ? 'fa-laptop' : 'fa-box-open'}`}></i>
@@ -28,21 +66,22 @@ const ItemDetails: React.FC<ItemDetailsProps> = ({ item }) => {
           <div className="flex items-center gap-3 mb-1">
             <h2 className="text-2xl font-bold text-slate-800 poppins">{item.name}</h2>
             <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border ${getStatusBadge(item.status)}`}>
-              {item.status.replace('-', ' ')}
+              {String(item.status).replace('-', ' ')}
             </span>
           </div>
           <p className="text-slate-500 font-medium text-sm flex items-center gap-4">
-            <span><i className="fas fa-fingerprint mr-1.5 text-slate-300"></i> {item.id}</span>
+            <button onClick={copyId} className="hover:text-indigo-600" title="Copy asset ID">
+              <i className="fas fa-fingerprint mr-1.5 text-slate-300"></i> {item.id}
+            </button>
             <span><i className="fas fa-barcode mr-1.5 text-slate-300"></i> {item.serial}</span>
           </p>
         </div>
       </div>
 
-      {/* Detail Grid */}
       <div className="grid grid-cols-2 md:grid-cols-3 gap-y-6 gap-x-10 p-6 bg-slate-50 rounded-3xl border border-slate-100">
         <div>
           <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Category</label>
-          <p className="text-sm font-bold text-slate-700">{item.category}</p>
+          <p className="text-sm font-bold text-slate-700">{item.category || '-'}</p>
         </div>
         <div>
           <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Location</label>
@@ -58,25 +97,42 @@ const ItemDetails: React.FC<ItemDetailsProps> = ({ item }) => {
         </div>
         <div>
           <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Purchase Date</label>
-          <p className="text-sm font-bold text-slate-700">{item.purchaseDate}</p>
+          <p className="text-sm font-bold text-slate-700">{item.purchaseDate || '-'}</p>
         </div>
         <div>
           <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Warranty Until</label>
-          <p className={`text-sm font-bold ${new Date(item.warranty) < new Date() ? 'text-rose-500' : 'text-slate-700'}`}>
-            {item.warranty}
+          <p className={`text-sm font-bold ${item.warranty && new Date(item.warranty) < new Date() ? 'text-rose-500' : 'text-slate-700'}`}>
+            {item.warranty || '-'}
           </p>
         </div>
         <div>
           <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Estimated Cost</label>
-          <p className="text-sm font-bold text-slate-700">Rs. {item.cost?.toLocaleString() || '0.00'}</p>
+          <p className="text-sm font-bold text-slate-700">{currencySymbol} {Number(item.cost || 0).toLocaleString()}</p>
         </div>
       </div>
 
+      {itemMovements.length > 0 && (
+        <div className="space-y-2">
+          <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest ml-1">Life Cycle History</h4>
+          <div className="max-h-60 overflow-y-auto custom-scrollbar pr-2 space-y-2">
+            {itemMovements.map(m => (
+              <div key={m.id} className="p-3 bg-white border border-slate-100 rounded-2xl text-xs flex items-center justify-between">
+                <div>
+                  <p className="font-bold text-slate-800">{m.from || '?'} <i className="fas fa-arrow-right text-slate-300 mx-1"></i> {m.to || m.employee}</p>
+                  <p className="text-[10px] text-slate-400">{m.date}{m.employee ? ` • ${m.employee}` : ''}</p>
+                </div>
+                <span className="text-[9px] font-bold text-slate-500 px-2 py-0.5 bg-slate-50 rounded">{m.status}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="flex gap-4 border-t border-slate-100 pt-8">
-          <button className="flex-1 py-3 bg-white border border-slate-200 text-slate-600 rounded-2xl font-bold text-sm hover:bg-slate-50 transition flex items-center justify-center gap-2">
-            <i className="fas fa-history"></i> Life Cycle History
+          <button onClick={copyId} className="flex-1 py-3 bg-white border border-slate-200 text-slate-600 rounded-2xl font-bold text-sm hover:bg-slate-50 transition flex items-center justify-center gap-2">
+            <i className="fas fa-copy"></i> Copy Asset ID
           </button>
-          <button className="flex-1 py-3 bg-indigo-50 border border-indigo-100 text-indigo-600 rounded-2xl font-bold text-sm hover:bg-indigo-100 transition flex items-center justify-center gap-2">
+          <button onClick={printLabel} className="flex-1 py-3 bg-indigo-50 border border-indigo-100 text-indigo-600 rounded-2xl font-bold text-sm hover:bg-indigo-100 transition flex items-center justify-center gap-2">
             <i className="fas fa-print"></i> Print QR Label
           </button>
       </div>

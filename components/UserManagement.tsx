@@ -1,19 +1,21 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
+import toast from 'react-hot-toast';
 import { User, UserRole, Employee, Department } from '../types.ts';
 import { apiService } from '../api.ts';
 import GenericListView from './GenericListView.tsx';
 
 interface UserManagementProps {
-  users?: User[];
+  currentUser: User;
 }
 
-const UserManagement: React.FC<UserManagementProps> = ({ users: usersOverride }) => {
+const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) => {
   const [users, setUsers] = useState<User[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [loading, setLoading] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const [formData, setFormData] = useState({
     username: '',
@@ -65,7 +67,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users: usersOverride })
         password: '', // Don't show existing passwords
         role: user.role,
         full_name: user.full_name,
-        email: '', 
+        email: user.email || '',
         department: user.department,
         shift_start_time: user.shift_start_time || '09:00',
         team_lead_id: user.team_lead_id || '',
@@ -100,8 +102,9 @@ const UserManagement: React.FC<UserManagementProps> = ({ users: usersOverride })
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
+    setSaving(true);
     const userId = editingUser ? editingUser.id : `U-${Date.now()}`;
-    
     try {
       const userToSave: User = {
         id: userId,
@@ -109,6 +112,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users: usersOverride })
         role: formData.role,
         full_name: formData.full_name,
         department: formData.department,
+        email: formData.email || undefined,
         shift_start_time: formData.shift_start_time,
         team_lead_id: formData.team_lead_id || undefined,
         manager_id: formData.manager_id || undefined,
@@ -116,17 +120,12 @@ const UserManagement: React.FC<UserManagementProps> = ({ users: usersOverride })
         designation: formData.designation || undefined,
         is_active: formData.is_active
       };
-      
-      if (formData.password) {
-        userToSave.password = formData.password;
-      }
+      if (formData.password) userToSave.password = formData.password;
 
       await apiService.saveUser(userToSave);
 
-      const employeeId = `EMP-${userId}`; 
-      
       const employeeToSave: Employee = {
-        id: employeeId,
+        id: `EMP-${userId}`,
         name: formData.full_name,
         email: formData.email || '',
         department: formData.department,
@@ -138,29 +137,34 @@ const UserManagement: React.FC<UserManagementProps> = ({ users: usersOverride })
         base_salary: formData.base_salary,
         probation_months: formData.probation_months
       };
-
       await apiService.saveEmployee(employeeToSave);
 
+      toast.success(editingUser ? 'Account updated' : 'Account created');
       setIsModalOpen(false);
-      // Fix: Now calling the defined fetchData function
       fetchData();
-    } catch (err) {
-      alert("Persistence Error: " + err);
+    } catch (err: any) {
+      toast.error(err.message || 'Persistence Error');
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleDelete = async (id: string) => {
-    if (id === 'U-001' || id === 'admin') {
-      alert("Root administrator cannot be deleted.");
+    if (id === 'U-001') {
+      toast.error('Root administrator cannot be deleted.');
       return;
     }
-    if (window.confirm("Are you sure you want to permanently delete this user account?")) {
-      try {
-        await apiService.deleteUser(id);
-        fetchData();
-      } catch (err) {
-        alert(err);
-      }
+    if (id === currentUser.id) {
+      toast.error('You cannot delete your own account.');
+      return;
+    }
+    if (!window.confirm('Permanently delete this user account?')) return;
+    try {
+      await apiService.deleteUser(id);
+      toast.success('Account deleted');
+      fetchData();
+    } catch (err: any) {
+      toast.error(err.message || 'Delete failed');
     }
   };
 
@@ -262,6 +266,11 @@ const UserManagement: React.FC<UserManagementProps> = ({ users: usersOverride })
                 </div>
               </div>
 
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-500">Email Address</label>
+                <input type="email" className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" value={formData.email} onChange={e => setFormData({...formData, email: e.target.value})} placeholder="user@company.com" />
+              </div>
+
               <div className="grid grid-cols-2 gap-5">
                 <div className="space-y-1">
                     <label className="text-xs font-bold text-slate-500">Team Lead</label>
@@ -283,7 +292,9 @@ const UserManagement: React.FC<UserManagementProps> = ({ users: usersOverride })
 
               <div className="flex gap-4 pt-4">
                 <button type="button" onClick={() => setIsModalOpen(false)} className="flex-1 py-4 bg-slate-100 text-slate-600 rounded-2xl font-bold">Cancel</button>
-                <button type="submit" className="flex-1 py-4 bg-indigo-600 text-white rounded-2xl font-bold">Save Changes</button>
+                <button type="submit" disabled={saving} className="flex-1 py-4 bg-indigo-600 text-white rounded-2xl font-bold disabled:opacity-50">
+                  {saving ? <i className="fas fa-spinner animate-spin"></i> : 'Save Changes'}
+                </button>
               </div>
             </form>
           </div>

@@ -1,6 +1,6 @@
 
 import React, { useState } from 'react';
-import { InventoryItem, ItemStatus, PersonalBudget } from '../types.ts';
+import { InventoryItem, ItemStatus, PersonalBudget, Department, Supplier } from '../types.ts';
 import GenericListView from './GenericListView.tsx';
 import Modal from './Modal.tsx';
 import PurchaseForm from './PurchaseForm.tsx';

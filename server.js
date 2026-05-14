@@ -10,17 +10,37 @@ const rateLimit = require('express-rate-limit');
 const app = express();
 const port = process.env.PORT || 3000;
 
-// --- Config & Env Warnings ---
-const JWT_SECRET = process.env.JWT_SECRET || 'smartstock_jwt_2025_default';
-const LICENSE_SECRET = process.env.LICENSE_SECRET || 'smartstock_enterprise_master_key_2025';
-const CORS_ORIGIN = process.env.CORS_ORIGIN || '*';
+// --- Config & Env ---
+const NODE_ENV = process.env.NODE_ENV || 'development';
+const IS_PROD = NODE_ENV === 'production';
+const DEFAULT_JWT_SECRET = 'smartstock_jwt_2025_default';
+const DEFAULT_LICENSE_SECRET = 'smartstock_enterprise_master_key_2025';
+const JWT_SECRET = process.env.JWT_SECRET || DEFAULT_JWT_SECRET;
+const LICENSE_SECRET = process.env.LICENSE_SECRET || DEFAULT_LICENSE_SECRET;
+const CORS_ORIGIN = process.env.CORS_ORIGIN || (IS_PROD ? false : '*');
 
-if (!process.env.JWT_SECRET) console.warn('[WARN] JWT_SECRET not set — using insecure default');
-if (!process.env.LICENSE_SECRET) console.warn('[WARN] LICENSE_SECRET not set — using insecure default');
-if (!process.env.DB_PASSWORD) console.warn('[WARN] DB_PASSWORD not set in environment');
+// Hard-fail in production if secrets are still defaults.
+if (IS_PROD) {
+  const fatals = [];
+  if (JWT_SECRET === DEFAULT_JWT_SECRET)
+    fatals.push('JWT_SECRET must be set to a strong value in production');
+  if (LICENSE_SECRET === DEFAULT_LICENSE_SECRET)
+    fatals.push('LICENSE_SECRET must be set to a strong value in production');
+  if (!process.env.DB_PASSWORD)
+    fatals.push('DB_PASSWORD must be set in production');
+  if (fatals.length) {
+    console.error('[FATAL] Refusing to start with insecure defaults:');
+    fatals.forEach(m => console.error(`  - ${m}`));
+    process.exit(1);
+  }
+} else {
+  if (!process.env.JWT_SECRET) console.warn('[WARN] JWT_SECRET not set — using insecure default (dev only)');
+  if (!process.env.LICENSE_SECRET) console.warn('[WARN] LICENSE_SECRET not set — using insecure default (dev only)');
+  if (!process.env.DB_PASSWORD) console.warn('[WARN] DB_PASSWORD not set in environment');
+}
 
 app.use(cors({ origin: CORS_ORIGIN }));
-app.use(express.json());
+app.use(express.json({ limit: '2mb' }));
 
 // --- DB Pool ---
 const pool = mariadb.createPool({
@@ -43,7 +63,12 @@ let MEMORY_CACHE = {
   is_db_connected: false,
   software_description: 'Enterprise Asset & HR Management',
   software_logo: 'fa-user-shield',
-  min_checkout_hours: 0.5
+  min_checkout_hours: 0.5,
+  working_hours_start: '09:00',
+  working_hours_end: '17:00',
+  currency_symbol: 'Rs.',
+  timezone: 'UTC',
+  default_leave_days: 20
 };
 
 // --- License ---
@@ -63,11 +88,21 @@ const verifyLicense = (licenseKey, currentSystemId) => {
   } catch (e) { return { valid: false, error: 'Invalid Payload' }; }
 };
 
-// --- Rate Limiter ---
+// --- Rate Limiters ---
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
   message: { error: 'Too many login attempts. Please try again in 15 minutes.' }
+});
+
+// Throttle writes/deletes from a single IP. Generous enough for bulk imports but
+// stops obvious abuse. Applied to all mutating routes below.
+const writeLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests. Please slow down and try again shortly.' }
 });
 
 // --- JWT Auth Middleware ---
@@ -121,8 +156,25 @@ const initializeDb = async () => {
       system_id VARCHAR(100),
       software_description TEXT,
       software_logo VARCHAR(255) DEFAULT 'fa-user-shield',
-      min_checkout_hours DECIMAL(4,2) DEFAULT 0.5
+      min_checkout_hours DECIMAL(4,2) DEFAULT 0.5,
+      working_hours_start VARCHAR(5) DEFAULT '09:00',
+      working_hours_end VARCHAR(5) DEFAULT '17:00',
+      currency_symbol VARCHAR(10) DEFAULT 'Rs.',
+      timezone VARCHAR(50) DEFAULT 'UTC',
+      default_leave_days INT DEFAULT 20
     )`);
+
+    // Forward-migration: add new columns to settings if upgrading from older schema.
+    const settingsExtraCols = [
+      ['working_hours_start', "VARCHAR(5) DEFAULT '09:00'"],
+      ['working_hours_end',   "VARCHAR(5) DEFAULT '17:00'"],
+      ['currency_symbol',     "VARCHAR(10) DEFAULT 'Rs.'"],
+      ['timezone',            "VARCHAR(50) DEFAULT 'UTC'"],
+      ['default_leave_days',  'INT DEFAULT 20']
+    ];
+    for (const [col, type] of settingsExtraCols) {
+      await conn.query(`ALTER TABLE settings ADD COLUMN ${col} ${type}`).catch(() => {});
+    }
 
     await conn.query(`CREATE TABLE IF NOT EXISTS users (
       id VARCHAR(50) PRIMARY KEY,
@@ -131,13 +183,18 @@ const initializeDb = async () => {
       role VARCHAR(20),
       full_name VARCHAR(100),
       department VARCHAR(100),
+      email VARCHAR(150),
       is_active BOOLEAN DEFAULT TRUE,
+      force_password_change BOOLEAN DEFAULT FALSE,
       shift_start_time VARCHAR(10) DEFAULT '09:00',
       team_lead_id VARCHAR(50),
       manager_id VARCHAR(50),
       joining_date DATE,
       designation VARCHAR(100)
     )`);
+    // Forward-migration: add new user columns if upgrading.
+    await conn.query("ALTER TABLE users ADD COLUMN email VARCHAR(150)").catch(() => {});
+    await conn.query("ALTER TABLE users ADD COLUMN force_password_change BOOLEAN DEFAULT FALSE").catch(() => {});
 
     await conn.query(`CREATE TABLE IF NOT EXISTS employees (
       id VARCHAR(50) PRIMARY KEY,
@@ -309,12 +366,46 @@ const initializeDb = async () => {
       timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
     )`);
 
+    await conn.query(`CREATE TABLE IF NOT EXISTS salary_history (
+      id VARCHAR(50) PRIMARY KEY,
+      employee_id VARCHAR(50),
+      employee_name VARCHAR(100),
+      amount_paid DECIMAL(15,2),
+      pf_deduction DECIMAL(15,2),
+      bonus DECIMAL(15,2),
+      payment_date DATE,
+      month_year VARCHAR(20),
+      paid_by VARCHAR(50)
+    )`);
+
+    await conn.query(`CREATE TABLE IF NOT EXISTS attendance_delete_requests (
+      id VARCHAR(50) PRIMARY KEY,
+      attendance_id VARCHAR(100),
+      requested_by VARCHAR(100),
+      reason TEXT,
+      status VARCHAR(20) DEFAULT 'PENDING',
+      timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+    )`);
+
+    await conn.query(`CREATE TABLE IF NOT EXISTS leave_balances (
+      id VARCHAR(80) PRIMARY KEY,
+      user_id VARCHAR(50),
+      leave_type VARCHAR(20),
+      year INT,
+      total_days INT,
+      used_days INT DEFAULT 0,
+      UNIQUE KEY uq_user_type_year (user_id, leave_type, year)
+    )`);
+
     // Performance indexes
     await conn.query('CREATE INDEX IF NOT EXISTS idx_attendance_user_date ON attendance (user_id, date)').catch(() => {});
     await conn.query('CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON notifications (recipient_id, is_read)').catch(() => {});
     await conn.query('CREATE INDEX IF NOT EXISTS idx_leave_requests_user ON leave_requests (user_id, status)').catch(() => {});
     await conn.query('CREATE INDEX IF NOT EXISTS idx_items_status ON items (status)').catch(() => {});
     await conn.query('CREATE INDEX IF NOT EXISTS idx_audit_logs_table ON audit_logs (table_name, timestamp)').catch(() => {});
+    await conn.query('CREATE INDEX IF NOT EXISTS idx_audit_logs_user ON audit_logs (user_id, timestamp)').catch(() => {});
+    await conn.query('CREATE INDEX IF NOT EXISTS idx_salary_history_emp ON salary_history (employee_id, payment_date)').catch(() => {});
+    await conn.query('CREATE INDEX IF NOT EXISTS idx_movements_date ON movements (date)').catch(() => {});
 
     // Load settings
     const rows = await conn.query("SELECT * FROM settings WHERE id = 'GLOBAL'");
@@ -330,10 +421,11 @@ const initializeDb = async () => {
       MEMORY_CACHE.is_db_connected = true;
     }
 
-    // Seed admin with hashed password (INSERT IGNORE — won't overwrite existing)
+    // Seed admin with hashed password (INSERT IGNORE — won't overwrite existing).
+    // force_password_change = TRUE so the first login must rotate the default.
     const adminHash = await bcrypt.hash('admin', 10);
     await conn.query(
-      "INSERT IGNORE INTO users (id, username, password, role, full_name, is_active) VALUES ('U-001', 'admin', ?, 'ADMIN', 'System Administrator', 1)",
+      "INSERT IGNORE INTO users (id, username, password, role, full_name, is_active, force_password_change) VALUES ('U-001', 'admin', ?, 'ADMIN', 'System Administrator', 1, 1)",
       [adminHash]
     );
 
@@ -381,18 +473,34 @@ apiRouter.use(licenseGuard);
 // PUBLIC ROUTES — no JWT required
 // ============================================================
 
-app.get('/health', (req, res) =>
-  res.json({ status: 'ok', db: MEMORY_CACHE.is_db_connected, sid: MEMORY_CACHE.system_id })
-);
+app.get('/health', async (req, res) => {
+  let conn;
+  let dbOk = false;
+  try {
+    conn = await pool.getConnection();
+    await conn.query('SELECT 1');
+    dbOk = true;
+  } catch (_) { /* dbOk stays false */ }
+  finally { if (conn) conn.release(); }
+  res.status(dbOk ? 200 : 503).json({
+    status: dbOk ? 'ok' : 'degraded',
+    db: dbOk,
+    cache_loaded: MEMORY_CACHE.is_db_connected,
+    sid: MEMORY_CACHE.system_id,
+    env: NODE_ENV
+  });
+});
 
 apiRouter.get('/settings', (req, res) => res.json(MEMORY_CACHE));
 
 const ALLOWED_SETTINGS_KEYS = [
   'software_name', 'primary_color', 'license_key', 'license_expiry',
-  'software_description', 'software_logo', 'min_checkout_hours'
+  'software_description', 'software_logo', 'min_checkout_hours',
+  'working_hours_start', 'working_hours_end',
+  'currency_symbol', 'timezone', 'default_leave_days'
 ];
 
-apiRouter.post('/settings', async (req, res) => {
+apiRouter.post('/settings', writeLimiter, async (req, res) => {
   let conn;
   try {
     const { license_key } = req.body;
@@ -451,6 +559,9 @@ apiRouter.post('/login', loginLimiter, async (req, res) => {
     );
 
     const { password: _pw, ...safeUser } = user;
+    // Coerce DB tinyint(1) to bool so the client gets a real boolean.
+    safeUser.force_password_change = !!user.force_password_change;
+    safeUser.is_active = !!user.is_active;
     res.json({ token, user: safeUser });
   } catch (err) { res.status(500).json({ error: 'DB Error' }); }
   finally { if (conn) conn.release(); }
@@ -468,8 +579,37 @@ apiRouter.post('/init-db', async (req, res) => {
 // ============================================================
 apiRouter.use(authMiddleware);
 
+// --- Identity / Token Refresh ---
+apiRouter.get('/me', async (req, res) => {
+  let conn;
+  try {
+    conn = await pool.getConnection();
+    const rows = await conn.query(
+      'SELECT id, username, role, full_name, department, email, is_active, force_password_change, joining_date, designation FROM users WHERE id = ?',
+      [req.user.id]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'User not found' });
+    const u = rows[0];
+    u.is_active = !!u.is_active;
+    u.force_password_change = !!u.force_password_change;
+    res.json({ user: u });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+  finally { if (conn) conn.release(); }
+});
+
+apiRouter.post('/refresh', (req, res) => {
+  // Re-sign a fresh token from the current claims. Valid only if the request
+  // itself carried a still-valid bearer token (authMiddleware already enforced that).
+  const token = jwt.sign(
+    { id: req.user.id, username: req.user.username, role: req.user.role },
+    JWT_SECRET,
+    { expiresIn: '12h' }
+  );
+  res.json({ token });
+});
+
 // --- Password Change ---
-apiRouter.post('/users/change-password', async (req, res) => {
+apiRouter.post('/users/change-password', writeLimiter, async (req, res) => {
   const { currentPassword, newPassword } = req.body;
   const userId = req.user.id;
   let conn;
@@ -485,7 +625,72 @@ apiRouter.post('/users/change-password', async (req, res) => {
       : user.password === currentPassword;
     if (!match) return res.status(401).json({ error: 'Current password is incorrect' });
     const hash = await bcrypt.hash(newPassword, 10);
-    await conn.query('UPDATE users SET password = ? WHERE id = ?', [hash, userId]);
+    await conn.query(
+      'UPDATE users SET password = ?, force_password_change = 0 WHERE id = ?',
+      [hash, userId]
+    );
+    await logAudit(userId, 'UPDATE', 'users', userId);
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+  finally { if (conn) conn.release(); }
+});
+
+// --- Audit log viewer (admin only) ---
+apiRouter.get('/audit-logs', async (req, res) => {
+  if (req.user.role !== 'ADMIN')
+    return res.status(403).json({ error: 'Admin access required' });
+  let conn;
+  try {
+    conn = await pool.getConnection();
+    const { table, user, action, from, to } = req.query;
+    const limit = Math.min(1000, Math.max(1, parseInt(req.query.limit) || 200));
+    const where = [];
+    const params = [];
+    if (table)  { where.push('table_name = ?'); params.push(table); }
+    if (user)   { where.push('user_id = ?');    params.push(user); }
+    if (action) { where.push('action = ?');     params.push(action); }
+    if (from)   { where.push('timestamp >= ?'); params.push(from); }
+    if (to)     { where.push('timestamp <= ?'); params.push(to); }
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const rows = await conn.query(
+      `SELECT * FROM audit_logs ${whereSql} ORDER BY timestamp DESC LIMIT ?`,
+      [...params, limit]
+    );
+    res.json(Array.from(rows));
+  } catch (e) { res.status(500).json({ error: e.message }); }
+  finally { if (conn) conn.release(); }
+});
+
+// --- Leave balance ---
+apiRouter.get('/leave-balances/:userId', async (req, res) => {
+  let conn;
+  try {
+    conn = await pool.getConnection();
+    const year = parseInt(req.query.year) || new Date().getFullYear();
+    const rows = await conn.query(
+      'SELECT * FROM leave_balances WHERE user_id = ? AND year = ?',
+      [req.params.userId, year]
+    );
+    res.json(Array.from(rows));
+  } catch (e) { res.status(500).json({ error: e.message }); }
+  finally { if (conn) conn.release(); }
+});
+
+apiRouter.post('/leave-balances', writeLimiter, async (req, res) => {
+  let conn;
+  try {
+    const { user_id, leave_type, year, total_days, used_days } = req.body;
+    if (!user_id || !leave_type || !year)
+      return res.status(400).json({ error: 'user_id, leave_type, year required' });
+    const id = `${user_id}-${leave_type}-${year}`;
+    conn = await pool.getConnection();
+    await conn.query(
+      `INSERT INTO leave_balances (id, user_id, leave_type, year, total_days, used_days)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE total_days = VALUES(total_days), used_days = VALUES(used_days)`,
+      [id, user_id, leave_type, year, total_days || 0, used_days || 0]
+    );
+    await logAudit(req.user.id, 'UPSERT', 'leave_balances', id);
     res.json({ success: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
   finally { if (conn) conn.release(); }
@@ -524,8 +729,12 @@ apiRouter.post('/notifications/read', async (req, res) => {
 // --- CSV Export ---
 const EXPORTABLE_MODULES = [
   'departments', 'employees', 'users', 'attendance', 'leave_requests',
-  'items', 'budgets', 'gate_passes', 'movements', 'suppliers', 'maintenance_logs', 'licenses'
+  'items', 'budgets', 'gate_passes', 'movements', 'suppliers', 'maintenance_logs', 'licenses',
+  'salary_history', 'audit_logs'
 ];
+
+// Columns we never want in a CSV export.
+const SENSITIVE_COLUMNS = new Set(['password']);
 
 apiRouter.get('/:module/export', async (req, res) => {
   const { module } = req.params;
@@ -540,11 +749,12 @@ apiRouter.get('/:module/export', async (req, res) => {
       res.setHeader('Content-Disposition', `attachment; filename="${module}.csv"`);
       return res.send('');
     }
-    const headers = Object.keys(rows[0]).join(',');
+    const keys = Object.keys(rows[0]).filter(k => !SENSITIVE_COLUMNS.has(k));
+    const headers = keys.join(',');
     const csv = [
       headers,
       ...rows.map(r =>
-        Object.values(r).map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')
+        keys.map(k => `"${String(r[k] ?? '').replace(/"/g, '""')}"`).join(',')
       )
     ].join('\n');
     res.setHeader('Content-Type', 'text/csv');
@@ -558,7 +768,7 @@ apiRouter.get('/:module/export', async (req, res) => {
 const SEARCHABLE_COLUMNS = {
   employees: ['name', 'email', 'department', 'role'],
   items: ['name', 'model', 'serial', 'category', 'location', 'assignedTo', 'department'],
-  users: ['username', 'full_name', 'department', 'role'],
+  users: ['username', 'full_name', 'department', 'role', 'email'],
   suppliers: ['name', 'contact_person', 'email', 'category'],
   departments: ['name', 'manager', 'head'],
   attendance: ['username', 'status', 'location'],
@@ -568,14 +778,17 @@ const SEARCHABLE_COLUMNS = {
   gate_passes: ['itemName', 'personName', 'status'],
   budgets: ['person_name', 'category'],
   licenses: ['softwareName', 'supplier'],
-  roles: ['label', 'description']
+  roles: ['label', 'description'],
+  salary_history: ['employee_name', 'month_year'],
+  attendance_delete_requests: ['requested_by', 'status']
 };
 
 // --- Generic CRUD with pagination, search, and audit logging ---
 const modules = [
   'departments', 'employees', 'users', 'roles', 'attendance',
   'leave_requests', 'items', 'budgets', 'gate_passes',
-  'movements', 'suppliers', 'maintenance_logs', 'licenses'
+  'movements', 'suppliers', 'maintenance_logs', 'licenses',
+  'salary_history', 'attendance_delete_requests'
 ];
 
 modules.forEach(m => {
@@ -620,16 +833,49 @@ modules.forEach(m => {
     finally { if (conn) conn.release(); }
   });
 
-  // POST (upsert)
-  apiRouter.post(`/${m}`, async (req, res) => {
+  // POST (upsert) — special-cases for the `users` table protect credentials.
+  apiRouter.post(`/${m}`, writeLimiter, async (req, res) => {
     let conn;
     try {
-      const data = req.body;
+      const data = { ...req.body };
+
+      if (m === 'users') {
+        // Only ADMIN can create/modify other users via this endpoint.
+        if (req.user.role !== 'ADMIN')
+          return res.status(403).json({ error: 'Admin access required' });
+        // Hash any provided password; never trust client to send a hash.
+        if (data.password) {
+          if (String(data.password).length < 6)
+            return res.status(400).json({ error: 'Password must be at least 6 characters' });
+          data.password = await bcrypt.hash(String(data.password), 10);
+        } else {
+          delete data.password; // don't blank it on edit
+        }
+        // Coerce booleans coming in as 0/1/string.
+        if ('is_active' in data) data.is_active = data.is_active ? 1 : 0;
+        if ('force_password_change' in data)
+          data.force_password_change = data.force_password_change ? 1 : 0;
+      }
+
       conn = await pool.getConnection();
       const keys = Object.keys(data);
-      const values = Object.values(data);
-      const sql = `REPLACE INTO \`${m}\` (${keys.map(k => `\`${k}\``).join(',')}) VALUES (${keys.map(() => '?').join(',')})`;
-      const result = await conn.query(sql, values);
+      if (keys.length === 0) return res.status(400).json({ error: 'No fields provided' });
+
+      // If password was omitted on a users upsert, REPLACE INTO would clobber it
+      // with NULL. Detect that case and use an UPDATE-on-duplicate-key style.
+      let result;
+      if (m === 'users' && !('password' in data) && data.id) {
+        const setClause = keys.map(k => `\`${k}\` = ?`).join(', ');
+        // Try update first; if no rows, insert (without password — caller forgot it).
+        result = await conn.query(`UPDATE users SET ${setClause} WHERE id = ?`, [...Object.values(data), data.id]);
+        if (!result.affectedRows) {
+          return res.status(400).json({ error: 'Password required to create a new user' });
+        }
+      } else {
+        const sql = `REPLACE INTO \`${m}\` (${keys.map(k => `\`${k}\``).join(',')}) VALUES (${keys.map(() => '?').join(',')})`;
+        result = await conn.query(sql, Object.values(data));
+      }
+
       await logAudit(req.user?.id, 'UPSERT', m, data.id || result.insertId);
       res.json({ success: true, affectedRows: result.affectedRows });
     } catch (e) { res.status(500).json({ error: e.message }); }
@@ -637,9 +883,15 @@ modules.forEach(m => {
   });
 
   // DELETE
-  apiRouter.delete(`/${m}/:id`, async (req, res) => {
+  apiRouter.delete(`/${m}/:id`, writeLimiter, async (req, res) => {
     let conn;
     try {
+      if (m === 'users') {
+        if (req.user.role !== 'ADMIN')
+          return res.status(403).json({ error: 'Admin access required' });
+        if (req.params.id === req.user.id)
+          return res.status(400).json({ error: 'You cannot delete your own account' });
+      }
       conn = await pool.getConnection();
       await conn.query(`DELETE FROM \`${m}\` WHERE id = ?`, [req.params.id]);
       await logAudit(req.user?.id, 'DELETE', m, req.params.id);
@@ -664,6 +916,20 @@ app.use((err, req, res, next) => {
   res.status(err.status || 500).json({ error: err.message || 'Internal server error' });
 });
 
-app.listen(port, '0.0.0.0', () =>
+const server = app.listen(port, '0.0.0.0', () =>
   console.log(`SmartStock Enterprise Server active on port ${port}`)
 );
+
+// Graceful shutdown — drain in-flight requests, then close the DB pool.
+const shutdown = (signal) => {
+  console.log(`[${signal}] received, draining connections...`);
+  server.close(async () => {
+    try { await pool.end(); } catch (_) {}
+    console.log('Server closed. Goodbye.');
+    process.exit(0);
+  });
+  // Hard exit if cleanup hangs.
+  setTimeout(() => process.exit(1), 10000).unref();
+};
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT',  () => shutdown('SIGINT'));

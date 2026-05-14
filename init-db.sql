@@ -15,7 +15,12 @@ CREATE TABLE IF NOT EXISTS settings (
   system_id VARCHAR(100),
   software_description TEXT,
   software_logo VARCHAR(255) DEFAULT 'fa-user-shield',
-  min_checkout_hours DECIMAL(4,2) DEFAULT 0.5
+  min_checkout_hours DECIMAL(4,2) DEFAULT 0.5,
+  working_hours_start VARCHAR(5) DEFAULT '09:00',
+  working_hours_end VARCHAR(5) DEFAULT '17:00',
+  currency_symbol VARCHAR(10) DEFAULT 'Rs.',
+  timezone VARCHAR(50) DEFAULT 'UTC',
+  default_leave_days INT DEFAULT 20
 );
 
 CREATE TABLE IF NOT EXISTS users (
@@ -25,7 +30,9 @@ CREATE TABLE IF NOT EXISTS users (
   role VARCHAR(20),
   full_name VARCHAR(100),
   department VARCHAR(100),
+  email VARCHAR(150),
   is_active BOOLEAN DEFAULT TRUE,
+  force_password_change BOOLEAN DEFAULT FALSE,
   shift_start_time VARCHAR(10) DEFAULT '09:00',
   team_lead_id VARCHAR(50),
   manager_id VARCHAR(50),
@@ -201,6 +208,37 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   table_name VARCHAR(50),
   record_id VARCHAR(100),
   timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS salary_history (
+  id VARCHAR(50) PRIMARY KEY,
+  employee_id VARCHAR(50),
+  employee_name VARCHAR(100),
+  amount_paid DECIMAL(15,2),
+  pf_deduction DECIMAL(15,2),
+  bonus DECIMAL(15,2),
+  payment_date DATE,
+  month_year VARCHAR(20),
+  paid_by VARCHAR(50)
+);
+
+CREATE TABLE IF NOT EXISTS attendance_delete_requests (
+  id VARCHAR(50) PRIMARY KEY,
+  attendance_id VARCHAR(100),
+  requested_by VARCHAR(100),
+  reason TEXT,
+  status VARCHAR(20) DEFAULT 'PENDING',
+  timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS leave_balances (
+  id VARCHAR(80) PRIMARY KEY,
+  user_id VARCHAR(50),
+  leave_type VARCHAR(20),
+  year INT,
+  total_days INT,
+  used_days INT DEFAULT 0,
+  UNIQUE KEY uq_user_type_year (user_id, leave_type, year)
 );
 
 -- Default roles seed (matches PERMISSION_GROUPS in types.ts).

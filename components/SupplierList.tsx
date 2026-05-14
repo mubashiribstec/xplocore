@@ -1,13 +1,29 @@
 
 import React from 'react';
-import { Supplier } from '../types';
+import toast from 'react-hot-toast';
+import { Supplier } from '../types.ts';
+import { apiService } from '../api.ts';
 
 interface SupplierProps {
   suppliers: Supplier[];
   onAdd: () => void;
+  onEdit?: (s: Supplier) => void;
+  onUpdate?: () => void;
 }
 
-const SupplierList: React.FC<SupplierProps> = ({ suppliers, onAdd }) => {
+const SupplierList: React.FC<SupplierProps> = ({ suppliers, onAdd, onEdit, onUpdate }) => {
+
+  const handleDelete = async (s: Supplier) => {
+    if (!window.confirm(`Delete supplier "${s.name}"?`)) return;
+    try {
+      await apiService.genericDelete('suppliers', s.id);
+      toast.success('Supplier deleted');
+      onUpdate?.();
+    } catch (err: any) {
+      toast.error(err.message || 'Delete failed');
+    }
+  };
+
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 animate-fadeIn">
       {suppliers.map(s => (
@@ -18,37 +34,47 @@ const SupplierList: React.FC<SupplierProps> = ({ suppliers, onAdd }) => {
             </div>
             <div>
               <h4 className="font-bold text-slate-800 poppins">{s.name}</h4>
-              <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">ID: {s.id.toString().padStart(3, '0')}</p>
+              <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">ID: {String(s.id).padStart(3, '0')}</p>
             </div>
           </div>
           <div className="space-y-3 mb-6">
             <div className="flex items-center justify-between text-xs">
               <span className="text-slate-400 font-medium">Contact:</span>
-              <span className="text-slate-700 font-bold">{s.contact_person}</span>
+              <span className="text-slate-700 font-bold">{s.contact_person || '-'}</span>
+            </div>
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-slate-400 font-medium">Phone:</span>
+              <a href={s.phone ? `tel:${s.phone}` : undefined} className="text-slate-700 font-bold">{s.phone || '-'}</a>
             </div>
             <div className="flex items-center justify-between text-xs">
               <span className="text-slate-400 font-medium">Email:</span>
-              <span className="text-indigo-600 font-bold hover:underline cursor-pointer">{s.email}</span>
+              <a href={s.email ? `mailto:${s.email}` : undefined} className="text-indigo-600 font-bold hover:underline">{s.email || '-'}</a>
             </div>
             <div className="flex items-center justify-between text-xs">
               <span className="text-slate-400 font-medium">Vendor Rating:</span>
               <div className="flex gap-0.5 text-amber-400">
                 {[...Array(5)].map((_, i) => (
-                  <i key={i} className={`fas fa-star ${i >= s.rating ? 'opacity-20' : ''}`}></i>
+                  <i key={i} className={`fas fa-star ${i >= (s.rating || 0) ? 'opacity-20' : ''}`}></i>
                 ))}
               </div>
             </div>
           </div>
           <div className="flex gap-2">
-            <button className="flex-1 py-2 bg-slate-50 text-slate-600 rounded-xl text-[10px] font-bold hover:bg-slate-100 transition border border-slate-200">View Contract</button>
-            <button className="flex-1 py-2 bg-indigo-50 text-indigo-600 rounded-xl text-[10px] font-bold hover:bg-indigo-100 transition border border-indigo-100 uppercase tracking-tighter">Orders History</button>
+            {onEdit && (
+              <button onClick={() => onEdit(s)} className="flex-1 py-2 bg-amber-50 text-amber-600 rounded-xl text-[10px] font-bold hover:bg-amber-100 transition border border-amber-100 uppercase">
+                <i className="fas fa-edit mr-1"></i> Edit
+              </button>
+            )}
+            <button onClick={() => handleDelete(s)} className="flex-1 py-2 bg-rose-50 text-rose-600 rounded-xl text-[10px] font-bold hover:bg-rose-100 transition border border-rose-100 uppercase">
+              <i className="fas fa-trash-alt mr-1"></i> Delete
+            </button>
           </div>
         </div>
       ))}
 
       <button
         onClick={onAdd}
-        className="bg-slate-50 border-2 border-dashed border-slate-200 rounded-3xl p-6 flex flex-col items-center justify-center gap-2 group hover:bg-white hover:border-indigo-200 transition"
+        className="bg-slate-50 border-2 border-dashed border-slate-200 rounded-3xl p-6 flex flex-col items-center justify-center gap-2 group hover:bg-white hover:border-indigo-200 transition min-h-[200px]"
       >
         <div className="w-10 h-10 bg-slate-200 rounded-full flex items-center justify-center text-slate-400 group-hover:bg-indigo-100 group-hover:text-indigo-600 transition">
           <i className="fas fa-plus"></i>

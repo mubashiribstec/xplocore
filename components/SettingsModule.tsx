@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import toast from 'react-hot-toast';
 import { SystemSettings, THEME_COLORS } from '../types.ts';
 import { apiService } from '../api.ts';
+import HolidayManager from './HolidayManager.tsx';
 
 interface SettingsModuleProps {
   settings: SystemSettings;
@@ -33,6 +34,7 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
   const [smtpTesting, setSmtpTesting] = useState(false);
   const [smtpTestTo, setSmtpTestTo] = useState('');
   const [backupBusy, setBackupBusy] = useState(false);
+  const [holidayOpen, setHolidayOpen] = useState(false);
   const [restoreBusy, setRestoreBusy] = useState(false);
 
   const themeColor = formData.primary_color || 'indigo';
@@ -415,6 +417,28 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
 
         <div className="bg-white p-8 rounded-[32px] border border-slate-100 shadow-sm">
             <div className="flex items-center gap-4 mb-6">
+                <div className="w-10 h-10 bg-rose-50 text-rose-600 rounded-xl flex items-center justify-center">
+                    <i className="fas fa-calendar-day"></i>
+                </div>
+                <div>
+                    <h4 className="font-bold text-slate-800">Holiday calendar</h4>
+                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Public & company holidays</p>
+                </div>
+            </div>
+            <p className="text-xs text-slate-500 leading-relaxed mb-4">
+                Days marked here are highlighted on the attendance matrix and
+                excluded from absence counts.
+            </p>
+            <button
+                onClick={() => setHolidayOpen(true)}
+                className="w-full py-3 bg-slate-50 text-rose-600 rounded-2xl font-bold text-xs hover:bg-rose-50 transition border border-rose-100"
+            >
+                Manage holidays
+            </button>
+        </div>
+
+        <div className="bg-white p-8 rounded-[32px] border border-slate-100 shadow-sm">
+            <div className="flex items-center gap-4 mb-6">
                 <div className="w-10 h-10 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center">
                     <i className="fas fa-heartbeat"></i>
                 </div>
@@ -456,6 +480,12 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
             </button>
         </div>
       </div>
+
+      <HolidayManager
+        isOpen={holidayOpen}
+        onClose={() => setHolidayOpen(false)}
+        onChanged={() => { /* could trigger an app-wide refresh if needed */ }}
+      />
     </div>
   );
 };

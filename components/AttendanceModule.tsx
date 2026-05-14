@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import toast from 'react-hot-toast';
-import { AttendanceRecord, Employee, User, UserRole, SystemSettings } from '../types.ts';
+import { AttendanceRecord, Employee, User, UserRole, SystemSettings, Holiday } from '../types.ts';
 import { apiService } from '../api.ts';
 import Modal from './Modal.tsx';
 
@@ -21,6 +21,7 @@ const localDatetime = (d: Date) =>
 
 const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUsers = [], employees = [], settings }) => {
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
+  const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [loading, setLoading] = useState(false);
   const [activeSession, setActiveSession] = useState<AttendanceRecord | null>(null);
   const [viewMode, setViewMode] = useState<'matrix' | 'list'>('matrix');
@@ -92,16 +93,27 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
   const fetchRecords = async () => {
     setLoading(true);
     try {
-      const all = await apiService.getAttendance();
+      const [all, hols] = await Promise.all([
+        apiService.getAttendance(),
+        apiService.getHolidays().catch(() => [] as Holiday[])
+      ]);
       setRecords(all || []);
+      setHolidays((hols || []).map(h => ({ ...h, date: sanitizeDateForSQL(h.date) })));
       const active = all
         .filter(r => r.user_id === currentUser.id && !r.check_out)
-        .sort((a, b) => b.date.localeCompare(a.date))[0];
+        .sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
       setActiveSession(active || null);
     } catch (err: any) {
       toast.error(err.message || 'Failed to load attendance');
     } finally { setLoading(false); }
   };
+
+  // Lookup table of holiday dates for fast matrix rendering.
+  const holidayByDate = useMemo(() => {
+    const m = new Map<string, Holiday>();
+    holidays.forEach(h => m.set(h.date, h));
+    return m;
+  }, [holidays]);
 
   useEffect(() => { fetchRecords(); }, [currentUser.id]);
 
@@ -374,7 +386,9 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
         if (!days[d]) {
           const checkDate = new Date(selectedYear, selectedMonth, d);
           const isPast = (selectedYear < now.getFullYear() || (selectedYear === now.getFullYear() && selectedMonth < now.getMonth()) || (selectedYear === now.getFullYear() && selectedMonth === now.getMonth() && d < now.getDate()));
-          if (isPast && checkDate.getDay() !== 0 && checkDate.getDay() !== 6) {
+          const cellYmd = localYmd(checkDate);
+          const isHoliday = holidayByDate.has(cellYmd);
+          if (isPast && checkDate.getDay() !== 0 && checkDate.getDay() !== 6 && !isHoliday) {
             stats.absent++;
           }
         }
@@ -382,7 +396,7 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
 
       return { username, days, stats };
     });
-  }, [filteredRecords, selectedMonth, selectedYear, currentUser, isManagement]);
+  }, [filteredRecords, selectedMonth, selectedYear, currentUser, isManagement, holidayByDate]);
 
   const displayTime = (timeStr: string | null) => {
     if (!timeStr) return '-';
@@ -502,15 +516,27 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
                       const currentDay = now.getDate();
                       const isPast = (selectedYear < currentYr || (selectedYear === currentYr && selectedMonth < currentMo) || (selectedYear === currentYr && selectedMonth === currentMo && d < currentDay));
                       const isWeekend = checkDate.getDay() === 0 || checkDate.getDay() === 6;
-                      
+                      const holiday = holidayByDate.get(localYmd(checkDate));
+
                       let dotColor = 'bg-slate-100';
-                      if (record) dotColor = 'bg-emerald-500';
-                      else if (isPast && !isWeekend) dotColor = 'bg-rose-500';
+                      let tooltip = '';
+                      if (record) {
+                        dotColor = record.status === 'LATE' ? 'bg-amber-500' : 'bg-emerald-500';
+                        tooltip = record.status;
+                      } else if (holiday) {
+                        dotColor = 'bg-violet-400';
+                        tooltip = `Holiday: ${holiday.label}`;
+                      } else if (isPast && !isWeekend) {
+                        dotColor = 'bg-rose-500';
+                        tooltip = 'Absent';
+                      } else if (isWeekend) {
+                        tooltip = 'Weekend';
+                      }
 
                       return (
                         <td key={d} className="px-1 py-4 text-center">
-                          <div 
-                            title={record ? `Present` : (isPast && !isWeekend ? 'Absent' : '')}
+                          <div
+                            title={tooltip}
                             className={`w-2.5 h-2.5 rounded-full mx-auto transition-all group-hover:scale-125 ${dotColor}`}
                           ></div>
                         </td>

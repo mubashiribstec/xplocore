@@ -43,10 +43,21 @@ CREATE TABLE IF NOT EXISTS users (
   password_reset_token VARCHAR(80),
   password_reset_expires DATETIME,
   shift_start_time VARCHAR(10) DEFAULT '09:00',
+  shift_id VARCHAR(50),
   team_lead_id VARCHAR(50),
   manager_id VARCHAR(50),
   joining_date DATE,
   designation VARCHAR(100)
+);
+
+CREATE TABLE IF NOT EXISTS shifts (
+  id VARCHAR(50) PRIMARY KEY,
+  label VARCHAR(100) NOT NULL,
+  start_time VARCHAR(5) DEFAULT '09:00',
+  end_time VARCHAR(5) DEFAULT '17:00',
+  grace_minutes INT DEFAULT 15,
+  working_days VARCHAR(20) DEFAULT '1,2,3,4,5',
+  color VARCHAR(50) DEFAULT 'indigo'
 );
 
 CREATE TABLE IF NOT EXISTS employees (

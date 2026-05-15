@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { SystemSettings, THEME_COLORS } from '../types.ts';
 import { apiService } from '../api.ts';
 import HolidayManager from './HolidayManager.tsx';
+import ShiftManager from './ShiftManager.tsx';
 
 interface SettingsModuleProps {
   settings: SystemSettings;
@@ -35,6 +36,7 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
   const [smtpTestTo, setSmtpTestTo] = useState('');
   const [backupBusy, setBackupBusy] = useState(false);
   const [holidayOpen, setHolidayOpen] = useState(false);
+  const [shiftOpen, setShiftOpen] = useState(false);
   const [restoreBusy, setRestoreBusy] = useState(false);
 
   const themeColor = formData.primary_color || 'indigo';
@@ -417,6 +419,28 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
 
         <div className="bg-white p-8 rounded-[32px] border border-slate-100 shadow-sm">
             <div className="flex items-center gap-4 mb-6">
+                <div className="w-10 h-10 bg-cyan-50 text-cyan-600 rounded-xl flex items-center justify-center">
+                    <i className="fas fa-business-time"></i>
+                </div>
+                <div>
+                    <h4 className="font-bold text-slate-800">Shift profiles</h4>
+                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Working hours per shift</p>
+                </div>
+            </div>
+            <p className="text-xs text-slate-500 leading-relaxed mb-4">
+                Define named shifts (morning, evening, night) with start/end times
+                and grace periods. Assign per employee in Accounts.
+            </p>
+            <button
+                onClick={() => setShiftOpen(true)}
+                className="w-full py-3 bg-slate-50 text-cyan-600 rounded-2xl font-bold text-xs hover:bg-cyan-50 transition border border-cyan-100"
+            >
+                Manage shifts
+            </button>
+        </div>
+
+        <div className="bg-white p-8 rounded-[32px] border border-slate-100 shadow-sm">
+            <div className="flex items-center gap-4 mb-6">
                 <div className="w-10 h-10 bg-rose-50 text-rose-600 rounded-xl flex items-center justify-center">
                     <i className="fas fa-calendar-day"></i>
                 </div>
@@ -485,6 +509,11 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
         isOpen={holidayOpen}
         onClose={() => setHolidayOpen(false)}
         onChanged={() => { /* could trigger an app-wide refresh if needed */ }}
+      />
+      <ShiftManager
+        isOpen={shiftOpen}
+        onClose={() => setShiftOpen(false)}
+        onChanged={() => { /* shifts read on demand */ }}
       />
     </div>
   );

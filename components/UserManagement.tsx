@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import toast from 'react-hot-toast';
-import { User, UserRole, Employee, Department } from '../types.ts';
+import { User, UserRole, Employee, Department, Shift } from '../types.ts';
 import { apiService } from '../api.ts';
 import GenericListView from './GenericListView.tsx';
 import ResetLinkModal from './ResetLinkModal.tsx';
@@ -49,6 +49,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) => {
   };
   const [users, setUsers] = useState<User[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
+  const [shifts, setShifts] = useState<Shift[]>([]);
   const [loading, setLoading] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
@@ -62,6 +63,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) => {
     email: '',
     department: '',
     shift_start_time: '09:00',
+    shift_id: '',
     team_lead_id: '',
     manager_id: '',
     joining_date: new Date().toISOString().split('T')[0],
@@ -75,12 +77,14 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) => {
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [u, d] = await Promise.all([
+      const [u, d, s] = await Promise.all([
         apiService.getUsers(),
-        apiService.getDepartments()
+        apiService.getDepartments(),
+        apiService.getShifts().catch(() => [] as Shift[])
       ]);
       setUsers(u || []);
       setDepartments(d || []);
+      setShifts(s || []);
     } catch (err) {
       console.error("Data fetch error", err);
     } finally {
@@ -109,6 +113,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) => {
         email: user.email || '',
         department: user.department,
         shift_start_time: user.shift_start_time || '09:00',
+        shift_id: (user as any).shift_id || '',
         team_lead_id: user.team_lead_id || '',
         manager_id: user.manager_id || '',
         joining_date: toYmd(user.joining_date) || todayYmd,
@@ -127,6 +132,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) => {
         email: '',
         department: departments[0]?.name || '',
         shift_start_time: '09:00',
+        shift_id: '',
         team_lead_id: '',
         manager_id: '',
         joining_date: new Date().toISOString().split('T')[0],
@@ -153,6 +159,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) => {
         department: formData.department,
         email: formData.email || undefined,
         shift_start_time: formData.shift_start_time,
+        ...(formData.shift_id ? { shift_id: formData.shift_id } : { shift_id: null }) as any,
         team_lead_id: formData.team_lead_id || undefined,
         manager_id: formData.manager_id || undefined,
         joining_date: formData.joining_date,
@@ -278,8 +285,18 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) => {
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-500">Shift Start</label>
-                  <input required type="time" className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold" value={formData.shift_start_time} onChange={e => setFormData({...formData, shift_start_time: e.target.value})} />
+                  <label className="text-xs font-bold text-slate-500">Shift</label>
+                  {shifts.length > 0 ? (
+                    <select className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold" value={formData.shift_id} onChange={e => {
+                      const s = shifts.find(x => x.id === e.target.value);
+                      setFormData({ ...formData, shift_id: e.target.value, shift_start_time: s?.start_time || formData.shift_start_time });
+                    }}>
+                      <option value="">— Use org default —</option>
+                      {shifts.map(s => <option key={s.id} value={s.id}>{s.label} · {s.start_time}–{s.end_time}</option>)}
+                    </select>
+                  ) : (
+                    <input required type="time" className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold" value={formData.shift_start_time} onChange={e => setFormData({...formData, shift_start_time: e.target.value})} />
+                  )}
                 </div>
               </div>
 

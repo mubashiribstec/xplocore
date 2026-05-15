@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import toast from 'react-hot-toast';
-import { AttendanceRecord, Employee, User, UserRole, SystemSettings, Holiday } from '../types.ts';
+import { AttendanceRecord, Employee, User, UserRole, SystemSettings, Holiday, Shift } from '../types.ts';
 import { apiService } from '../api.ts';
 import Modal from './Modal.tsx';
 
@@ -22,6 +22,7 @@ const localDatetime = (d: Date) =>
 const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUsers = [], employees = [], settings }) => {
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [holidays, setHolidays] = useState<Holiday[]>([]);
+  const [shifts, setShifts] = useState<Shift[]>([]);
   const [loading, setLoading] = useState(false);
   const [activeSession, setActiveSession] = useState<AttendanceRecord | null>(null);
   const [viewMode, setViewMode] = useState<'matrix' | 'list'>('matrix');
@@ -93,12 +94,14 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
   const fetchRecords = async () => {
     setLoading(true);
     try {
-      const [all, hols] = await Promise.all([
+      const [all, hols, shf] = await Promise.all([
         apiService.getAttendance(),
-        apiService.getHolidays().catch(() => [] as Holiday[])
+        apiService.getHolidays().catch(() => [] as Holiday[]),
+        apiService.getShifts().catch(() => [] as Shift[])
       ]);
       setRecords(all || []);
       setHolidays((hols || []).map(h => ({ ...h, date: sanitizeDateForSQL(h.date) })));
+      setShifts(shf || []);
       const active = all
         .filter(r => r.user_id === currentUser.id && !r.check_out)
         .sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
@@ -117,12 +120,21 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
 
   useEffect(() => { fetchRecords(); }, [currentUser.id]);
 
-  // Compute if a check-in is LATE based on org working hours (with 15-min grace).
+  // Compute if a check-in is LATE.
+  // Precedence: the user's assigned shift (if any) → currentUser.shift_start_time →
+  // org-wide settings.working_hours_start, with a 15-minute grace window (or
+  // the shift's grace_minutes when configured).
   const computeStatus = (checkInDate: Date): AttendanceRecord['status'] => {
-    const start = settings.working_hours_start || '09:00';
+    const userShiftId = (currentUser as any).shift_id as string | undefined;
+    const shift = userShiftId ? shifts.find(s => s.id === userShiftId) : undefined;
+    const start = shift?.start_time
+      || currentUser.shift_start_time
+      || settings.working_hours_start
+      || '09:00';
+    const grace = shift?.grace_minutes ?? 15;
     const [h, m] = start.split(':').map(n => parseInt(n) || 0);
     const cutoff = new Date(checkInDate);
-    cutoff.setHours(h, m + 15, 0, 0);
+    cutoff.setHours(h, m + grace, 0, 0);
     return checkInDate > cutoff ? 'LATE' : 'PRESENT';
   };
 

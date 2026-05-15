@@ -119,6 +119,28 @@ export interface Holiday {
   recurring?: boolean;
 }
 
+export interface Shift {
+  id: string;
+  label: string;
+  start_time: string;       // "HH:MM"
+  end_time: string;         // "HH:MM"
+  grace_minutes: number;
+  working_days: string;     // CSV of ISO day numbers e.g. "1,2,3,4,5"
+  color?: string;
+}
+
+export interface EmployeeDocument {
+  id: string;
+  employee_id: string;
+  type?: string;
+  original_filename: string;
+  stored_filename: string;
+  size: number;
+  mime_type?: string;
+  uploaded_by?: string;
+  uploaded_at: string;
+}
+
 export interface Notification {
   id: number;
   recipient_id: string;

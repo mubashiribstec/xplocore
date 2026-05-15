@@ -205,6 +205,7 @@ export const apiService = {
   },
   async saveLeaveBalance(b: Omit<LeaveBalance, 'id'>) { return this.post('leave-balances', b); },
   async getHolidays(): Promise<import('./types.ts').Holiday[]> { return this.get('holidays'); },
+  async getShifts(): Promise<import('./types.ts').Shift[]> { return this.get('shifts'); },
 
   // --- Inventory & Infrastructure ---
   async deleteItem(id: string) { return this.del('items', id); },

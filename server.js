@@ -388,6 +388,19 @@ const initializeDb = async () => {
       color VARCHAR(50)
     )`);
 
+    // Named shift profiles. Per-user shift_id overrides the global
+    // settings.working_hours_start for LATE calculations.
+    await conn.query(`CREATE TABLE IF NOT EXISTS shifts (
+      id VARCHAR(50) PRIMARY KEY,
+      label VARCHAR(100) NOT NULL,
+      start_time VARCHAR(5) DEFAULT '09:00',
+      end_time VARCHAR(5) DEFAULT '17:00',
+      grace_minutes INT DEFAULT 15,
+      working_days VARCHAR(20) DEFAULT '1,2,3,4,5',
+      color VARCHAR(50) DEFAULT 'indigo'
+    )`);
+    await conn.query("ALTER TABLE users ADD COLUMN shift_id VARCHAR(50)").catch(() => {});
+
     await conn.query(`CREATE TABLE IF NOT EXISTS notifications (
       id INT AUTO_INCREMENT PRIMARY KEY,
       recipient_id VARCHAR(50),
@@ -1053,7 +1066,7 @@ const BACKUPABLE_TABLES = [
   'settings','users','employees','items','departments','attendance',
   'leave_requests','leave_balances','roles','notifications','budgets',
   'gate_passes','movements','suppliers','maintenance_logs','licenses',
-  'salary_history','attendance_delete_requests','audit_logs','holidays'
+  'salary_history','attendance_delete_requests','audit_logs','holidays','shifts'
 ];
 
 apiRouter.get('/backup', async (req, res) => {
@@ -1285,7 +1298,8 @@ const SEARCHABLE_COLUMNS = {
   roles: ['label', 'description'],
   salary_history: ['employee_name', 'month_year'],
   attendance_delete_requests: ['requested_by', 'status'],
-  holidays: ['label', 'type']
+  holidays: ['label', 'type'],
+  shifts: ['label']
 };
 
 // --- Generic CRUD with pagination, search, and audit logging ---
@@ -1293,7 +1307,7 @@ const modules = [
   'departments', 'employees', 'users', 'roles', 'attendance',
   'leave_requests', 'items', 'budgets', 'gate_passes',
   'movements', 'suppliers', 'maintenance_logs', 'licenses',
-  'salary_history', 'attendance_delete_requests', 'holidays'
+  'salary_history', 'attendance_delete_requests', 'holidays', 'shifts'
 ];
 
 modules.forEach(m => {

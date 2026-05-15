@@ -209,6 +209,8 @@ export interface InventoryItem {
   image?: string;
   /** When this item is a member of a kit, the parent kit item's id. */
   kit_parent_id?: string | null;
+  /** True when this item *is* the kit itself (parent row). */
+  is_kit?: boolean;
 }
 
 export interface Movement {

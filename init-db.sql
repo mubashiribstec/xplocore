@@ -116,7 +116,9 @@ CREATE TABLE IF NOT EXISTS items (
   saleDate DATE,
   low_stock_threshold INT DEFAULT 0,
   depreciation_rate_yearly DECIMAL(5,2) DEFAULT 0,
-  budget_id VARCHAR(50)
+  budget_id VARCHAR(50),
+  kit_parent_id VARCHAR(50),
+  is_kit BOOLEAN DEFAULT FALSE
 );
 
 CREATE TABLE IF NOT EXISTS holidays (

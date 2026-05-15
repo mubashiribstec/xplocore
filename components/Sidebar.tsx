@@ -106,6 +106,7 @@ const Sidebar: React.FC<SidebarProps> = ({
       items: [
         { id: 'dashboard', icon: 'fa-chart-pie', label: 'Dashboard' },
         { id: 'items', icon: 'fa-cube', label: 'Asset Registry' },
+        { id: 'kits', icon: 'fa-cubes-stacked', label: 'Asset Kits' },
         { id: 'purchases', icon: 'fa-shopping-cart', label: 'Procurement', permission: 'inv.procure' },
         { id: 'reorder', icon: 'fa-cart-plus', label: 'Reorder Suggestions', permission: 'inv.procure' },
         { id: 'budgets', icon: 'fa-wallet', label: 'Budgets', permission: 'inv.budget' },

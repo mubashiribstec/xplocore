@@ -370,12 +370,16 @@ const initializeDb = async () => {
       saleDate DATE,
       low_stock_threshold INT DEFAULT 0,
       depreciation_rate_yearly DECIMAL(5,2) DEFAULT 0,
-      budget_id VARCHAR(50)
+      budget_id VARCHAR(50),
+      kit_parent_id VARCHAR(50),
+      is_kit BOOLEAN DEFAULT FALSE
     )`);
     // Forward-migration: add new item columns if upgrading.
     await conn.query("ALTER TABLE items ADD COLUMN low_stock_threshold INT DEFAULT 0").catch(() => {});
     await conn.query("ALTER TABLE items ADD COLUMN depreciation_rate_yearly DECIMAL(5,2) DEFAULT 0").catch(() => {});
     await conn.query("ALTER TABLE items ADD COLUMN budget_id VARCHAR(50)").catch(() => {});
+    await conn.query("ALTER TABLE items ADD COLUMN kit_parent_id VARCHAR(50)").catch(() => {});
+    await conn.query("ALTER TABLE items ADD COLUMN is_kit BOOLEAN DEFAULT FALSE").catch(() => {});
 
     await conn.query(`CREATE TABLE IF NOT EXISTS departments (
       id VARCHAR(50) PRIMARY KEY,
@@ -1663,6 +1667,10 @@ modules.forEach(m => {
       }
       if (m === 'items' && prevBudgetId) {
         await recomputeBudgetSpent(conn, prevBudgetId);
+      }
+      // When a kit is deleted, detach its children rather than orphaning.
+      if (m === 'items') {
+        await conn.query('UPDATE items SET kit_parent_id = NULL WHERE kit_parent_id = ?', [req.params.id]).catch(() => {});
       }
       await logAudit(req.user?.id, 'DELETE', m, req.params.id);
       res.json({ success: true });

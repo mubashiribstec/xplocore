@@ -207,6 +207,43 @@ export const apiService = {
   async getHolidays(): Promise<import('./types.ts').Holiday[]> { return this.get('holidays'); },
   async getShifts(): Promise<import('./types.ts').Shift[]> { return this.get('shifts'); },
 
+  // --- Employee documents ---
+  async getEmployeeDocuments(empId: string): Promise<import('./types.ts').EmployeeDocument[]> {
+    return this.get(`employees/${encodeURIComponent(empId)}/documents`);
+  },
+  async uploadEmployeeDocument(empId: string, file: File, type = 'OTHER') {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('type', type);
+    const token = getToken();
+    const res = await fetch(`${API_BASE}/employees/${encodeURIComponent(empId)}/documents`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      body: form
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || `Upload failed (${res.status})`);
+    }
+    return res.json();
+  },
+  async downloadEmployeeDocument(docId: string, filename: string) {
+    const token = getToken();
+    const res = await fetch(`${API_BASE}/employee-documents/${encodeURIComponent(docId)}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined
+    });
+    if (!res.ok) throw new Error('Download failed');
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  },
+  async deleteEmployeeDocument(docId: string) {
+    return this.del('employee-documents', docId);
+  },
+
   // --- Inventory & Infrastructure ---
   async deleteItem(id: string) { return this.del('items', id); },
   async deleteLicense(id: string | number) { return this.del('licenses', id); },

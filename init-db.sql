@@ -60,6 +60,18 @@ CREATE TABLE IF NOT EXISTS shifts (
   color VARCHAR(50) DEFAULT 'indigo'
 );
 
+CREATE TABLE IF NOT EXISTS employee_documents (
+  id VARCHAR(50) PRIMARY KEY,
+  employee_id VARCHAR(50) NOT NULL,
+  type VARCHAR(50),
+  original_filename VARCHAR(255),
+  stored_filename VARCHAR(255),
+  size INT,
+  mime_type VARCHAR(100),
+  uploaded_by VARCHAR(50),
+  uploaded_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS employees (
   id VARCHAR(50) PRIMARY KEY,
   name VARCHAR(100),

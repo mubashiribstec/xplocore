@@ -7,6 +7,8 @@ const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const rateLimit = require('express-rate-limit');
 const nodemailer = require('nodemailer');
+const multer = require('multer');
+const fs = require('fs');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -42,6 +44,32 @@ if (IS_PROD) {
 
 app.use(cors({ origin: CORS_ORIGIN }));
 app.use(express.json({ limit: '2mb' }));
+
+// --- File uploads (employee documents) ---
+const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(__dirname, 'uploads');
+const EMP_DOC_DIR = path.join(UPLOAD_DIR, 'employee-docs');
+try { fs.mkdirSync(EMP_DOC_DIR, { recursive: true }); } catch (_) {}
+const docStorage = multer.diskStorage({
+  destination: (req, _file, cb) => {
+    const empId = (req.params.empId || 'unknown').replace(/[^A-Za-z0-9_-]/g, '_');
+    const dir = path.join(EMP_DOC_DIR, empId);
+    try { fs.mkdirSync(dir, { recursive: true }); } catch (_) {}
+    cb(null, dir);
+  },
+  filename: (_req, file, cb) => {
+    const safe = file.originalname.replace(/[^A-Za-z0-9._-]/g, '_').slice(-100);
+    cb(null, `${Date.now()}-${crypto.randomBytes(4).toString('hex')}-${safe}`);
+  }
+});
+const uploadDoc = multer({
+  storage: docStorage,
+  limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB
+  fileFilter: (_req, file, cb) => {
+    // Accept common doc & image types only.
+    const ok = /^(application\/(pdf|msword|vnd\.openxmlformats|vnd\.ms-)|image\/|text\/)/.test(file.mimetype);
+    cb(ok ? null : new Error('Unsupported file type'), ok);
+  }
+});
 
 // --- DB Pool ---
 const pool = mariadb.createPool({
@@ -400,6 +428,20 @@ const initializeDb = async () => {
       color VARCHAR(50) DEFAULT 'indigo'
     )`);
     await conn.query("ALTER TABLE users ADD COLUMN shift_id VARCHAR(50)").catch(() => {});
+
+    // Per-employee document attachments (contracts, IDs, certificates, …).
+    // The file bytes live on disk under UPLOAD_DIR; this row stores metadata.
+    await conn.query(`CREATE TABLE IF NOT EXISTS employee_documents (
+      id VARCHAR(50) PRIMARY KEY,
+      employee_id VARCHAR(50) NOT NULL,
+      type VARCHAR(50),
+      original_filename VARCHAR(255),
+      stored_filename VARCHAR(255),
+      size INT,
+      mime_type VARCHAR(100),
+      uploaded_by VARCHAR(50),
+      uploaded_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )`);
 
     await conn.query(`CREATE TABLE IF NOT EXISTS notifications (
       id INT AUTO_INCREMENT PRIMARY KEY,
@@ -899,6 +941,103 @@ apiRouter.get('/audit-logs', async (req, res) => {
       [...params, limit]
     );
     res.json(Array.from(rows));
+  } catch (e) { res.status(500).json({ error: e.message }); }
+  finally { if (conn) conn.release(); }
+});
+
+// --- Employee documents ---
+// List
+apiRouter.get('/employees/:empId/documents', async (req, res) => {
+  let conn;
+  try {
+    conn = await pool.getConnection();
+    const rows = await conn.query(
+      'SELECT id, employee_id, type, original_filename, size, mime_type, uploaded_by, uploaded_at FROM employee_documents WHERE employee_id = ? ORDER BY uploaded_at DESC',
+      [req.params.empId]
+    );
+    res.json(Array.from(rows));
+  } catch (e) { res.status(500).json({ error: e.message }); }
+  finally { if (conn) conn.release(); }
+});
+
+// Upload
+apiRouter.post('/employees/:empId/documents', writeLimiter, (req, res, next) => {
+  uploadDoc.single('file')(req, res, (err) => {
+    if (err) return res.status(400).json({ error: err.message });
+    next();
+  });
+}, async (req, res) => {
+  if (req.user.role !== 'ADMIN' && req.user.role !== 'HR')
+    return res.status(403).json({ error: 'HR or admin access required' });
+  if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
+  const id = `DOC-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+  let conn;
+  try {
+    conn = await pool.getConnection();
+    await conn.query(
+      `INSERT INTO employee_documents
+       (id, employee_id, type, original_filename, stored_filename, size, mime_type, uploaded_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        req.params.empId,
+        (req.body.type || 'OTHER').toString().slice(0, 50),
+        req.file.originalname,
+        req.file.filename,
+        req.file.size,
+        req.file.mimetype,
+        req.user.id
+      ]
+    );
+    await logAudit(req.user.id, 'UPSERT', 'employee_documents', id);
+    res.json({ success: true, id });
+  } catch (e) {
+    // Best-effort cleanup of orphaned file.
+    try { fs.unlinkSync(req.file.path); } catch (_) {}
+    res.status(500).json({ error: e.message });
+  } finally { if (conn) conn.release(); }
+});
+
+// Download
+apiRouter.get('/employee-documents/:docId', async (req, res) => {
+  let conn;
+  try {
+    conn = await pool.getConnection();
+    const rows = await conn.query(
+      'SELECT employee_id, original_filename, stored_filename, mime_type FROM employee_documents WHERE id = ?',
+      [req.params.docId]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Not found' });
+    const d = rows[0];
+    const filePath = path.join(EMP_DOC_DIR, String(d.employee_id).replace(/[^A-Za-z0-9_-]/g, '_'), d.stored_filename);
+    if (!fs.existsSync(filePath)) return res.status(410).json({ error: 'File missing on disk' });
+    res.setHeader('Content-Type', d.mime_type || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${(d.original_filename || 'document').replace(/"/g, '')}"`);
+    fs.createReadStream(filePath).pipe(res);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+  finally { if (conn) conn.release(); }
+});
+
+// Delete
+apiRouter.delete('/employee-documents/:docId', writeLimiter, async (req, res) => {
+  if (req.user.role !== 'ADMIN' && req.user.role !== 'HR')
+    return res.status(403).json({ error: 'HR or admin access required' });
+  let conn;
+  try {
+    conn = await pool.getConnection();
+    const rows = await conn.query(
+      'SELECT employee_id, stored_filename FROM employee_documents WHERE id = ?',
+      [req.params.docId]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Not found' });
+    const d = rows[0];
+    await conn.query('DELETE FROM employee_documents WHERE id = ?', [req.params.docId]);
+    try {
+      const filePath = path.join(EMP_DOC_DIR, String(d.employee_id).replace(/[^A-Za-z0-9_-]/g, '_'), d.stored_filename);
+      fs.unlinkSync(filePath);
+    } catch (_) {}
+    await logAudit(req.user.id, 'DELETE', 'employee_documents', req.params.docId);
+    res.json({ success: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
   finally { if (conn) conn.release(); }
 });

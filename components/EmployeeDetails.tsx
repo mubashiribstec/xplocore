@@ -1,14 +1,16 @@
 import React, { useMemo } from 'react';
 import { Employee, InventoryItem, ItemStatus, User } from '../types.ts';
+import EmployeeDocumentsPanel from './EmployeeDocumentsPanel.tsx';
 
 interface EmployeeDetailsProps {
   employee: Employee;
   items: InventoryItem[];
   linkedUser?: User;
-  allUsers?: User[]; 
+  allUsers?: User[];
+  currentUser?: User;
 }
 
-const EmployeeDetails: React.FC<EmployeeDetailsProps> = ({ employee, items, linkedUser, allUsers = [] }) => {
+const EmployeeDetails: React.FC<EmployeeDetailsProps> = ({ employee, items, linkedUser, allUsers = [], currentUser }) => {
   const assignedItems = items.filter(item => item.assignedTo === employee.name);
 
   const getStatusBadge = (status: ItemStatus) => {
@@ -154,14 +156,7 @@ const EmployeeDetails: React.FC<EmployeeDetailsProps> = ({ employee, items, link
         )}
       </div>
 
-      <div className="flex gap-4">
-        <button className="flex-1 py-3 bg-white border border-slate-200 text-slate-600 rounded-2xl font-bold text-sm hover:bg-slate-50 transition flex items-center justify-center gap-2">
-          <i className="fas fa-envelope"></i> Send Handover Log
-        </button>
-        <button className="flex-1 py-3 bg-indigo-600 text-white rounded-2xl font-bold text-sm hover:bg-indigo-700 transition flex items-center justify-center gap-2 shadow-lg shadow-indigo-100">
-          <i className="fas fa-calendar-alt"></i> Mark for Appraisal
-        </button>
-      </div>
+      {currentUser && <EmployeeDocumentsPanel employeeId={employee.id} currentUser={currentUser} />}
     </div>
   );
 };

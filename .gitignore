@@ -12,6 +12,11 @@ dist
 dist-ssr
 *.local
 
+# Uploaded files (local dev only — docker uses a named volume)
+uploads/
+.env
+.env.local
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

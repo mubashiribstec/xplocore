@@ -36,7 +36,10 @@ services:
       - LICENSE_SECRET=${LICENSE_SECRET}
       - CORS_ORIGIN=${CORS_ORIGIN}
       - API_KEY=${API_KEY}
+      - UPLOAD_DIR=/app/uploads
       - NODE_ENV=production
+    volumes:
+      - uploads_data:/app/uploads
     depends_on:
       db:
         condition: service_healthy
@@ -57,3 +60,4 @@ services:
 
 volumes:
   mariadb_data:
+  uploads_data:

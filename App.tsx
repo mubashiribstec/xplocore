@@ -570,6 +570,7 @@ const App: React.FC = () => {
               employee={viewModal.data}
               items={items.filter(i => i.assignedTo === viewModal.data.name)}
               allUsers={allUsers}
+              currentUser={currentUser!}
               linkedUser={allUsers.find(u => u.full_name === viewModal.data.name || u.id === viewModal.data.id.replace('EMP-U-', ''))}
             />
           )}

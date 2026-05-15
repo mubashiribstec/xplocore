@@ -20,6 +20,7 @@ import SystemHealthDashboard from './components/SystemHealthDashboard.tsx';
 import ResetPasswordView from './components/ResetPasswordView.tsx';
 import LicenseBanner from './components/LicenseBanner.tsx';
 import PageSkeleton from './components/Skeleton.tsx';
+import OrgChart from './components/OrgChart.tsx';
 
 // Inventory Components
 import Dashboard from './components/Dashboard.tsx';
@@ -378,6 +379,7 @@ const App: React.FC = () => {
       case 'notifications': return <NotificationCenter currentUser={currentUser!} />;
       case 'roles': return <RoleManagement />;
       case 'audit-logs': return <AuditLogViewer currentUser={currentUser!} onJump={(tab) => setActiveTab(tab)} />;
+      case 'org-chart': return <OrgChart employees={employees} allUsers={allUsers} themeColor={settings.primary_color} />;
       case 'system-health': return <SystemHealthDashboard currentUser={currentUser!} />;
 
       // Inventory Modules

@@ -21,6 +21,7 @@ import ResetPasswordView from './components/ResetPasswordView.tsx';
 import LicenseBanner from './components/LicenseBanner.tsx';
 import PageSkeleton from './components/Skeleton.tsx';
 import OrgChart from './components/OrgChart.tsx';
+import ReorderSuggestions from './components/ReorderSuggestions.tsx';
 
 // Inventory Components
 import Dashboard from './components/Dashboard.tsx';
@@ -386,6 +387,7 @@ const App: React.FC = () => {
       case 'dashboard': return <Dashboard stats={dashboardStats} movements={movements} items={items} onFullAudit={() => setActiveTab('movements')} onCheckIn={() => setActiveTab('attendance')} onManageDepartments={() => setActiveTab('departments')} themeColor={settings.primary_color} />;
       case 'items': return <InventoryTable items={inventoryItems} onUpdate={fetchCoreData} onEdit={(i) => setMgmtModal({ open: true, type: 'Purchase', data: i })} onView={(i) => setViewModal({ open: true, type: 'Details', data: i })} onAddAsset={() => setMgmtModal({ open: true, type: 'AssetEntry' })} onAssign={(i) => setMgmtModal({ open: true, type: 'Assignment', data: i })} onDispose={(i) => setMgmtModal({ open: true, type: 'Dispose', data: i })} themeColor={settings.primary_color} currencySymbol={settings.currency_symbol} />;
       case 'purchases': return <PurchaseModule items={items} onUpdate={fetchCoreData} onAdd={(i) => handleSaveGeneric(i)} budgets={budgets} departments={departments} suppliers={suppliers} currencySymbol={settings.currency_symbol} />;
+      case 'reorder': return <ReorderSuggestions items={items} suppliers={suppliers} settings={settings} themeColor={settings.primary_color} onCreatePurchase={(seed) => setMgmtModal({ open: true, type: 'Purchase', data: seed })} />;
       case 'movements': return <GenericListView title="Transaction Ledger" icon="fa-exchange-alt" items={movements} columns={['date', 'item', 'from', 'to', 'employee', 'status']} />;
       case 'maintenance': return <MaintenanceList logs={maintenance} items={items} onUpdate={fetchCoreData} onAdd={() => setMgmtModal({ open: true, type: 'Maintenance' })} onEdit={(l) => setMgmtModal({ open: true, type: 'Maintenance', data: l })} onDelete={(item) => handleDeleteGeneric('Maintenance', item.id)} currencySymbol={settings.currency_symbol} />;
       case 'suppliers': return <SupplierList suppliers={suppliers} onAdd={() => setMgmtModal({ open: true, type: 'Supplier' })} onEdit={(s) => setMgmtModal({ open: true, type: 'Supplier', data: s })} onUpdate={fetchCoreData} />;

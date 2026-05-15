@@ -107,6 +107,7 @@ const Sidebar: React.FC<SidebarProps> = ({
         { id: 'dashboard', icon: 'fa-chart-pie', label: 'Dashboard' },
         { id: 'items', icon: 'fa-cube', label: 'Asset Registry' },
         { id: 'purchases', icon: 'fa-shopping-cart', label: 'Procurement', permission: 'inv.procure' },
+        { id: 'reorder', icon: 'fa-cart-plus', label: 'Reorder Suggestions', permission: 'inv.procure' },
         { id: 'budgets', icon: 'fa-wallet', label: 'Budgets', permission: 'inv.budget' },
         { id: 'gate_pass', icon: 'fa-ticket-alt', label: 'Gate Pass' },
         { id: 'movements', icon: 'fa-exchange-alt', label: 'Movements', permission: 'inv.move' },

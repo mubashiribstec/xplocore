@@ -205,6 +205,10 @@ export interface InventoryItem {
   low_stock_threshold?: number;
   /** Yearly straight-line depreciation rate (percent). */
   depreciation_rate_yearly?: number;
+  /** Filename inside the item-images uploads dir (set by the upload endpoint). */
+  image?: string;
+  /** When this item is a member of a kit, the parent kit item's id. */
+  kit_parent_id?: string | null;
 }
 
 export interface Movement {

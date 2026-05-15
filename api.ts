@@ -244,6 +244,34 @@ export const apiService = {
     return this.del('employee-documents', docId);
   },
 
+  // --- Item images ---
+  itemImageUrl(itemId: string, bust?: string | number) {
+    const v = bust ? `?v=${encodeURIComponent(bust)}` : '';
+    return `${API_BASE}/items/${encodeURIComponent(itemId)}/image${v}`;
+  },
+  async uploadItemImage(itemId: string, file: File): Promise<{ image: string }> {
+    const form = new FormData();
+    form.append('file', file);
+    const token = getToken();
+    const res = await fetch(`${API_BASE}/items/${encodeURIComponent(itemId)}/image`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      body: form
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || `Upload failed (${res.status})`);
+    }
+    return res.json();
+  },
+  async deleteItemImage(itemId: string) {
+    const res = await fetch(`${API_BASE}/items/${encodeURIComponent(itemId)}/image`, {
+      method: 'DELETE',
+      headers: getHeaders()
+    });
+    return parseResponse(res);
+  },
+
   // --- Inventory & Infrastructure ---
   async deleteItem(id: string) { return this.del('items', id); },
   async deleteLicense(id: string | number) { return this.del('licenses', id); },

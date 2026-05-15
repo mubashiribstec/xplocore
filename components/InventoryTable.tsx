@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import toast from 'react-hot-toast';
 import { InventoryItem, ItemStatus, Employee } from '../types.ts';
 import { apiService } from '../api.ts';
+import ItemImage from './ItemImage.tsx';
 
 interface InventoryTableProps {
   items: InventoryItem[];
@@ -109,8 +110,18 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
                 <tr key={item.id} className="hover:bg-slate-50/50 transition">
                   <td className="px-6 py-4">
                     <div className="flex items-center gap-4">
-                      <div className="w-10 h-10 bg-slate-100 rounded-xl flex items-center justify-center text-slate-500">
-                        <i className={`fas ${item.category === 'Computers' ? 'fa-laptop' : 'fa-box'}`}></i>
+                      <div className="w-10 h-10 bg-slate-100 rounded-xl flex items-center justify-center text-slate-500 overflow-hidden">
+                        {item.image ? (
+                          <ItemImage
+                            itemId={item.id}
+                            version={item.image}
+                            className="w-full h-full object-cover"
+                            alt={item.name}
+                            fallback={<i className={`fas ${item.category === 'Computers' ? 'fa-laptop' : 'fa-box'}`}></i>}
+                          />
+                        ) : (
+                          <i className={`fas ${item.category === 'Computers' ? 'fa-laptop' : 'fa-box'}`}></i>
+                        )}
                       </div>
                       <div>
                         <p className="text-sm font-bold text-slate-800">{item.name}</p>

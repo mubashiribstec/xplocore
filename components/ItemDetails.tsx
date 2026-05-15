@@ -1,14 +1,47 @@
-import React from 'react';
+import React, { useState } from 'react';
 import toast from 'react-hot-toast';
-import { InventoryItem, ItemStatus, Movement } from '../types.ts';
+import { InventoryItem, ItemStatus, Movement, User } from '../types.ts';
+import { apiService } from '../api.ts';
+import ItemImage from './ItemImage.tsx';
 
 interface ItemDetailsProps {
   item: InventoryItem;
   movements?: Movement[];
   currencySymbol?: string;
+  currentUser?: User;
+  onChanged?: () => void;
 }
 
-const ItemDetails: React.FC<ItemDetailsProps> = ({ item, movements = [], currencySymbol = 'Rs.' }) => {
+const ItemDetails: React.FC<ItemDetailsProps> = ({ item, movements = [], currencySymbol = 'Rs.', currentUser, onChanged }) => {
+  const [imageVersion, setImageVersion] = useState<string | undefined>(item.image);
+  const [imageBusy, setImageBusy] = useState(false);
+
+  const canEditImage = !currentUser || ['ADMIN', 'HR', 'MANAGER'].includes(currentUser.role as string);
+
+  const handleUploadImage = async (file: File) => {
+    setImageBusy(true);
+    try {
+      const r = await apiService.uploadItemImage(item.id, file);
+      setImageVersion(r.image);
+      toast.success('Image updated');
+      onChanged?.();
+    } catch (err: any) {
+      toast.error(err.message || 'Upload failed');
+    } finally { setImageBusy(false); }
+  };
+
+  const handleRemoveImage = async () => {
+    if (!window.confirm('Remove this image?')) return;
+    setImageBusy(true);
+    try {
+      await apiService.deleteItemImage(item.id);
+      setImageVersion(undefined);
+      toast.success('Image removed');
+      onChanged?.();
+    } catch (err: any) {
+      toast.error(err.message || 'Delete failed');
+    } finally { setImageBusy(false); }
+  };
   const getStatusBadge = (status: ItemStatus) => {
     switch (status) {
       case ItemStatus.IN_USE: return 'bg-emerald-50 text-emerald-600 border-emerald-100';
@@ -72,8 +105,37 @@ const ItemDetails: React.FC<ItemDetailsProps> = ({ item, movements = [], currenc
   return (
     <div className="space-y-8">
       <div className="flex items-start gap-6">
-        <div className="w-20 h-20 bg-indigo-50 text-indigo-600 rounded-3xl flex items-center justify-center text-3xl shadow-inner">
-          <i className={`fas ${item.category === 'Computers' ? 'fa-laptop' : 'fa-box-open'}`}></i>
+        <div className="relative w-24 h-24 bg-indigo-50 text-indigo-600 rounded-3xl overflow-hidden shadow-inner flex items-center justify-center text-3xl">
+          {imageVersion ? (
+            <ItemImage
+              itemId={item.id}
+              version={imageVersion}
+              className="w-full h-full object-cover"
+              alt={item.name}
+              fallback={<i className={`fas ${item.category === 'Computers' ? 'fa-laptop' : 'fa-box-open'}`}></i>}
+            />
+          ) : (
+            <i className={`fas ${item.category === 'Computers' ? 'fa-laptop' : 'fa-box-open'}`}></i>
+          )}
+          {canEditImage && (
+            <div className="absolute inset-x-0 bottom-0 bg-slate-900/60 backdrop-blur-sm py-1 flex justify-center gap-2">
+              <label className="text-[10px] font-bold text-white cursor-pointer hover:underline" title="Upload image">
+                {imageBusy ? <i className="fas fa-spinner animate-spin"></i> : <i className="fas fa-camera"></i>}
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  disabled={imageBusy}
+                  onChange={e => { const f = e.target.files?.[0]; if (f) handleUploadImage(f); e.target.value = ''; }}
+                />
+              </label>
+              {imageVersion && (
+                <button onClick={handleRemoveImage} disabled={imageBusy} className="text-[10px] font-bold text-rose-200 hover:text-white" title="Remove image">
+                  <i className="fas fa-times"></i>
+                </button>
+              )}
+            </div>
+          )}
         </div>
         <div className="flex-1">
           <div className="flex items-center gap-3 mb-1">

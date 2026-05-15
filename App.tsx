@@ -574,7 +574,7 @@ const App: React.FC = () => {
               linkedUser={allUsers.find(u => u.full_name === viewModal.data.name || u.id === viewModal.data.id.replace('EMP-U-', ''))}
             />
           )}
-          {viewModal.type === 'Details' && <ItemDetails item={viewModal.data} movements={movements} currencySymbol={settings.currency_symbol} />}
+          {viewModal.type === 'Details' && <ItemDetails item={viewModal.data} movements={movements} currencySymbol={settings.currency_symbol} currentUser={currentUser!} onChanged={fetchCoreData} />}
         </Modal>
       )}
 

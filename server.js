@@ -48,7 +48,10 @@ app.use(express.json({ limit: '2mb' }));
 // --- File uploads (employee documents) ---
 const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(__dirname, 'uploads');
 const EMP_DOC_DIR = path.join(UPLOAD_DIR, 'employee-docs');
+const ITEM_IMG_DIR = path.join(UPLOAD_DIR, 'item-images');
 try { fs.mkdirSync(EMP_DOC_DIR, { recursive: true }); } catch (_) {}
+try { fs.mkdirSync(ITEM_IMG_DIR, { recursive: true }); } catch (_) {}
+
 const docStorage = multer.diskStorage({
   destination: (req, _file, cb) => {
     const empId = (req.params.empId || 'unknown').replace(/[^A-Za-z0-9_-]/g, '_');
@@ -68,6 +71,23 @@ const uploadDoc = multer({
     // Accept common doc & image types only.
     const ok = /^(application\/(pdf|msword|vnd\.openxmlformats|vnd\.ms-)|image\/|text\/)/.test(file.mimetype);
     cb(ok ? null : new Error('Unsupported file type'), ok);
+  }
+});
+
+const itemImgStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, ITEM_IMG_DIR),
+  filename: (req, file, cb) => {
+    const itemId = (req.params.itemId || 'unknown').replace(/[^A-Za-z0-9_-]/g, '_');
+    const ext = (file.originalname.match(/\.[A-Za-z0-9]+$/) || ['.bin'])[0].toLowerCase();
+    cb(null, `${itemId}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}${ext}`);
+  }
+});
+const uploadItemImage = multer({
+  storage: itemImgStorage,
+  limits: { fileSize: 4 * 1024 * 1024 }, // 4 MB
+  fileFilter: (_req, file, cb) => {
+    const ok = /^image\//.test(file.mimetype);
+    cb(ok ? null : new Error('Only image files are allowed'), ok);
   }
 });
 
@@ -941,6 +961,68 @@ apiRouter.get('/audit-logs', async (req, res) => {
       [...params, limit]
     );
     res.json(Array.from(rows));
+  } catch (e) { res.status(500).json({ error: e.message }); }
+  finally { if (conn) conn.release(); }
+});
+
+// --- Item images ---
+apiRouter.get('/items/:itemId/image', async (req, res) => {
+  let conn;
+  try {
+    conn = await pool.getConnection();
+    const rows = await conn.query('SELECT image FROM items WHERE id = ?', [req.params.itemId]);
+    if (!rows.length || !rows[0].image) return res.status(404).end();
+    const filePath = path.join(ITEM_IMG_DIR, rows[0].image);
+    if (!fs.existsSync(filePath)) return res.status(410).end();
+    // Cheap content-type sniff from the extension is fine here.
+    const ext = filePath.split('.').pop()?.toLowerCase() || '';
+    const ct = ext === 'png' ? 'image/png'
+      : ext === 'webp' ? 'image/webp'
+      : ext === 'gif' ? 'image/gif'
+      : 'image/jpeg';
+    res.setHeader('Content-Type', ct);
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    fs.createReadStream(filePath).pipe(res);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+  finally { if (conn) conn.release(); }
+});
+
+apiRouter.post('/items/:itemId/image', writeLimiter, (req, res, next) => {
+  uploadItemImage.single('file')(req, res, err => {
+    if (err) return res.status(400).json({ error: err.message });
+    next();
+  });
+}, async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
+  let conn;
+  try {
+    conn = await pool.getConnection();
+    // Find the previous filename so we can delete it after the DB swap.
+    const prev = await conn.query('SELECT image FROM items WHERE id = ?', [req.params.itemId]);
+    const prevName = prev[0]?.image;
+    await conn.query('UPDATE items SET image = ? WHERE id = ?', [req.file.filename, req.params.itemId]);
+    if (prevName && prevName !== req.file.filename) {
+      try { fs.unlinkSync(path.join(ITEM_IMG_DIR, prevName)); } catch (_) {}
+    }
+    await logAudit(req.user.id, 'UPDATE', 'items', req.params.itemId);
+    res.json({ success: true, image: req.file.filename });
+  } catch (e) {
+    try { fs.unlinkSync(req.file.path); } catch (_) {}
+    res.status(500).json({ error: e.message });
+  } finally { if (conn) conn.release(); }
+});
+
+apiRouter.delete('/items/:itemId/image', writeLimiter, async (req, res) => {
+  let conn;
+  try {
+    conn = await pool.getConnection();
+    const prev = await conn.query('SELECT image FROM items WHERE id = ?', [req.params.itemId]);
+    const prevName = prev[0]?.image;
+    if (!prevName) return res.json({ success: true });
+    await conn.query('UPDATE items SET image = NULL WHERE id = ?', [req.params.itemId]);
+    try { fs.unlinkSync(path.join(ITEM_IMG_DIR, prevName)); } catch (_) {}
+    await logAudit(req.user.id, 'UPDATE', 'items', req.params.itemId);
+    res.json({ success: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
   finally { if (conn) conn.release(); }
 });

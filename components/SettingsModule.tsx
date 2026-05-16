@@ -216,6 +216,35 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
                   <input type="number" step="0.25" min={0} className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl font-bold" value={formData.min_checkout_hours ?? 0.5} onChange={e => setFormData({ ...formData, min_checkout_hours: Number(e.target.value) })} />
                 </div>
               </div>
+
+              <div className="pt-6 border-t border-slate-50">
+                <p className="text-[10px] font-black text-emerald-600 uppercase tracking-widest mb-3">Payroll rules</p>
+                <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-500">PF flat amount</label>
+                    <input type="number" min={0} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-2xl font-bold" value={formData.pf_amount ?? 2000} onChange={e => setFormData({ ...formData, pf_amount: Number(e.target.value) })} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-500">PF % of base</label>
+                    <input type="number" step="0.5" min={0} max={50} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-2xl font-bold" value={formData.pf_percent_of_base ?? 0} onChange={e => setFormData({ ...formData, pf_percent_of_base: Number(e.target.value) })} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-500">PF after (months)</label>
+                    <input type="number" min={0} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-2xl font-bold" value={formData.pf_eligible_after_months ?? 3} onChange={e => setFormData({ ...formData, pf_eligible_after_months: Number(e.target.value) })} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-500">Annual increment %</label>
+                    <input type="number" step="0.5" min={0} max={100} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-2xl font-bold" value={formData.annual_increment_percent ?? 10} onChange={e => setFormData({ ...formData, annual_increment_percent: Number(e.target.value) })} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-500">Probation (months)</label>
+                    <input type="number" min={0} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-2xl font-bold" value={formData.default_probation_months ?? 3} onChange={e => setFormData({ ...formData, default_probation_months: Number(e.target.value) })} />
+                  </div>
+                </div>
+                <p className="text-[10px] text-slate-400 font-bold mt-2">
+                  Percent-of-base overrides the flat amount when greater than zero.
+                </p>
+              </div>
           </div>
           <div className="p-8 border-t border-slate-50 flex justify-end">
             <button type="submit" disabled={saving} className={`px-10 py-4 bg-${themeColor}-600 text-white rounded-2xl font-bold shadow-lg shadow-${themeColor}-100 transition disabled:opacity-50`}>

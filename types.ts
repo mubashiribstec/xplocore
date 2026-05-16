@@ -317,6 +317,12 @@ export interface SystemSettings {
   smtp_password?: string;
   smtp_from?: string;
   public_url?: string;
+  // Payroll
+  pf_amount?: number;
+  pf_percent_of_base?: number;
+  pf_eligible_after_months?: number;
+  annual_increment_percent?: number;
+  default_probation_months?: number;
 }
 
 export interface SystemInfo {

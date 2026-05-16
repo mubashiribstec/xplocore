@@ -27,7 +27,12 @@ CREATE TABLE IF NOT EXISTS settings (
   smtp_user VARCHAR(255),
   smtp_password VARCHAR(255),
   smtp_from VARCHAR(255),
-  public_url VARCHAR(255)
+  public_url VARCHAR(255),
+  pf_amount DECIMAL(15,2) DEFAULT 2000,
+  pf_percent_of_base DECIMAL(5,2) DEFAULT 0,
+  pf_eligible_after_months INT DEFAULT 3,
+  annual_increment_percent DECIMAL(5,2) DEFAULT 10,
+  default_probation_months INT DEFAULT 3
 );
 
 CREATE TABLE IF NOT EXISTS users (

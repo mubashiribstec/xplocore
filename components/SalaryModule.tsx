@@ -18,7 +18,13 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ employees, currentUser, set
   const [adjustingEmp, setAdjustingEmp] = useState<Employee | null>(null);
   const [loading, setLoading] = useState(false);
   const [processing, setProcessing] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [slipFor, setSlipFor] = useState<SalaryHistory | null>(null);
+  // Per-row bonus / deduction inputs, keyed by employee id (string for editing fluidity).
+  const [adj, setAdj] = useState<Record<string, { bonus: string; deduction: string }>>({});
+  const getAdj = (id: string) => adj[id] || { bonus: '', deduction: '' };
+  const setRow = (id: string, patch: Partial<{ bonus: string; deduction: string }>) =>
+    setAdj(prev => ({ ...prev, [id]: { ...getAdj(id), ...patch } }));
 
   const currency = settings.currency_symbol || 'Rs.';
   const fmt = (n: number) => `${currency} ${Number(n || 0).toLocaleString()}`;
@@ -43,6 +49,13 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ employees, currentUser, set
       .filter(h => h.employee_id === empId)
       .reduce((acc, c) => acc + (Number(c.pf_deduction) || 0), 0);
 
+  // Read payroll rules from settings, fall back to legacy defaults so the
+  // module behaves the same on an old DB that hasn't migrated yet.
+  const pfFlat   = Number(settings.pf_amount ?? 2000);
+  const pfPct    = Number(settings.pf_percent_of_base ?? 0);
+  const pfAfter  = Number(settings.pf_eligible_after_months ?? 3);
+  const probDef  = Number(settings.default_probation_months ?? 3);
+
   const getSalaryInfo = (emp: Employee) => {
     const base = Number(emp.base_salary) || 30000;
     const joining = emp.joining_date ? new Date(emp.joining_date) : null;
@@ -58,8 +71,11 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ employees, currentUser, set
         (now.getMonth() - joining.getMonth());
       const yearsDiff = monthsDiff / 12;
       if (yearsDiff >= 1) isAnniversaryAlert = true;
-      if (monthsDiff >= 3) pfDeduction = 2000;
-      isProbation = monthsDiff < (emp.probation_months || 3);
+      if (monthsDiff >= pfAfter) {
+        // Percent-of-base overrides flat amount when configured.
+        pfDeduction = pfPct > 0 ? Math.round((base * pfPct) / 100) : pfFlat;
+      }
+      isProbation = monthsDiff < (emp.probation_months || probDef);
     }
 
     const totalPF = calculateTotalPF(emp.id);
@@ -79,36 +95,70 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ employees, currentUser, set
     };
   };
 
+  const buildPayout = (emp: Employee, info: ReturnType<typeof getSalaryInfo>) => {
+    const a = getAdj(emp.id);
+    const bonus = Number(a.bonus) || 0;
+    const deduction = Number(a.deduction) || 0;
+    const net = info.net + bonus - deduction;
+    const payload: SalaryHistory & { paid_by?: string } = {
+      id: `PAY-${Date.now()}-${emp.id}`,
+      employee_id: emp.id,
+      employee_name: emp.name,
+      amount_paid: net,
+      pf_deduction: info.pfDeduction,
+      bonus,
+      payment_date: new Date().toISOString().split('T')[0],
+      month_year: monthKey(new Date()),
+      paid_by: currentUser.id
+    };
+    return { net, bonus, deduction, payload };
+  };
+
   const handleProcessPayout = async (emp: Employee) => {
     const info = getSalaryInfo(emp);
     if (info.alreadyPaidThisMonth) {
       toast.error(`${emp.name} has already been paid for ${monthKey(new Date())}.`);
       return;
     }
-    if (!window.confirm(`Confirm payout of ${fmt(info.net)} for ${emp.name}?`)) return;
-
-    const payload: SalaryHistory & { paid_by?: string } = {
-      id: `PAY-${Date.now()}-${emp.id}`,
-      employee_id: emp.id,
-      employee_name: emp.name,
-      amount_paid: info.net,
-      pf_deduction: info.pfDeduction,
-      bonus: 0,
-      payment_date: new Date().toISOString().split('T')[0],
-      month_year: monthKey(new Date()),
-      paid_by: currentUser.id
-    };
+    const { net, payload } = buildPayout(emp, info);
+    if (!window.confirm(`Confirm payout of ${fmt(net)} for ${emp.name}?`)) return;
 
     setProcessing(emp.id);
     try {
       await apiService.genericSave('salary_history', payload);
       await fetchHistory();
+      setRow(emp.id, { bonus: '', deduction: '' });
       toast.success(`Payout recorded for ${emp.name}`);
     } catch (err: any) {
       toast.error(err.message || 'Payout failed');
     } finally {
       setProcessing(null);
     }
+  };
+
+  const handleProcessAll = async () => {
+    const pending = employees
+      .map(e => ({ emp: e, info: getSalaryInfo(e) }))
+      .filter(({ info }) => !info.alreadyPaidThisMonth && !info.isProbation);
+    if (pending.length === 0) {
+      toast('Nothing to pay — everyone is either paid or in probation.', { icon: '✅' });
+      return;
+    }
+    const totalNet = pending.reduce((acc, { emp, info }) => acc + buildPayout(emp, info).net, 0);
+    if (!window.confirm(`Process ${pending.length} payout(s), total ${fmt(totalNet)}?`)) return;
+    setBulkBusy(true);
+    let failed = 0;
+    for (const { emp, info } of pending) {
+      const { payload } = buildPayout(emp, info);
+      try {
+        await apiService.genericSave('salary_history', payload);
+        setRow(emp.id, { bonus: '', deduction: '' });
+      } catch (_) { failed++; }
+    }
+    setBulkBusy(false);
+    await fetchHistory();
+    if (failed === 0) toast.success(`Processed ${pending.length} payouts.`);
+    else toast.error(`Processed ${pending.length - failed} / ${pending.length} (${failed} failed)`);
   };
 
   const handleUpdateBase = async (e: React.FormEvent) => {
@@ -200,12 +250,21 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ employees, currentUser, set
 
       {activeTab === 'payouts' ? (
         <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm overflow-hidden">
-          <div className="p-8 border-b border-slate-50 flex items-center justify-between">
-             <h3 className="text-xl font-bold text-slate-800 poppins">Enterprise Payroll Projection</h3>
-             <div className="flex items-center gap-3">
-                <span className="w-3 h-3 bg-indigo-500 rounded-full animate-pulse"></span>
-                <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">PF eligibility: After 3 months of joining</p>
+          <div className="p-8 border-b border-slate-50 flex items-center justify-between gap-3">
+             <div>
+               <h3 className="text-xl font-bold text-slate-800 poppins">Enterprise Payroll Projection</h3>
+               <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest mt-1">
+                 PF eligibility: after {pfAfter} month(s) · {pfPct > 0 ? `${pfPct}% of base` : `${fmt(pfFlat)} flat`}
+               </p>
              </div>
+             <button
+               onClick={handleProcessAll}
+               disabled={bulkBusy}
+               className="px-4 py-2.5 bg-emerald-600 text-white rounded-xl text-xs font-bold hover:bg-emerald-700 transition disabled:opacity-50"
+               title="Pay every eligible employee who hasn't been paid this month"
+             >
+               {bulkBusy ? <i className="fas fa-spinner animate-spin"></i> : <><i className="fas fa-bolt mr-2"></i>Process all eligible</>}
+             </button>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left">
@@ -213,7 +272,8 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ employees, currentUser, set
                 <tr className="bg-slate-50 text-slate-500 text-[10px] font-bold uppercase tracking-wider">
                   <th className="px-8 py-5">Employee & Status</th>
                   <th className="px-8 py-5 text-right">Base Salary</th>
-                  <th className="px-8 py-5 text-right">PF Contribution</th>
+                  <th className="px-8 py-5 text-right">PF</th>
+                  <th className="px-6 py-5 text-center">Bonus / Deduction</th>
                   <th className="px-8 py-5 text-right font-black">Net Payable</th>
                   <th className="px-8 py-5 text-right">Total PF Fund</th>
                   <th className="px-8 py-5 text-center">Action</th>
@@ -240,8 +300,30 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ employees, currentUser, set
                         </div>
                       </td>
                       <td className="px-8 py-4 text-sm font-bold text-slate-600 text-right">{fmt(info.base)}</td>
-                      <td className="px-8 py-4 text-sm font-bold text-rose-500 text-right">{info.pfDeduction > 0 ? `- ${fmt(info.pfDeduction)}` : (info.isProbation ? 'Probation' : 'New Joined')}</td>
-                      <td className="px-8 py-4 text-sm font-black text-indigo-600 text-right">{fmt(info.net)}</td>
+                      <td className="px-8 py-4 text-sm font-bold text-rose-500 text-right">{info.pfDeduction > 0 ? `- ${fmt(info.pfDeduction)}` : (info.isProbation ? 'Probation' : 'New')}</td>
+                      <td className="px-6 py-3">
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="number"
+                            placeholder="bonus"
+                            value={getAdj(emp.id).bonus}
+                            onChange={e => setRow(emp.id, { bonus: e.target.value })}
+                            disabled={info.alreadyPaidThisMonth}
+                            className="w-20 px-2 py-1.5 bg-emerald-50/40 border border-emerald-100 rounded text-xs text-emerald-700 font-bold focus:ring-1 focus:ring-emerald-400 outline-none"
+                          />
+                          <input
+                            type="number"
+                            placeholder="deduct"
+                            value={getAdj(emp.id).deduction}
+                            onChange={e => setRow(emp.id, { deduction: e.target.value })}
+                            disabled={info.alreadyPaidThisMonth}
+                            className="w-20 px-2 py-1.5 bg-rose-50/40 border border-rose-100 rounded text-xs text-rose-700 font-bold focus:ring-1 focus:ring-rose-400 outline-none"
+                          />
+                        </div>
+                      </td>
+                      <td className="px-8 py-4 text-sm font-black text-indigo-600 text-right">
+                        {fmt(info.net + (Number(getAdj(emp.id).bonus) || 0) - (Number(getAdj(emp.id).deduction) || 0))}
+                      </td>
                       <td className="px-8 py-4 text-sm font-bold text-emerald-600 text-right">{fmt(info.totalPF)}</td>
                       <td className="px-8 py-4">
                         <div className="flex justify-center gap-2">
@@ -259,7 +341,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ employees, currentUser, set
                   );
                 })}
                 {employees.length === 0 && (
-                  <tr><td colSpan={6} className="py-16 text-center text-slate-400 italic">No employees on file.</td></tr>
+                  <tr><td colSpan={7} className="py-16 text-center text-slate-400 italic">No employees on file.</td></tr>
                 )}
               </tbody>
             </table>

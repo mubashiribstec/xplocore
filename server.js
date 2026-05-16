@@ -124,7 +124,13 @@ let MEMORY_CACHE = {
   smtp_user: null,
   smtp_password: null,
   smtp_from: null,
-  public_url: null
+  public_url: null,
+  // Payroll rules
+  pf_amount: 2000,
+  pf_percent_of_base: 0,
+  pf_eligible_after_months: 3,
+  annual_increment_percent: 10,
+  default_probation_months: 3
 };
 
 // Keys that contain secrets — never returned by /settings.
@@ -282,7 +288,12 @@ const initializeDb = async () => {
       smtp_user VARCHAR(255),
       smtp_password VARCHAR(255),
       smtp_from VARCHAR(255),
-      public_url VARCHAR(255)
+      public_url VARCHAR(255),
+      pf_amount DECIMAL(15,2) DEFAULT 2000,
+      pf_percent_of_base DECIMAL(5,2) DEFAULT 0,
+      pf_eligible_after_months INT DEFAULT 3,
+      annual_increment_percent DECIMAL(5,2) DEFAULT 10,
+      default_probation_months INT DEFAULT 3
     )`);
 
     // Forward-migration: add new columns to settings if upgrading from older schema.
@@ -298,7 +309,12 @@ const initializeDb = async () => {
       ['smtp_user',           'VARCHAR(255)'],
       ['smtp_password',       'VARCHAR(255)'],
       ['smtp_from',           'VARCHAR(255)'],
-      ['public_url',          'VARCHAR(255)']
+      ['public_url',          'VARCHAR(255)'],
+      ['pf_amount',                  'DECIMAL(15,2) DEFAULT 2000'],
+      ['pf_percent_of_base',         'DECIMAL(5,2) DEFAULT 0'],
+      ['pf_eligible_after_months',   'INT DEFAULT 3'],
+      ['annual_increment_percent',   'DECIMAL(5,2) DEFAULT 10'],
+      ['default_probation_months',   'INT DEFAULT 3']
     ];
     for (const [col, type] of settingsExtraCols) {
       await conn.query(`ALTER TABLE settings ADD COLUMN ${col} ${type}`).catch(() => {});
@@ -742,7 +758,9 @@ const ALLOWED_SETTINGS_KEYS = [
   'working_hours_start', 'working_hours_end',
   'currency_symbol', 'timezone', 'default_leave_days',
   'smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_password',
-  'smtp_from', 'public_url'
+  'smtp_from', 'public_url',
+  'pf_amount', 'pf_percent_of_base', 'pf_eligible_after_months',
+  'annual_increment_percent', 'default_probation_months'
 ];
 
 apiRouter.post('/settings', writeLimiter, async (req, res) => {

@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import toast from 'react-hot-toast';
-import { LeaveRequest, User, UserRole, LeaveBalance, SystemSettings, Employee } from '../types.ts';
+import { LeaveRequest, User, UserRole, LeaveBalance, SystemSettings, Employee, LookupOption } from '../types.ts';
 import { apiService } from '../api.ts';
 import Modal from './Modal.tsx';
 
@@ -12,8 +12,9 @@ interface LeaveModuleProps {
   settings: SystemSettings;
 }
 
-const LEAVE_TYPES = ['VACATION', 'SICK', 'CASUAL', 'OTHER'] as const;
-type LeaveType = typeof LEAVE_TYPES[number];
+// Fallback used only when the admin hasn't seeded any LEAVE_TYPE lookup rows.
+const FALLBACK_LEAVE_TYPES = ['VACATION', 'SICK', 'CASUAL', 'OTHER'];
+type LeaveType = string;
 
 const daysBetween = (start: string, end: string) => {
   if (!start || !end) return 0;
@@ -25,6 +26,12 @@ const daysBetween = (start: string, end: string) => {
 
 const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, allUsers = [], employees = [], settings }) => {
   const [allocModalOpen, setAllocModalOpen] = useState(false);
+  const [leaveTypeOptions, setLeaveTypeOptions] = useState<LookupOption[]>([]);
+  const LEAVE_TYPES: string[] = leaveTypeOptions.length
+    ? leaveTypeOptions.map(o => o.value)
+    : FALLBACK_LEAVE_TYPES;
+  const labelFor = (value: string) =>
+    leaveTypeOptions.find(o => o.value === value)?.label || value;
   const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
   const [balances, setBalances] = useState<LeaveBalance[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -61,6 +68,11 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, allUsers = [], e
   };
 
   useEffect(() => { fetchLeaves(); fetchBalances(); }, [currentUser.id]);
+  useEffect(() => {
+    apiService.getLookups('LEAVE_TYPE')
+      .then(rows => setLeaveTypeOptions(rows || []))
+      .catch(() => setLeaveTypeOptions([]));
+  }, []);
 
   const defaultDays = settings.default_leave_days || 20;
   const balanceFor = (type: LeaveType) => {
@@ -286,7 +298,7 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, allUsers = [], e
           const pct = b.total > 0 ? Math.round((b.used / b.total) * 100) : 0;
           return (
             <div key={t} className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm">
-              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{t}</p>
+              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{labelFor(t)}</p>
               <div className="mt-2 flex items-end justify-between">
                 <div>
                   <p className="text-2xl font-black text-slate-800">{b.remaining}</p>
@@ -438,7 +450,7 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, allUsers = [], e
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Leave Type</label>
                 <select className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold" value={formData.leave_type} onChange={e => setFormData({ ...formData, leave_type: e.target.value as LeaveType })}>
-                  {LEAVE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+                  {LEAVE_TYPES.map(t => <option key={t} value={t}>{labelFor(t)}</option>)}
                 </select>
               </div>
               {!editingLeave && (
@@ -467,6 +479,8 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, allUsers = [], e
           employees={employees}
           defaultDays={defaultDays}
           year={new Date().getFullYear()}
+          leaveTypes={LEAVE_TYPES}
+          labelFor={labelFor}
           onClose={() => setAllocModalOpen(false)}
           onSaved={() => { setAllocModalOpen(false); fetchBalances(); }}
         />
@@ -481,12 +495,14 @@ interface AllocateLeavesModalProps {
   employees: Employee[];
   defaultDays: number;
   year: number;
+  leaveTypes: string[];
+  labelFor: (v: string) => string;
   onClose: () => void;
   onSaved: () => void;
 }
 
 const AllocateLeavesModal: React.FC<AllocateLeavesModalProps> = ({
-  allUsers, employees, defaultDays, year, onClose, onSaved
+  allUsers, employees, defaultDays, year, leaveTypes, labelFor, onClose, onSaved
 }) => {
   // Build a unified target list — account users first, then non-account employees.
   type Target = { kind: 'user' | 'employee'; id: string; label: string; sub: string };
@@ -503,9 +519,8 @@ const AllocateLeavesModal: React.FC<AllocateLeavesModalProps> = ({
 
   const [targetIdx, setTargetIdx] = useState(0);
   const target = targets[targetIdx];
-  const [allotments, setAllotments] = useState<Record<string, number>>({
-    VACATION: defaultDays, SICK: defaultDays, CASUAL: defaultDays, OTHER: defaultDays
-  });
+  const initialAllotments = () => Object.fromEntries(leaveTypes.map(t => [t, defaultDays]));
+  const [allotments, setAllotments] = useState<Record<string, number>>(initialAllotments());
   const [busy, setBusy] = useState(false);
 
   // When the target changes, fetch their existing allotments.
@@ -516,9 +531,7 @@ const AllocateLeavesModal: React.FC<AllocateLeavesModalProps> = ({
       try {
         const data = await apiService.getLeaveBalances(target.id, year, target.kind);
         if (!alive) return;
-        const next: Record<string, number> = {
-          VACATION: defaultDays, SICK: defaultDays, CASUAL: defaultDays, OTHER: defaultDays
-        };
+        const next: Record<string, number> = initialAllotments();
         data.forEach(b => { next[b.leave_type] = b.total_days; });
         setAllotments(next);
       } catch (_) { /* keep defaults */ }
@@ -574,9 +587,9 @@ const AllocateLeavesModal: React.FC<AllocateLeavesModalProps> = ({
         </div>
 
         <div className="grid grid-cols-2 gap-4">
-          {LEAVE_TYPES.map(t => (
+          {leaveTypes.map(t => (
             <div key={t} className="space-y-1">
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">{t}</label>
+              <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">{labelFor(t)}</label>
               <input
                 type="number" min={0}
                 value={allotments[t] ?? defaultDays}

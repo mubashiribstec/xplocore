@@ -141,6 +141,25 @@ export interface EmployeeDocument {
   uploaded_at: string;
 }
 
+export interface LookupOption {
+  id: string;
+  category: string;
+  value: string;
+  label: string;
+  sort_order: number;
+  active: boolean;
+  color?: string;
+}
+
+export const LOOKUP_CATEGORIES = [
+  'LEAVE_TYPE',
+  'ASSET_CATEGORY',
+  'ISSUE_TYPE',
+  'DOC_TYPE',
+  'HOLIDAY_TYPE'
+] as const;
+export type LookupCategory = typeof LOOKUP_CATEGORIES[number];
+
 export interface Notification {
   id: number;
   recipient_id: string;

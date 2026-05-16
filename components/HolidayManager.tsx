@@ -27,10 +27,20 @@ interface HolidayManagerProps {
   onChanged: () => void;
 }
 
+const FALLBACK_HOLIDAY_TYPES = ['PUBLIC', 'COMPANY', 'OPTIONAL'];
+
 const HolidayManager: React.FC<HolidayManagerProps> = ({ isOpen, onClose, onChanged }) => {
   const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [form, setForm] = useState({ date: todayYmd(), label: '', type: 'PUBLIC' as Holiday['type'] });
   const [busy, setBusy] = useState(false);
+  const [holidayTypes, setHolidayTypes] = useState<string[]>(FALLBACK_HOLIDAY_TYPES);
+  useEffect(() => {
+    if (!isOpen) return;
+    apiService.getLookups('HOLIDAY_TYPE').then(rows => {
+      const vals = (rows || []).map(r => r.value).filter(Boolean);
+      if (vals.length) setHolidayTypes(vals);
+    }).catch(() => {});
+  }, [isOpen]);
 
   const load = async () => {
     try {
@@ -87,9 +97,7 @@ const HolidayManager: React.FC<HolidayManagerProps> = ({ isOpen, onClose, onChan
           <input required type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} className="px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" />
           <input required type="text" value={form.label} onChange={e => setForm({ ...form, label: e.target.value })} placeholder="Label (e.g. Independence Day)" className="px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" />
           <select value={form.type} onChange={e => setForm({ ...form, type: e.target.value as Holiday['type'] })} className="px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl">
-            <option value="PUBLIC">Public</option>
-            <option value="COMPANY">Company</option>
-            <option value="OPTIONAL">Optional</option>
+            {holidayTypes.map(t => <option key={t} value={t}>{t.charAt(0) + t.slice(1).toLowerCase()}</option>)}
           </select>
         </div>
         <button type="submit" disabled={busy} className="w-full py-3 bg-indigo-600 text-white rounded-2xl font-bold disabled:opacity-50">

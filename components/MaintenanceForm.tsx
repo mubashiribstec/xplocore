@@ -1,6 +1,11 @@
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { InventoryItem, MaintenanceLog } from '../types.ts';
+import { apiService } from '../api.ts';
+
+const FALLBACK_ISSUE_TYPES = [
+  'Hardware Failure', 'Physical Damage', 'Software Corruption', 'Screen Damage', 'Battery Issue'
+];
 
 interface MaintenanceFormProps {
   items: InventoryItem[];
@@ -10,6 +15,13 @@ interface MaintenanceFormProps {
 }
 
 const MaintenanceForm: React.FC<MaintenanceFormProps> = ({ items, onSubmit, initialData, currencySymbol = 'Rs.' }) => {
+  const [issueTypes, setIssueTypes] = useState<string[]>(FALLBACK_ISSUE_TYPES);
+  useEffect(() => {
+    apiService.getLookups('ISSUE_TYPE').then(rows => {
+      const vals = (rows || []).map(r => r.value).filter(Boolean);
+      if (vals.length) setIssueTypes(vals);
+    }).catch(() => {});
+  }, []);
   const [formData, setFormData] = useState({
     itemId:       initialData?.itemId       || '',
     issueType:    initialData?.issueType    || 'Hardware Failure',
@@ -54,11 +66,7 @@ const MaintenanceForm: React.FC<MaintenanceFormProps> = ({ items, onSubmit, init
             value={formData.issueType}
             onChange={(e) => setFormData({ ...formData, issueType: e.target.value })}
           >
-            <option>Hardware Failure</option>
-            <option>Physical Damage</option>
-            <option>Software Corruption</option>
-            <option>Screen Damage</option>
-            <option>Battery Issue</option>
+            {issueTypes.map(t => <option key={t} value={t}>{t}</option>)}
           </select>
         </div>
       </div>

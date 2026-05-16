@@ -1,6 +1,9 @@
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ItemStatus, InventoryItem, LocationRecord, Department } from '../types.ts';
+import { apiService } from '../api.ts';
+
+const FALLBACK_CATEGORIES = ['Computers', 'Networking', 'Peripherals', 'Accessories'];
 
 interface DirectAssetFormProps {
     onSubmit: (item: InventoryItem) => void;
@@ -9,6 +12,16 @@ interface DirectAssetFormProps {
 }
 
 const DirectAssetForm: React.FC<DirectAssetFormProps> = ({ onSubmit, locations, departments }) => {
+    const [categories, setCategories] = useState<string[]>(FALLBACK_CATEGORIES);
+    useEffect(() => {
+        apiService.getLookups('ASSET_CATEGORY')
+            .then(rows => {
+                const vals = (rows || []).map(r => r.value).filter(Boolean);
+                if (vals.length) setCategories(vals);
+            })
+            .catch(() => {});
+    }, []);
+
     const [formData, setFormData] = useState({
         name: '',
         model: '', // New
@@ -90,11 +103,7 @@ const DirectAssetForm: React.FC<DirectAssetFormProps> = ({ onSubmit, locations, 
                         value={formData.category}
                         onChange={e => setFormData({ ...formData, category: e.target.value })}
                     >
-                        <option>Computers</option>
-                        <option>Networking</option>
-                        <option>Peripherals</option>
-                        <option>Accessories</option>
-                        <option>Furniture</option>
+                        {categories.map(c => <option key={c} value={c}>{c}</option>)}
                     </select>
                 </div>
                 <div className="space-y-2">

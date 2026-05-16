@@ -60,6 +60,17 @@ CREATE TABLE IF NOT EXISTS shifts (
   color VARCHAR(50) DEFAULT 'indigo'
 );
 
+CREATE TABLE IF NOT EXISTS lookup_options (
+  id VARCHAR(80) PRIMARY KEY,
+  category VARCHAR(40) NOT NULL,
+  value VARCHAR(100) NOT NULL,
+  label VARCHAR(150) NOT NULL,
+  sort_order INT DEFAULT 0,
+  active BOOLEAN DEFAULT TRUE,
+  color VARCHAR(50),
+  UNIQUE KEY uq_lookup_cat_val (category, value)
+);
+
 CREATE TABLE IF NOT EXISTS employee_documents (
   id VARCHAR(50) PRIMARY KEY,
   employee_id VARCHAR(50) NOT NULL,

@@ -5,6 +5,7 @@ import { SystemSettings, THEME_COLORS } from '../types.ts';
 import { apiService } from '../api.ts';
 import HolidayManager from './HolidayManager.tsx';
 import ShiftManager from './ShiftManager.tsx';
+import LookupManager from './LookupManager.tsx';
 
 interface SettingsModuleProps {
   settings: SystemSettings;
@@ -37,6 +38,7 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
   const [backupBusy, setBackupBusy] = useState(false);
   const [holidayOpen, setHolidayOpen] = useState(false);
   const [shiftOpen, setShiftOpen] = useState(false);
+  const [lookupOpen, setLookupOpen] = useState(false);
   const [restoreBusy, setRestoreBusy] = useState(false);
 
   const themeColor = formData.primary_color || 'indigo';
@@ -419,6 +421,28 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
 
         <div className="bg-white p-8 rounded-[32px] border border-slate-100 shadow-sm">
             <div className="flex items-center gap-4 mb-6">
+                <div className="w-10 h-10 bg-violet-50 text-violet-600 rounded-xl flex items-center justify-center">
+                    <i className="fas fa-list-check"></i>
+                </div>
+                <div>
+                    <h4 className="font-bold text-slate-800">Dropdown options</h4>
+                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Leave types, categories, document types…</p>
+                </div>
+            </div>
+            <p className="text-xs text-slate-500 leading-relaxed mb-4">
+                Add, hide, or rename any dropdown value used across HR and inventory
+                forms — no code changes needed.
+            </p>
+            <button
+                onClick={() => setLookupOpen(true)}
+                className="w-full py-3 bg-slate-50 text-violet-600 rounded-2xl font-bold text-xs hover:bg-violet-50 transition border border-violet-100"
+            >
+                Manage dropdown options
+            </button>
+        </div>
+
+        <div className="bg-white p-8 rounded-[32px] border border-slate-100 shadow-sm">
+            <div className="flex items-center gap-4 mb-6">
                 <div className="w-10 h-10 bg-cyan-50 text-cyan-600 rounded-xl flex items-center justify-center">
                     <i className="fas fa-business-time"></i>
                 </div>
@@ -514,6 +538,10 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
         isOpen={shiftOpen}
         onClose={() => setShiftOpen(false)}
         onChanged={() => { /* shifts read on demand */ }}
+      />
+      <LookupManager
+        isOpen={lookupOpen}
+        onClose={() => setLookupOpen(false)}
       />
     </div>
   );

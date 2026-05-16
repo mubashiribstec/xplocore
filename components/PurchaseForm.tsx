@@ -1,5 +1,8 @@
-import React, { useState } from 'react';
-import { ItemStatus, InventoryItem, Supplier, LocationRecord, Department, PersonalBudget } from '../types.ts';
+import React, { useEffect, useState } from 'react';
+import { ItemStatus, InventoryItem, Supplier, LocationRecord, Department, PersonalBudget, LookupOption } from '../types.ts';
+import { apiService } from '../api.ts';
+
+const FALLBACK_CATEGORIES = ['Computers', 'Networking', 'Peripherals', 'Accessories'];
 
 interface PurchaseFormProps {
   onSubmit: (item: InventoryItem) => void;
@@ -12,6 +15,15 @@ interface PurchaseFormProps {
 }
 
 const PurchaseForm: React.FC<PurchaseFormProps> = ({ onSubmit, suppliers, locations, departments, budgets, initialData, currencySymbol = 'Rs.' }) => {
+  const [categories, setCategories] = useState<string[]>(FALLBACK_CATEGORIES);
+  useEffect(() => {
+    apiService.getLookups('ASSET_CATEGORY')
+      .then(rows => {
+        const vals = (rows || []).map(r => r.value).filter(Boolean);
+        if (vals.length) setCategories(vals);
+      })
+      .catch(() => {});
+  }, []);
   const [formData, setFormData] = useState({
     id: initialData?.id || '',
     name: initialData?.name || '',
@@ -92,10 +104,7 @@ const PurchaseForm: React.FC<PurchaseFormProps> = ({ onSubmit, suppliers, locati
             value={formData.category}
             onChange={e => setFormData({...formData, category: e.target.value})}
           >
-            <option>Computers</option>
-            <option>Networking</option>
-            <option>Peripherals</option>
-            <option>Accessories</option>
+            {categories.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
         </div>
         <div className="space-y-2">

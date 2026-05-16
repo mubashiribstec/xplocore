@@ -9,7 +9,7 @@ interface Props {
   currentUser: User;
 }
 
-const TYPES = ['CONTRACT', 'NID', 'PASSPORT', 'CERTIFICATE', 'OFFER_LETTER', 'OTHER'];
+const FALLBACK_TYPES = ['CONTRACT', 'NID', 'PASSPORT', 'CERTIFICATE', 'OFFER_LETTER', 'OTHER'];
 
 const fmtSize = (b: number) => {
   if (!b) return '0 B';
@@ -22,6 +22,16 @@ const EmployeeDocumentsPanel: React.FC<Props> = ({ employeeId, currentUser }) =>
   const [docs, setDocs] = useState<EmployeeDocument[]>([]);
   const [busy, setBusy] = useState(false);
   const [docType, setDocType] = useState('CONTRACT');
+  const [docTypes, setDocTypes] = useState<string[]>(FALLBACK_TYPES);
+  useEffect(() => {
+    apiService.getLookups('DOC_TYPE').then(rows => {
+      const vals = (rows || []).map(r => r.value).filter(Boolean);
+      if (vals.length) {
+        setDocTypes(vals);
+        setDocType(prev => vals.includes(prev) ? prev : vals[0]);
+      }
+    }).catch(() => {});
+  }, []);
 
   const canEdit = currentUser.role === 'ADMIN' || currentUser.role === 'HR';
 
@@ -77,7 +87,7 @@ const EmployeeDocumentsPanel: React.FC<Props> = ({ employeeId, currentUser }) =>
         <div className="flex items-center gap-2">
           <label className="text-[10px] font-bold text-slate-400 uppercase">Type</label>
           <select value={docType} onChange={e => setDocType(e.target.value)} className="px-2 py-1 bg-white border border-slate-100 rounded text-xs">
-            {TYPES.map(t => <option key={t} value={t}>{t.replace('_', ' ')}</option>)}
+            {docTypes.map(t => <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>)}
           </select>
           <p className="text-[10px] text-slate-400">PDF / DOC / image · max 10 MB</p>
         </div>

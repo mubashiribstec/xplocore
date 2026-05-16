@@ -206,6 +206,12 @@ export const apiService = {
   async saveLeaveBalance(b: Omit<LeaveBalance, 'id'>) { return this.post('leave-balances', b); },
   async getHolidays(): Promise<import('./types.ts').Holiday[]> { return this.get('holidays'); },
   async getShifts(): Promise<import('./types.ts').Shift[]> { return this.get('shifts'); },
+  async getLookups(category?: string): Promise<import('./types.ts').LookupOption[]> {
+    const all = await this.get<import('./types.ts').LookupOption>('lookup_options');
+    const list = (all || []).filter(o => !!o.active || o.active === undefined as any);
+    const filtered = category ? list.filter(o => o.category === category) : list;
+    return filtered.sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+  },
 
   // --- Employee documents ---
   async getEmployeeDocuments(empId: string): Promise<import('./types.ts').EmployeeDocument[]> {

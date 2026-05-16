@@ -429,6 +429,60 @@ const initializeDb = async () => {
       UNIQUE KEY uq_holiday_date (date)
     )`);
 
+    // Admin-managed enums (categories, leave types, document types, etc.)
+    // Every form that used to hardcode a dropdown now reads from this table
+    // so the admin can add / disable values without changing code.
+    await conn.query(`CREATE TABLE IF NOT EXISTS lookup_options (
+      id VARCHAR(80) PRIMARY KEY,
+      category VARCHAR(40) NOT NULL,
+      value VARCHAR(100) NOT NULL,
+      label VARCHAR(150) NOT NULL,
+      sort_order INT DEFAULT 0,
+      active BOOLEAN DEFAULT TRUE,
+      color VARCHAR(50),
+      UNIQUE KEY uq_lookup_cat_val (category, value)
+    )`);
+    await conn.query('CREATE INDEX IF NOT EXISTS idx_lookup_active ON lookup_options (category, active, sort_order)').catch(() => {});
+
+    // Seed defaults (INSERT IGNORE so admin edits are preserved across restarts).
+    const seedLookups = [
+      ['LEAVE_TYPE',     'VACATION',          'Vacation',           1, 'indigo'],
+      ['LEAVE_TYPE',     'SICK',              'Sick Leave',         2, 'rose'],
+      ['LEAVE_TYPE',     'CASUAL',            'Casual Leave',       3, 'amber'],
+      ['LEAVE_TYPE',     'OTHER',             'Other',              4, 'slate'],
+
+      ['ASSET_CATEGORY', 'Computers',         'Computers',          1, 'indigo'],
+      ['ASSET_CATEGORY', 'Peripherals',       'Peripherals',        2, 'cyan'],
+      ['ASSET_CATEGORY', 'Networking',        'Networking',         3, 'emerald'],
+      ['ASSET_CATEGORY', 'Accessories',       'Accessories',        4, 'amber'],
+      ['ASSET_CATEGORY', 'Furniture',         'Furniture',          5, 'slate'],
+      ['ASSET_CATEGORY', 'Kit',               'Kit (bundle)',       6, 'violet'],
+
+      ['ISSUE_TYPE',     'Hardware Failure',  'Hardware Failure',   1, 'rose'],
+      ['ISSUE_TYPE',     'Physical Damage',   'Physical Damage',    2, 'rose'],
+      ['ISSUE_TYPE',     'Software Corruption','Software Corruption', 3, 'amber'],
+      ['ISSUE_TYPE',     'Screen Damage',     'Screen Damage',      4, 'amber'],
+      ['ISSUE_TYPE',     'Battery Issue',     'Battery Issue',      5, 'amber'],
+
+      ['DOC_TYPE',       'CONTRACT',          'Contract',           1, 'indigo'],
+      ['DOC_TYPE',       'NID',               'National ID',        2, 'blue'],
+      ['DOC_TYPE',       'PASSPORT',          'Passport',           3, 'blue'],
+      ['DOC_TYPE',       'CERTIFICATE',       'Certificate',        4, 'emerald'],
+      ['DOC_TYPE',       'OFFER_LETTER',      'Offer Letter',       5, 'amber'],
+      ['DOC_TYPE',       'OTHER',             'Other',              6, 'slate'],
+
+      ['HOLIDAY_TYPE',   'PUBLIC',            'Public',             1, 'rose'],
+      ['HOLIDAY_TYPE',   'COMPANY',           'Company',            2, 'amber'],
+      ['HOLIDAY_TYPE',   'OPTIONAL',          'Optional',           3, 'slate']
+    ];
+    for (const [category, value, label, ord, color] of seedLookups) {
+      const id = `${category}-${value}`.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80);
+      await conn.query(
+        'INSERT IGNORE INTO lookup_options (id, category, value, label, sort_order, active, color) VALUES (?, ?, ?, ?, ?, 1, ?)',
+        [id, category, value, label, ord, color]
+      );
+    }
+
     // leave_balances also gets employee_id so non-account staff can have allotments.
     await conn.query("ALTER TABLE leave_balances ADD COLUMN employee_id VARCHAR(50)").catch(() => {});
 
@@ -1291,7 +1345,8 @@ const BACKUPABLE_TABLES = [
   'settings','users','employees','items','departments','attendance',
   'leave_requests','leave_balances','roles','notifications','budgets',
   'gate_passes','movements','suppliers','maintenance_logs','licenses',
-  'salary_history','attendance_delete_requests','audit_logs','holidays','shifts'
+  'salary_history','attendance_delete_requests','audit_logs','holidays','shifts',
+  'lookup_options'
 ];
 
 apiRouter.get('/backup', async (req, res) => {
@@ -1524,7 +1579,8 @@ const SEARCHABLE_COLUMNS = {
   salary_history: ['employee_name', 'month_year'],
   attendance_delete_requests: ['requested_by', 'status'],
   holidays: ['label', 'type'],
-  shifts: ['label']
+  shifts: ['label'],
+  lookup_options: ['category', 'value', 'label']
 };
 
 // --- Generic CRUD with pagination, search, and audit logging ---
@@ -1532,7 +1588,8 @@ const modules = [
   'departments', 'employees', 'users', 'roles', 'attendance',
   'leave_requests', 'items', 'budgets', 'gate_passes',
   'movements', 'suppliers', 'maintenance_logs', 'licenses',
-  'salary_history', 'attendance_delete_requests', 'holidays', 'shifts'
+  'salary_history', 'attendance_delete_requests', 'holidays', 'shifts',
+  'lookup_options'
 ];
 
 modules.forEach(m => {

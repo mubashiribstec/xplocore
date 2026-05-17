@@ -953,6 +953,27 @@ apiRouter.get('/me', async (req, res) => {
   finally { if (conn) conn.release(); }
 });
 
+apiRouter.post('/me', writeLimiter, async (req, res) => {
+  // Self-service profile update: every authenticated user can edit a small
+  // safe subset of their own row. Role / department / shift / is_active stay
+  // admin-only via the regular /users POST.
+  const SAFE_FIELDS = ['full_name', 'email'];
+  const payload = {};
+  for (const k of SAFE_FIELDS) {
+    if (k in (req.body || {})) payload[k] = req.body[k];
+  }
+  if (Object.keys(payload).length === 0) return res.json({ success: true });
+  let conn;
+  try {
+    conn = await pool.getConnection();
+    const set = Object.keys(payload).map(k => `\`${k}\` = ?`).join(', ');
+    await conn.query(`UPDATE users SET ${set} WHERE id = ?`, [...Object.values(payload), req.user.id]);
+    await logAudit(req.user.id, 'UPDATE', 'users', req.user.id);
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+  finally { if (conn) conn.release(); }
+});
+
 apiRouter.post('/refresh', (req, res) => {
   // Re-sign a fresh token from the current claims. Valid only if the request
   // itself carried a still-valid bearer token (authMiddleware already enforced that).

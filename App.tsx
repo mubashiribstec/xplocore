@@ -23,6 +23,7 @@ import PageSkeleton from './components/Skeleton.tsx';
 import OrgChart from './components/OrgChart.tsx';
 import ReorderSuggestions from './components/ReorderSuggestions.tsx';
 import KitsModule from './components/KitsModule.tsx';
+import SelfProfileModal from './components/SelfProfileModal.tsx';
 
 // Inventory Components
 import Dashboard from './components/Dashboard.tsx';
@@ -90,6 +91,7 @@ const App: React.FC = () => {
   const [isActivating, setIsActivating] = useState(false);
   const [activationKey, setActivationKey] = useState('');
   const [showChangePassword, setShowChangePassword] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   // Modal States
@@ -482,6 +484,7 @@ const App: React.FC = () => {
         setActiveTab={setActiveTab}
         onLogout={handleLogout}
         onChangePassword={() => setShowChangePassword(true)}
+        onEditProfile={() => setShowProfile(true)}
         permissions={currentRole?.permissions?.split(',') || []}
         appName={settings.software_name}
         themeColor={settings.primary_color}
@@ -593,6 +596,14 @@ const App: React.FC = () => {
               setCurrentUser(refreshed);
             } catch (_) {}
           }}
+        />
+      )}
+
+      {showProfile && (
+        <SelfProfileModal
+          user={currentUser}
+          onClose={() => setShowProfile(false)}
+          onSaved={(u) => { setCurrentUser(u); setShowProfile(false); }}
         />
       )}
     </div>

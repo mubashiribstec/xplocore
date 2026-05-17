@@ -78,6 +78,9 @@ export const apiService = {
     localStorage.setItem('smartstock_user', JSON.stringify(user));
     return user;
   },
+  async updateMe(patch: Partial<Pick<User, 'full_name' | 'email'>>) {
+    return this.post('me', patch);
+  },
 
   async refreshToken(): Promise<string> {
     const res = await fetch(`${API_BASE}/refresh`, {

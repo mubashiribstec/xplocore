@@ -666,6 +666,17 @@ const initializeDb = async () => {
     await conn.query('CREATE INDEX IF NOT EXISTS idx_audit_logs_user ON audit_logs (user_id, timestamp)').catch(() => {});
     await conn.query('CREATE INDEX IF NOT EXISTS idx_salary_history_emp ON salary_history (employee_id, payment_date)').catch(() => {});
     await conn.query('CREATE INDEX IF NOT EXISTS idx_movements_date ON movements (date)').catch(() => {});
+    // Cross-module joins / filters introduced in later phases.
+    await conn.query('CREATE INDEX IF NOT EXISTS idx_items_budget ON items (budget_id)').catch(() => {});
+    await conn.query('CREATE INDEX IF NOT EXISTS idx_items_kit_parent ON items (kit_parent_id)').catch(() => {});
+    await conn.query('CREATE INDEX IF NOT EXISTS idx_items_category ON items (category)').catch(() => {});
+    await conn.query('CREATE INDEX IF NOT EXISTS idx_attendance_employee_date ON attendance (employee_id, date)').catch(() => {});
+    await conn.query('CREATE INDEX IF NOT EXISTS idx_leave_requests_employee ON leave_requests (employee_id, status)').catch(() => {});
+    await conn.query('CREATE INDEX IF NOT EXISTS idx_emp_docs_employee ON employee_documents (employee_id, uploaded_at)').catch(() => {});
+    await conn.query('CREATE INDEX IF NOT EXISTS idx_users_email ON users (email)').catch(() => {});
+    await conn.query('CREATE INDEX IF NOT EXISTS idx_employees_email ON employees (email)').catch(() => {});
+    await conn.query('CREATE INDEX IF NOT EXISTS idx_employees_dept ON employees (department)').catch(() => {});
+    await conn.query('CREATE INDEX IF NOT EXISTS idx_holidays_date ON holidays (date)').catch(() => {});
 
     // Load settings
     const rows = await conn.query("SELECT * FROM settings WHERE id = 'GLOBAL'");
@@ -1747,6 +1758,16 @@ modules.forEach(m => {
       const keys = Object.keys(data);
       if (keys.length === 0) return res.status(400).json({ error: 'No fields provided' });
 
+      // Snapshot the previous budget link on items so we can recompute both
+      // budgets when an item is reassigned from one budget to another.
+      let priorBudgetId = null;
+      if (m === 'items' && data.id) {
+        try {
+          const r = await conn.query('SELECT budget_id FROM items WHERE id = ?', [data.id]);
+          priorBudgetId = r[0]?.budget_id || null;
+        } catch (_) {}
+      }
+
       // If password was omitted on a users upsert, REPLACE INTO would clobber it
       // with NULL. Detect that case and use an UPDATE-on-duplicate-key style.
       let result;
@@ -1762,9 +1783,12 @@ modules.forEach(m => {
         result = await conn.query(sql, Object.values(data));
       }
 
-      // Auto-deduct from the linked budget when items are upserted.
-      if (m === 'items' && data.budget_id) {
-        await recomputeBudgetSpent(conn, data.budget_id);
+      // Keep budgets.spent_amount consistent on insert / update / detach.
+      if (m === 'items') {
+        if (data.budget_id) await recomputeBudgetSpent(conn, data.budget_id);
+        if (priorBudgetId && priorBudgetId !== data.budget_id) {
+          await recomputeBudgetSpent(conn, priorBudgetId);
+        }
       }
 
       await logAudit(req.user?.id, 'UPSERT', m, data.id || result.insertId);
@@ -1806,6 +1830,15 @@ modules.forEach(m => {
         await conn.query('UPDATE attendance       SET employee_id = NULL WHERE employee_id = ?', [req.params.id]).catch(() => {});
         await conn.query('UPDATE leave_requests   SET employee_id = NULL WHERE employee_id = ?', [req.params.id]).catch(() => {});
         await conn.query('UPDATE leave_balances   SET employee_id = NULL WHERE employee_id = ?', [req.params.id]).catch(() => {});
+        await conn.query('DELETE FROM employee_documents WHERE employee_id = ?', [req.params.id]).catch(() => {});
+      }
+      if (m === 'budgets') {
+        // Detach items pointing at this budget so the dropdown doesn't keep a stale link.
+        await conn.query('UPDATE items SET budget_id = NULL WHERE budget_id = ?', [req.params.id]).catch(() => {});
+      }
+      if (m === 'shifts') {
+        // Users assigned to this shift fall back to the org default.
+        await conn.query('UPDATE users SET shift_id = NULL WHERE shift_id = ?', [req.params.id]).catch(() => {});
       }
       if (m === 'items' && prevBudgetId) {
         await recomputeBudgetSpent(conn, prevBudgetId);

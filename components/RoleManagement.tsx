@@ -1,8 +1,8 @@
 
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import toast from 'react-hot-toast';
-import { Role, PERMISSION_GROUPS } from '../types.ts';
+import { Role, PERMISSION_GROUPS, LookupOption } from '../types.ts';
 import { apiService } from '../api.ts';
 
 const PROTECTED_ROLES = ['ADMIN', 'HR', 'MANAGER', 'TEAM_LEAD', 'STAFF'];
@@ -20,9 +20,28 @@ const COLORS = [
 
 const RoleManagement: React.FC = () => {
   const [roles, setRoles] = useState<Role[]>([]);
+  const [customPerms, setCustomPerms] = useState<LookupOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [editingRole, setEditingRole] = useState<Role | null>(null);
   const [isCreating, setIsCreating] = useState(false);
+
+  // Merge the built-in groups with any admin-defined permission keys
+  // (lookup_options where category = 'PERMISSION_KEY').
+  const allGroups = useMemo<Record<string, Array<{ key: string; label: string; desc: string }>>>(() => {
+    const merged: Record<string, Array<{ key: string; label: string; desc: string }>> = {
+      ...Object.fromEntries(
+        Object.entries(PERMISSION_GROUPS).map(([g, perms]) => [g, [...perms]])
+      )
+    };
+    if (customPerms.length > 0) {
+      merged['Custom'] = customPerms.map(o => ({
+        key: o.value,
+        label: o.label,
+        desc: 'Admin-defined permission'
+      }));
+    }
+    return merged;
+  }, [customPerms]);
   const [formData, setFormData] = useState({
     id: '',
     label: '',
@@ -45,6 +64,7 @@ const RoleManagement: React.FC = () => {
 
   useEffect(() => {
     fetchRoles();
+    apiService.getLookups('PERMISSION_KEY').then(setCustomPerms).catch(() => {});
   }, []);
 
   const handleEdit = (role: Role) => {
@@ -282,7 +302,7 @@ const RoleManagement: React.FC = () => {
                   
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                     {/* // Fixed the error by explicitly typing the iteration results */}
-                    {Object.entries(PERMISSION_GROUPS).map(([group, perms]: [string, any[]]) => (
+                    {Object.entries(allGroups).map(([group, perms]: [string, any[]]) => (
                       <div key={group} className="space-y-4">
                         <div className="flex items-center gap-2 pb-2 border-b border-slate-50">
                           <span className="w-1.5 h-4 bg-indigo-500 rounded-full"></span>

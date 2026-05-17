@@ -10,7 +10,8 @@ const CATEGORY_LABELS: Record<LookupCategory, string> = {
   ASSET_CATEGORY: 'Asset categories',
   ISSUE_TYPE: 'Maintenance issue types',
   DOC_TYPE: 'Employee document types',
-  HOLIDAY_TYPE: 'Holiday types'
+  HOLIDAY_TYPE: 'Holiday types',
+  PERMISSION_KEY: 'Custom permission keys'
 };
 
 interface LookupManagerProps {

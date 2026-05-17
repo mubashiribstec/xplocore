@@ -156,7 +156,8 @@ export const LOOKUP_CATEGORIES = [
   'ASSET_CATEGORY',
   'ISSUE_TYPE',
   'DOC_TYPE',
-  'HOLIDAY_TYPE'
+  'HOLIDAY_TYPE',
+  'PERMISSION_KEY'
 ] as const;
 export type LookupCategory = typeof LOOKUP_CATEGORIES[number];
 

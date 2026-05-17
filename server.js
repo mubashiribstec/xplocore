@@ -9,6 +9,7 @@ const rateLimit = require('express-rate-limit');
 const nodemailer = require('nodemailer');
 const multer = require('multer');
 const fs = require('fs');
+const ExcelJS = require('exceljs');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -1312,18 +1313,84 @@ const parseCsv = (text) => {
   return { headers, rows };
 };
 
-apiRouter.post('/:module/import', writeLimiter, async (req, res) => {
+// Memory storage for spreadsheet imports — small files (we cap below) so we
+// don't want the disk write overhead of multer.diskStorage.
+const uploadSheet = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 } // 5 MB
+});
+
+const parseXlsxBuffer = async (buf) => {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buf);
+  const ws = wb.worksheets[0];
+  if (!ws) return { headers: [], rows: [] };
+  const headerRow = ws.getRow(1);
+  const headers = [];
+  // ExcelJS uses 1-based column indexing.
+  headerRow.eachCell({ includeEmpty: false }, (cell, col) => {
+    headers[col - 1] = String(cell.value ?? '').trim();
+  });
+  const rows = [];
+  ws.eachRow({ includeEmpty: false }, (row, idx) => {
+    if (idx === 1) return; // skip header
+    const obj = {};
+    headers.forEach((h, i) => {
+      if (!h) return;
+      let v = row.getCell(i + 1).value;
+      // Normalise common ExcelJS cell types.
+      if (v && typeof v === 'object') {
+        if ('text' in v) v = v.text;                  // rich text
+        else if ('result' in v) v = v.result;         // formula result
+        else if (v instanceof Date) v = v.toISOString().slice(0, 10);
+        else v = String(v);
+      }
+      obj[h] = v ?? '';
+    });
+    if (Object.values(obj).some(x => x !== '' && x !== null && x !== undefined)) {
+      rows.push(obj);
+    }
+  });
+  return { headers, rows };
+};
+
+apiRouter.post('/:module/import', writeLimiter, (req, res, next) => {
+  // Accept multipart (Excel/CSV file) OR a JSON body with a `csv` string.
+  const ct = req.headers['content-type'] || '';
+  if (ct.startsWith('multipart/form-data')) {
+    uploadSheet.single('file')(req, res, err => err ? res.status(400).json({ error: err.message }) : next());
+  } else {
+    next();
+  }
+}, async (req, res) => {
   if (req.user.role !== 'ADMIN') return res.status(403).json({ error: 'Admin access required' });
   const { module } = req.params;
   if (!IMPORTABLE_MODULES.has(module)) return res.status(404).json({ error: 'Module not importable' });
-  const { csv } = req.body || {};
-  if (!csv) return res.status(400).json({ error: 'csv body field required' });
 
-  const { headers, rows } = parseCsv(csv);
-  if (!headers.length || !rows.length) return res.status(400).json({ error: 'No data rows found' });
-  if (!headers.includes('id') && module !== 'users') {
-    // we'll auto-generate id below
+  let headers = [], rows = [];
+  try {
+    if (req.file) {
+      // Detect by mimetype / extension. Excel first, fall back to CSV.
+      const name = (req.file.originalname || '').toLowerCase();
+      const mime = req.file.mimetype || '';
+      const isExcel = mime.includes('spreadsheetml') ||
+                      mime.includes('ms-excel') ||
+                      name.endsWith('.xlsx') || name.endsWith('.xlsm') || name.endsWith('.xls');
+      if (isExcel) {
+        ({ headers, rows } = await parseXlsxBuffer(req.file.buffer));
+      } else {
+        ({ headers, rows } = parseCsv(req.file.buffer.toString('utf8')));
+      }
+    } else {
+      const { csv } = req.body || {};
+      if (!csv) return res.status(400).json({ error: 'csv body field or file upload required' });
+      ({ headers, rows } = parseCsv(csv));
+    }
+  } catch (e) {
+    return res.status(400).json({ error: `Could not parse import: ${e.message}` });
   }
+
+  if (!headers.length || !rows.length) return res.status(400).json({ error: 'No data rows found' });
 
   let conn;
   let inserted = 0, failed = 0; const errors = [];

@@ -311,10 +311,28 @@ export const apiService = {
     return res.json();
   },
 
-  // --- CSV import (admin) ---
-  async importCsv(module: string, csv: string): Promise<{ inserted: number; failed: number; errors: string[] }> {
-    return this.post(`${module}/import`, { csv });
+  // --- Bulk import (admin) ---
+  // Accepts either raw CSV text (small JSON payload) or a File (CSV / Excel).
+  async importSpreadsheet(module: string, source: string | File): Promise<{ inserted: number; failed: number; errors: string[] }> {
+    if (typeof source === 'string') {
+      return this.post(`${module}/import`, { csv: source });
+    }
+    const form = new FormData();
+    form.append('file', source);
+    const token = getToken();
+    const res = await fetch(`${API_BASE}/${encodeURIComponent(module)}/import`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      body: form
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || `Import failed (${res.status})`);
+    }
+    return res.json();
   },
+  // Back-compat alias.
+  async importCsv(module: string, csv: string) { return this.importSpreadsheet(module, csv); },
 
   // --- JSON backup / restore ---
   async downloadBackup(): Promise<void> {

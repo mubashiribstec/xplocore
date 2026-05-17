@@ -89,11 +89,14 @@ const GenericListView: React.FC<GenericListViewProps> = ({
     if (!module) return;
     setImporting(true);
     try {
-      const text = await file.text();
-      const r = await apiService.importCsv(module, text);
+      // Pass the File directly: the server handles both CSV text and .xlsx
+      // binary via the same endpoint. Small CSVs still go through as JSON
+      // when the caller chooses; we use multipart here because it works for
+      // both formats without extra logic.
+      const r = await apiService.importSpreadsheet(module, file);
       if (r.failed > 0) {
         toast(`${r.inserted} imported, ${r.failed} failed`, { icon: '⚠️' });
-        if (r.errors?.length) console.warn('CSV import errors:', r.errors);
+        if (r.errors?.length) console.warn('Import errors:', r.errors);
       } else {
         toast.success(`${r.inserted} rows imported`);
       }
@@ -206,7 +209,7 @@ const GenericListView: React.FC<GenericListViewProps> = ({
                 {importing ? <i className="fas fa-spinner animate-spin"></i> : <i className="fas fa-file-import"></i>}
                 <input
                   type="file"
-                  accept=".csv,text/csv"
+                  accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
                   disabled={importing}
                   className="hidden"
                   onChange={e => { const f = e.target.files?.[0]; if (f) handleImport(f); e.target.value = ''; }}

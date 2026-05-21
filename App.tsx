@@ -320,6 +320,15 @@ const App: React.FC = () => {
 
   const handleSaveGeneric = async (data: any) => {
     try {
+      // Guard: this handler is meant to be called from inside the global
+      // mgmtModal flow. If a child component calls it without first opening
+      // the modal, mgmtModal.type would still hold the initial 'Employee'
+      // value (or worse, a stale value from a previous interaction) and we'd
+      // route the wrong shape at the wrong table. Refuse instead of doing
+      // a silent misroute.
+      if (!mgmtModal.open || !mgmtModal.type) {
+        throw new Error('Save context missing — open the form via the modal flow.');
+      }
       const store = STORE_NAME[mgmtModal.type] ?? mgmtModal.type.toLowerCase();
       await apiService.genericSave(store, data);
       setMgmtModal({ ...mgmtModal, open: false });
@@ -389,7 +398,7 @@ const App: React.FC = () => {
       // Inventory Modules
       case 'dashboard': return <Dashboard stats={dashboardStats} movements={movements} items={items} onFullAudit={() => setActiveTab('movements')} onCheckIn={() => setActiveTab('attendance')} onManageDepartments={() => setActiveTab('departments')} themeColor={settings.primary_color} />;
       case 'items': return <InventoryTable items={inventoryItems} onUpdate={fetchCoreData} onEdit={(i) => setMgmtModal({ open: true, type: 'Purchase', data: i })} onView={(i) => setViewModal({ open: true, type: 'Details', data: i })} onAddAsset={() => setMgmtModal({ open: true, type: 'AssetEntry' })} onAssign={(i) => setMgmtModal({ open: true, type: 'Assignment', data: i })} onDispose={(i) => setMgmtModal({ open: true, type: 'Dispose', data: i })} themeColor={settings.primary_color} currencySymbol={settings.currency_symbol} />;
-      case 'purchases': return <PurchaseModule items={items} onUpdate={fetchCoreData} onAdd={(i) => handleSaveGeneric(i)} budgets={budgets} departments={departments} suppliers={suppliers} currencySymbol={settings.currency_symbol} />;
+      case 'purchases': return <PurchaseModule items={items} onUpdate={fetchCoreData} budgets={budgets} departments={departments} suppliers={suppliers} currencySymbol={settings.currency_symbol} />;
       case 'reorder': return <ReorderSuggestions items={items} suppliers={suppliers} settings={settings} themeColor={settings.primary_color} onCreatePurchase={(seed) => setMgmtModal({ open: true, type: 'Purchase', data: seed })} />;
       case 'kits': return <KitsModule items={items} settings={settings} themeColor={settings.primary_color} onUpdate={fetchCoreData} />;
       case 'movements': return <GenericListView title="Transaction Ledger" icon="fa-exchange-alt" items={movements} columns={['date', 'item', 'from', 'to', 'employee', 'status']} />;

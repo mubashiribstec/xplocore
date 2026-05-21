@@ -1,6 +1,8 @@
 
 import React, { useState } from 'react';
+import toast from 'react-hot-toast';
 import { InventoryItem, ItemStatus, PersonalBudget, Department, Supplier } from '../types.ts';
+import { apiService } from '../api.ts';
 import GenericListView from './GenericListView.tsx';
 import Modal from './Modal.tsx';
 import PurchaseForm from './PurchaseForm.tsx';
@@ -8,14 +10,17 @@ import PurchaseForm from './PurchaseForm.tsx';
 interface PurchaseModuleProps {
     items: InventoryItem[];
     onUpdate: () => void;
-    onAdd: (item: InventoryItem) => void;
+    /** Optional override. By default the module saves directly to /items. */
+    onAdd?: (item: InventoryItem) => void;
     budgets: PersonalBudget[];
     departments: Department[];
     suppliers: Supplier[];
+    currencySymbol?: string;
 }
 
-const PurchaseModule: React.FC<PurchaseModuleProps> = ({ items, onUpdate, onAdd, budgets, departments, suppliers }) => {
+const PurchaseModule: React.FC<PurchaseModuleProps> = ({ items, onUpdate, onAdd, budgets, departments, suppliers, currencySymbol = 'Rs.' }) => {
     const [isModalOpen, setIsModalOpen] = useState(false);
+    const [saving, setSaving] = useState(false);
 
     // Filter only items with status PURCHASED
     const purchasedItems = items.filter(i => i.status === ItemStatus.PURCHASED);
@@ -25,11 +30,28 @@ const PurchaseModule: React.FC<PurchaseModuleProps> = ({ items, onUpdate, onAdd,
         new Date(b.purchaseDate).getTime() - new Date(a.purchaseDate).getTime()
     );
 
-    const handlePurchaseSubmit = (newItem: InventoryItem) => {
-        // Force status to PURCHASED for new purchases in this module
-        const itemWithStatus = { ...newItem, status: ItemStatus.PURCHASED };
-        onAdd(itemWithStatus);
-        setIsModalOpen(false);
+    const handlePurchaseSubmit = async (newItem: InventoryItem) => {
+        if (saving) return;
+        // We know exactly which table this targets: items. Save directly so
+        // we don't depend on the parent's modal state (a previous bug routed
+        // purchases at the `employees` table whenever the global mgmtModal
+        // hadn't been touched yet).
+        const itemWithStatus: InventoryItem = { ...newItem, status: ItemStatus.PURCHASED };
+        setSaving(true);
+        try {
+            if (onAdd) {
+                onAdd(itemWithStatus);
+            } else {
+                await apiService.genericSave('items', itemWithStatus);
+                toast.success('Purchase recorded');
+                onUpdate();
+            }
+            setIsModalOpen(false);
+        } catch (err: any) {
+            toast.error(err.message || 'Save failed');
+        } finally {
+            setSaving(false);
+        }
     };
 
     return (
@@ -67,7 +89,8 @@ const PurchaseModule: React.FC<PurchaseModuleProps> = ({ items, onUpdate, onAdd,
                         suppliers={suppliers}
                         locations={[]}
                         departments={departments}
-                        budgets={budgets} // Pass budgets here
+                        budgets={budgets}
+                        currencySymbol={currencySymbol}
                     />
                 </Modal>
             )}

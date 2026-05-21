@@ -76,6 +76,21 @@ CREATE TABLE IF NOT EXISTS lookup_options (
   UNIQUE KEY uq_lookup_cat_val (category, value)
 );
 
+CREATE TABLE IF NOT EXISTS announcements (
+  id VARCHAR(50) PRIMARY KEY,
+  title VARCHAR(255) NOT NULL,
+  body TEXT,
+  type VARCHAR(20) DEFAULT 'GENERAL',
+  audience VARCHAR(20) DEFAULT 'ALL',
+  audience_value VARCHAR(100),
+  pinned BOOLEAN DEFAULT FALSE,
+  posted_by VARCHAR(50),
+  posted_by_name VARCHAR(100),
+  posted_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  expires_at DATETIME,
+  color VARCHAR(50) DEFAULT 'indigo'
+);
+
 CREATE TABLE IF NOT EXISTS employee_documents (
   id VARCHAR(50) PRIMARY KEY,
   employee_id VARCHAR(50) NOT NULL,

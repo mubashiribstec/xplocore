@@ -151,6 +151,21 @@ export interface LookupOption {
   color?: string;
 }
 
+export interface Announcement {
+  id: string;
+  title: string;
+  body: string;
+  type: 'GENERAL' | 'POLICY' | 'UPDATE' | 'EVENT' | string;
+  audience?: 'ALL' | 'DEPT' | 'ROLE' | string;
+  audience_value?: string;
+  pinned?: boolean;
+  posted_by?: string;
+  posted_by_name?: string;
+  posted_at: string;
+  expires_at?: string;
+  color?: string;
+}
+
 export const LOOKUP_CATEGORIES = [
   'LEAVE_TYPE',
   'ASSET_CATEGORY',

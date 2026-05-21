@@ -461,6 +461,24 @@ const initializeDb = async () => {
     )`);
     await conn.query('CREATE INDEX IF NOT EXISTS idx_lookup_active ON lookup_options (category, active, sort_order)').catch(() => {});
 
+    // Company-wide announcements (admin + HR can post; everyone reads).
+    await conn.query(`CREATE TABLE IF NOT EXISTS announcements (
+      id VARCHAR(50) PRIMARY KEY,
+      title VARCHAR(255) NOT NULL,
+      body TEXT,
+      type VARCHAR(20) DEFAULT 'GENERAL',
+      audience VARCHAR(20) DEFAULT 'ALL',
+      audience_value VARCHAR(100),
+      pinned BOOLEAN DEFAULT FALSE,
+      posted_by VARCHAR(50),
+      posted_by_name VARCHAR(100),
+      posted_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      expires_at DATETIME,
+      color VARCHAR(50) DEFAULT 'indigo'
+    )`);
+    await conn.query('CREATE INDEX IF NOT EXISTS idx_announcements_posted ON announcements (posted_at)').catch(() => {});
+    await conn.query('CREATE INDEX IF NOT EXISTS idx_announcements_expires ON announcements (expires_at)').catch(() => {});
+
     // Seed defaults (INSERT IGNORE so admin edits are preserved across restarts).
     const seedLookups = [
       ['LEAVE_TYPE',     'VACATION',          'Vacation',           1, 'indigo'],
@@ -1463,7 +1481,7 @@ const BACKUPABLE_TABLES = [
   'leave_requests','leave_balances','roles','notifications','budgets',
   'gate_passes','movements','suppliers','maintenance_logs','licenses',
   'salary_history','attendance_delete_requests','audit_logs','holidays','shifts',
-  'lookup_options'
+  'lookup_options', 'announcements'
 ];
 
 apiRouter.get('/backup', async (req, res) => {
@@ -1697,7 +1715,8 @@ const SEARCHABLE_COLUMNS = {
   attendance_delete_requests: ['requested_by', 'status'],
   holidays: ['label', 'type'],
   shifts: ['label'],
-  lookup_options: ['category', 'value', 'label']
+  lookup_options: ['category', 'value', 'label'],
+  announcements: ['title', 'body', 'type']
 };
 
 // --- Generic CRUD with pagination, search, and audit logging ---
@@ -1706,7 +1725,7 @@ const modules = [
   'leave_requests', 'items', 'budgets', 'gate_passes',
   'movements', 'suppliers', 'maintenance_logs', 'licenses',
   'salary_history', 'attendance_delete_requests', 'holidays', 'shifts',
-  'lookup_options'
+  'lookup_options', 'announcements'
 ];
 
 modules.forEach(m => {
@@ -1774,6 +1793,15 @@ modules.forEach(m => {
         if ('force_password_change' in data)
           data.force_password_change = data.force_password_change ? 1 : 0;
       }
+      if (m === 'announcements') {
+        // Only ADMIN and HR may post / edit announcements.
+        if (req.user.role !== 'ADMIN' && req.user.role !== 'HR')
+          return res.status(403).json({ error: 'HR or admin access required' });
+        // Stamp the author server-side so a client can't forge it.
+        data.posted_by = req.user.id;
+        data.posted_by_name = data.posted_by_name || req.user.username || '';
+        if ('pinned' in data) data.pinned = data.pinned ? 1 : 0;
+      }
 
       conn = await pool.getConnection();
       const keys = Object.keys(data);
@@ -1827,6 +1855,10 @@ modules.forEach(m => {
           return res.status(403).json({ error: 'Admin access required' });
         if (req.params.id === req.user.id)
           return res.status(400).json({ error: 'You cannot delete your own account' });
+      }
+      if (m === 'announcements') {
+        if (req.user.role !== 'ADMIN' && req.user.role !== 'HR')
+          return res.status(403).json({ error: 'HR or admin access required' });
       }
       conn = await pool.getConnection();
       // For items, capture the budget_id before delete so we can re-sum it.

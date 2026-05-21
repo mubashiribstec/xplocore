@@ -95,6 +95,7 @@ const Sidebar: React.FC<SidebarProps> = ({
     {
       title: 'Human Resources',
       items: [
+        { id: 'announcements', icon: 'fa-bullhorn', label: 'Announcements' },
         { id: 'employees', icon: 'fa-users-cog', label: 'Staff Directory', permission: 'hr.view' },
         { id: 'org-chart', icon: 'fa-sitemap', label: 'Org Chart', permission: 'hr.view' },
         { id: 'attendance', icon: 'fa-user-clock', label: 'Attendance' },

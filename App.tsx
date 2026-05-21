@@ -24,6 +24,7 @@ import OrgChart from './components/OrgChart.tsx';
 import ReorderSuggestions from './components/ReorderSuggestions.tsx';
 import KitsModule from './components/KitsModule.tsx';
 import SelfProfileModal from './components/SelfProfileModal.tsx';
+import AnnouncementsBoard from './components/AnnouncementsBoard.tsx';
 
 // Inventory Components
 import Dashboard from './components/Dashboard.tsx';
@@ -392,6 +393,7 @@ const App: React.FC = () => {
       case 'notifications': return <NotificationCenter currentUser={currentUser!} />;
       case 'roles': return <RoleManagement />;
       case 'audit-logs': return <AuditLogViewer currentUser={currentUser!} onJump={(tab) => setActiveTab(tab)} />;
+      case 'announcements': return <AnnouncementsBoard currentUser={currentUser!} themeColor={settings.primary_color} />;
       case 'org-chart': return <OrgChart employees={employees} allUsers={allUsers} themeColor={settings.primary_color} />;
       case 'system-health': return <SystemHealthDashboard currentUser={currentUser!} />;
 

@@ -298,15 +298,45 @@ const RoleManagement: React.FC = () => {
 
                 {/* Permissions Column */}
                 <div className="lg:col-span-2 space-y-8">
-                  <h4 className="text-[10px] font-bold text-indigo-500 uppercase tracking-[0.2em]">Module Permission Matrix</h4>
-                  
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-[10px] font-bold text-indigo-500 uppercase tracking-[0.2em]">Module Permission Matrix</h4>
+                    <p className="text-[10px] font-bold text-slate-400">
+                      <span className="text-slate-700">{formData.permissions.length}</span> selected
+                    </p>
+                  </div>
+
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                    {/* // Fixed the error by explicitly typing the iteration results */}
-                    {Object.entries(allGroups).map(([group, perms]: [string, any[]]) => (
+                    {Object.entries(allGroups).map(([group, perms]: [string, any[]]) => {
+                      const groupKeys = perms.map(p => p.key);
+                      const allChecked = groupKeys.every(k => formData.permissions.includes(k));
+                      const noneChecked = groupKeys.every(k => !formData.permissions.includes(k));
+                      const toggleAll = () => {
+                        setFormData(prev => {
+                          if (allChecked) {
+                            return { ...prev, permissions: prev.permissions.filter(p => !groupKeys.includes(p)) };
+                          }
+                          const next = new Set(prev.permissions);
+                          groupKeys.forEach(k => next.add(k));
+                          return { ...prev, permissions: Array.from(next) };
+                        });
+                      };
+                      return (
                       <div key={group} className="space-y-4">
-                        <div className="flex items-center gap-2 pb-2 border-b border-slate-50">
-                          <span className="w-1.5 h-4 bg-indigo-500 rounded-full"></span>
-                          <h5 className="text-[11px] font-black text-slate-800 tracking-wider uppercase">{group}</h5>
+                        <div className="flex items-center justify-between pb-2 border-b border-slate-50">
+                          <div className="flex items-center gap-2">
+                            <span className="w-1.5 h-4 bg-indigo-500 rounded-full"></span>
+                            <h5 className="text-[11px] font-black text-slate-800 tracking-wider uppercase">{group}</h5>
+                            <span className="text-[9px] font-bold text-slate-400">
+                              {groupKeys.filter(k => formData.permissions.includes(k)).length}/{groupKeys.length}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={toggleAll}
+                            className="text-[9px] font-black uppercase tracking-widest text-indigo-500 hover:text-indigo-700"
+                          >
+                            {allChecked ? 'Clear all' : (noneChecked ? 'Select all' : 'Select rest')}
+                          </button>
                         </div>
                         <div className="space-y-3">
                           {perms.map((p: any) => {
@@ -331,7 +361,8 @@ const RoleManagement: React.FC = () => {
                           })}
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               </div>

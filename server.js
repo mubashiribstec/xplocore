@@ -734,9 +734,17 @@ const initializeDb = async () => {
         'hr.view,hr.attendance,hr.leaves,inv.view',
         'cyan'],
       ['STAFF',     'Employee',        'Standard operational access',
-        'hr.view',
+        'hr.view,hr.attendance,hr.leaves',
         'slate']
     ];
+    // One-time upgrade: bring legacy STAFF rows (which were seeded with just
+    // "hr.view" in earlier phases) up to the new defaults. We only touch
+    // rows that still match the old seed so admin customisations are kept.
+    await conn.query(
+      "UPDATE roles SET permissions = ? WHERE id = 'STAFF' AND permissions IN ('hr.view', '')",
+      ['hr.view,hr.attendance,hr.leaves']
+    ).catch(() => {});
+
     for (const r of defaultRoles) {
       await conn.query(
         'INSERT IGNORE INTO roles (id, label, description, permissions, color) VALUES (?, ?, ?, ?, ?)',

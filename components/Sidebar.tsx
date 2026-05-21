@@ -95,28 +95,29 @@ const Sidebar: React.FC<SidebarProps> = ({
     {
       title: 'Human Resources',
       items: [
+        // Announcements + Alerts are intentionally public (everyone reads, alerts are per-user).
         { id: 'announcements', icon: 'fa-bullhorn', label: 'Announcements' },
         { id: 'employees', icon: 'fa-users-cog', label: 'Staff Directory', permission: 'hr.view' },
         { id: 'org-chart', icon: 'fa-sitemap', label: 'Org Chart', permission: 'hr.view' },
-        { id: 'attendance', icon: 'fa-user-clock', label: 'Attendance' },
+        { id: 'attendance', icon: 'fa-user-clock', label: 'Attendance', permission: 'hr.attendance' },
         { id: 'notifications', icon: 'fa-bell', label: 'Alerts', badge: unreadCount },
-        { id: 'leaves', icon: 'fa-calendar-alt', label: 'Leaves' },
+        { id: 'leaves', icon: 'fa-calendar-alt', label: 'Leaves', permission: 'hr.leaves' },
         { id: 'salaries', icon: 'fa-file-invoice-dollar', label: 'Payroll', permission: 'hr.salaries' },
       ]
     },
     {
       title: 'Inventory Control',
       items: [
-        { id: 'dashboard', icon: 'fa-chart-pie', label: 'Dashboard' },
-        { id: 'items', icon: 'fa-cube', label: 'Asset Registry' },
-        { id: 'kits', icon: 'fa-cubes-stacked', label: 'Asset Kits' },
+        { id: 'dashboard', icon: 'fa-chart-pie', label: 'Dashboard', permission: 'inv.view' },
+        { id: 'items', icon: 'fa-cube', label: 'Asset Registry', permission: 'inv.view' },
+        { id: 'kits', icon: 'fa-cubes-stacked', label: 'Asset Kits', permission: 'inv.view' },
         { id: 'purchases', icon: 'fa-shopping-cart', label: 'Procurement', permission: 'inv.procure' },
         { id: 'reorder', icon: 'fa-cart-plus', label: 'Reorder Suggestions', permission: 'inv.procure' },
         { id: 'budgets', icon: 'fa-wallet', label: 'Budgets', permission: 'inv.budget' },
-        { id: 'gate_pass', icon: 'fa-ticket-alt', label: 'Gate Pass' },
+        { id: 'gate_pass', icon: 'fa-ticket-alt', label: 'Gate Pass', permission: 'inv.view' },
         { id: 'movements', icon: 'fa-exchange-alt', label: 'Movements', permission: 'inv.move' },
         { id: 'maintenance', icon: 'fa-tools', label: 'Maintenance', permission: 'inv.maintenance' },
-        { id: 'sales', icon: 'fa-tags', label: 'Sales & Disposal' },
+        { id: 'sales', icon: 'fa-tags', label: 'Sales & Disposal', permission: 'inv.view' },
       ]
     },
     {

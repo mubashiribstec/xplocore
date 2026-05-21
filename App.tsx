@@ -368,7 +368,60 @@ const App: React.FC = () => {
     }
   };
 
+  // Single source of truth for which permission key gates which module.
+  // ADMIN always passes; tabs not listed here are public (announcements,
+  // notifications, settings, my-profile flows). Keep this aligned with the
+  // sidebar so a denied tab can never be reached programmatically either.
+  const MODULE_PERMISSIONS: Record<string, string> = {
+    employees:      'hr.view',
+    'org-chart':    'hr.view',
+    attendance:     'hr.attendance',
+    leaves:         'hr.leaves',
+    salaries:       'hr.salaries',
+    'user-mgmt':    'hr.users',
+    departments:    'hr.departments',
+    dashboard:      'inv.view',
+    items:          'inv.view',
+    kits:           'inv.view',
+    gate_pass:      'inv.view',
+    sales:          'inv.view',
+    purchases:      'inv.procure',
+    reorder:        'inv.procure',
+    budgets:        'inv.budget',
+    movements:      'inv.move',
+    maintenance:    'inv.maintenance',
+    suppliers:      'sys.suppliers',
+    licenses:       'sys.licenses',
+    roles:          'system.settings',
+    'audit-logs':   'system.settings',
+    'system-health':'system.settings'
+  };
+
+  const userPermissions = useMemo(
+    () => currentRole?.permissions?.split(',').map(s => s.trim()).filter(Boolean) || [],
+    [currentRole]
+  );
+  const isAdmin = currentUser?.role === UserRole.ADMIN;
+  const moduleAllowed = (tab: string) => {
+    const required = MODULE_PERMISSIONS[tab];
+    return !required || isAdmin || userPermissions.includes(required);
+  };
+
+  const AccessDenied: React.FC<{ tab: string }> = ({ tab }) => (
+    <div className="p-16 bg-white rounded-3xl border border-rose-100 text-center flex flex-col items-center gap-4 animate-fadeIn">
+      <div className="w-20 h-20 bg-rose-50 text-rose-500 rounded-full flex items-center justify-center text-3xl">
+        <i className="fas fa-lock"></i>
+      </div>
+      <p className="text-sm font-bold text-slate-700 uppercase tracking-widest">Access restricted</p>
+      <p className="text-xs text-slate-500 max-w-md">
+        Your role does not include the <span className="font-mono text-slate-700">{MODULE_PERMISSIONS[tab]}</span> permission required for this module. Ask an administrator if you should.
+      </p>
+    </div>
+  );
+
   const renderModule = () => {
+    if (!moduleAllowed(activeTab)) return <AccessDenied tab={activeTab} />;
+
     switch (activeTab) {
       // HR Modules
       case 'employees': return (

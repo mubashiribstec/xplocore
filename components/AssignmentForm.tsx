@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import toast from 'react-hot-toast';
 import { ItemStatus, InventoryItem, Department, Movement } from '../types.ts';
 import { apiService } from '../api.ts';
+import { ymdLocal } from '../dateUtils.ts';
 
 interface AssignmentFormProps {
   items: InventoryItem[];
@@ -23,9 +24,9 @@ const AssignmentForm: React.FC<AssignmentFormProps> = ({ items, departments = []
   const [submitting, setSubmitting] = useState(false);
 
   const fmt = (d: any) => {
-    if (!d) return new Date().toISOString().split('T')[0];
+    if (!d) return ymdLocal();
     try { return new Date(d).toISOString().split('T')[0]; }
-    catch { return new Date().toISOString().split('T')[0]; }
+    catch { return ymdLocal(); }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -42,7 +43,7 @@ const AssignmentForm: React.FC<AssignmentFormProps> = ({ items, departments = []
       assignedTo: employee,
       department,
       location: department ? `${department} Area` : originalItem.location,
-      assignmentDate: new Date().toISOString().split('T')[0],
+      assignmentDate: ymdLocal(),
       purchaseDate: fmt(originalItem.purchaseDate),
       warranty: fmt(originalItem.warranty)
     };

@@ -22,6 +22,7 @@ export interface User {
   joining_date?: string;
   designation?: string;
   shift_start_time?: string;
+  shift_id?: string | null;
 }
 
 export interface AuditLogEntry {
@@ -385,8 +386,7 @@ export const PERMISSION_GROUPS = {
     { key: 'hr.departments', label: 'Manage Departments', desc: 'Configure organizational units' },
   ],
   'System': [
-    { key: 'system.settings', label: 'System Config', desc: 'Branding and License settings' },
-    { key: 'system.users', label: 'User Control', desc: 'Manage staff accounts' },
+    { key: 'system.settings', label: 'System Config', desc: 'Branding, licensing, audit log, system health' },
   ]
 };
 

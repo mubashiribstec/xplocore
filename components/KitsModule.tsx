@@ -5,6 +5,7 @@ import { InventoryItem, ItemStatus, SystemSettings } from '../types.ts';
 import { apiService } from '../api.ts';
 import Modal from './Modal.tsx';
 import ItemImage from './ItemImage.tsx';
+import { ymdLocal } from '../dateUtils.ts';
 
 interface Props {
   items: InventoryItem[];
@@ -48,7 +49,7 @@ const KitsModule: React.FC<Props> = ({ items, settings, themeColor = 'indigo', o
     setBusy(true);
     try {
       const id = `KIT-${Date.now()}`;
-      const today = new Date().toISOString().split('T')[0];
+      const today = ymdLocal();
       await apiService.genericSave('items', {
         id,
         name: newName.trim(),

@@ -69,9 +69,19 @@ const uploadDoc = multer({
   storage: docStorage,
   limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB
   fileFilter: (_req, file, cb) => {
-    // Accept common doc & image types only.
-    const ok = /^(application\/(pdf|msword|vnd\.openxmlformats|vnd\.ms-)|image\/|text\/)/.test(file.mimetype);
-    cb(ok ? null : new Error('Unsupported file type'), ok);
+    // Accept common docs and images. `text/html` is deliberately excluded
+    // (would otherwise let someone host a phishing page on the doc-download
+    // endpoint). Plain text only.
+    const mime = (file.mimetype || '').toLowerCase();
+    const ok =
+      mime === 'application/pdf' ||
+      mime === 'application/msword' ||
+      mime.startsWith('application/vnd.openxmlformats-officedocument.') ||
+      mime.startsWith('application/vnd.ms-') ||
+      mime.startsWith('image/') ||
+      mime === 'text/plain' ||
+      mime === 'text/csv';
+    cb(ok ? null : new Error(`Unsupported file type: ${mime || 'unknown'}`), ok);
   }
 });
 
@@ -1053,7 +1063,7 @@ apiRouter.post('/me', writeLimiter, async (req, res) => {
   finally { if (conn) conn.release(); }
 });
 
-apiRouter.post('/refresh', (req, res) => {
+apiRouter.post('/refresh', writeLimiter, (req, res) => {
   // Re-sign a fresh token from the current claims. Valid only if the request
   // itself carried a still-valid bearer token (authMiddleware already enforced that).
   const token = jwt.sign(
@@ -2048,7 +2058,30 @@ modules.forEach(m => {
         await conn.query('UPDATE attendance       SET employee_id = NULL WHERE employee_id = ?', [req.params.id]).catch(() => {});
         await conn.query('UPDATE leave_requests   SET employee_id = NULL WHERE employee_id = ?', [req.params.id]).catch(() => {});
         await conn.query('UPDATE leave_balances   SET employee_id = NULL WHERE employee_id = ?', [req.params.id]).catch(() => {});
+        await conn.query('UPDATE salary_history   SET employee_id = NULL WHERE employee_id = ?', [req.params.id]).catch(() => {});
         await conn.query('DELETE FROM employee_documents WHERE employee_id = ?', [req.params.id]).catch(() => {});
+      }
+      if (m === 'departments') {
+        // We need the department NAME (most child rows reference by name).
+        try {
+          const r = await conn.query('SELECT name FROM departments WHERE id = ?', [req.params.id]);
+          const name = r[0]?.name;
+          if (name) {
+            await conn.query("UPDATE users     SET department = '' WHERE department = ?", [name]).catch(() => {});
+            await conn.query("UPDATE employees SET department = '' WHERE department = ?", [name]).catch(() => {});
+            await conn.query("UPDATE items     SET department = '' WHERE department = ?", [name]).catch(() => {});
+          }
+        } catch (_) {}
+      }
+      if (m === 'suppliers') {
+        try {
+          const r = await conn.query('SELECT name FROM suppliers WHERE id = ?', [req.params.id]);
+          const name = r[0]?.name;
+          if (name) {
+            await conn.query('UPDATE items    SET supplier = NULL WHERE supplier = ?', [name]).catch(() => {});
+            await conn.query('UPDATE licenses SET supplier = NULL WHERE supplier = ?', [name]).catch(() => {});
+          }
+        } catch (_) {}
       }
       if (m === 'budgets') {
         // Detach items pointing at this budget so the dropdown doesn't keep a stale link.

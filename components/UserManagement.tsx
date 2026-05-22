@@ -5,6 +5,7 @@ import { User, UserRole, Employee, Department, Shift } from '../types.ts';
 import { apiService } from '../api.ts';
 import GenericListView from './GenericListView.tsx';
 import ResetLinkModal from './ResetLinkModal.tsx';
+import { ymdLocal } from '../dateUtils.ts';
 
 /**
  * The MariaDB driver normalises DATE columns into JS Date objects (or full
@@ -66,7 +67,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) => {
     shift_id: '',
     team_lead_id: '',
     manager_id: '',
-    joining_date: new Date().toISOString().split('T')[0],
+    joining_date: ymdLocal(),
     designation: '',
     is_active: true,
     base_salary: 30000,
@@ -135,7 +136,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) => {
         shift_id: '',
         team_lead_id: '',
         manager_id: '',
-        joining_date: new Date().toISOString().split('T')[0],
+        joining_date: ymdLocal(),
         designation: '',
         is_active: true,
         base_salary: 30000,
@@ -267,7 +268,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) => {
                  <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-widest mb-1">Financial Terms (Synced to Payroll)</p>
                  <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-1">
-                        <label className="text-[10px] font-bold text-slate-500 uppercase">Starting Base Salary (PKR)</label>
+                        <label className="text-[10px] font-bold text-slate-500 uppercase">Starting Base Salary</label>
                         <input required type="number" className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-bold text-emerald-600" value={formData.base_salary} onChange={e => setFormData({...formData, base_salary: parseFloat(e.target.value)})} />
                     </div>
                     <div className="space-y-1">

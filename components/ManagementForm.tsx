@@ -1,7 +1,9 @@
 
 import React, { useState, useEffect } from 'react';
+import toast from 'react-hot-toast';
 import { apiService } from '../api.ts';
 import { User, UserRole } from '../types.ts';
+import { ymdLocal } from '../dateUtils.ts';
 
 interface ManagementFormProps {
   type: 'Category' | 'Employee' | 'Department';
@@ -16,7 +18,7 @@ const ManagementForm: React.FC<ManagementFormProps> = ({ type, onSubmit, initial
     email: '',
     department: '',
     role: '',
-    joining_date: new Date().toISOString().split('T')[0],
+    joining_date: ymdLocal(),
     is_active: true,
     manager: '', 
     head: '',
@@ -49,7 +51,7 @@ const ManagementForm: React.FC<ManagementFormProps> = ({ type, onSubmit, initial
     if (type === 'Department') {
       // VALIDATION: Name is mandatory in DB (NOT NULL)
       if (!formData.name || String(formData.name).trim() === '') {
-        alert("Validation Error: Department Name is required.");
+        toast.error('Department name is required.');
         return;
       }
 

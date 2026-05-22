@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ItemStatus, InventoryItem, Supplier, LocationRecord, Department, PersonalBudget, LookupOption } from '../types.ts';
 import { apiService } from '../api.ts';
+import { ymdLocal } from '../dateUtils.ts';
 
 const FALLBACK_CATEGORIES = ['Computers', 'Networking', 'Peripherals', 'Accessories'];
 
@@ -41,7 +42,7 @@ const PurchaseForm: React.FC<PurchaseFormProps> = ({ onSubmit, suppliers, locati
   });
 
   const formatDate = (dateInput: string | Date): string => {
-    if (!dateInput) return new Date().toISOString().split('T')[0];
+    if (!dateInput) return ymdLocal();
     const d = new Date(dateInput);
     return d.toISOString().split('T')[0];
   };

@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { ItemStatus, InventoryItem, LocationRecord, Department } from '../types.ts';
 import { apiService } from '../api.ts';
+import { ymdLocal } from '../dateUtils.ts';
 
 const FALLBACK_CATEGORIES = ['Computers', 'Networking', 'Peripherals', 'Accessories'];
 
@@ -53,8 +54,8 @@ const DirectAssetForm: React.FC<DirectAssetFormProps> = ({ onSubmit, locations, 
             location: formData.location,
             assignedTo: formData.assignedTo,
             department: formData.department,
-            purchaseDate: new Date().toISOString().split('T')[0], // Today
-            warranty: new Date().toISOString().split('T')[0], // Placeholder
+            purchaseDate: ymdLocal(), // Today
+            warranty: ymdLocal(), // Placeholder
             cost: 0, // No cost for direct entry
             cpu: formData.cpu,
             ram: formData.ram,

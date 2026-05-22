@@ -199,6 +199,27 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ employees, currentUser, set
     else toast.error(`Processed ${ok} of ${pending.length} · ${failed} failed · ${skipped} skipped`);
   };
 
+  // One-click annual increment using the org-wide percentage from settings.
+  // Updates the employee's base_salary in place; the modal flow remains for
+  // anything custom.
+  const handleApplyIncrement = async (emp: Employee) => {
+    const pct = Number(settings.annual_increment_percent ?? 0);
+    if (!pct || pct <= 0) {
+      toast.error('Set "Annual increment %" in Settings → Payroll rules first.');
+      return;
+    }
+    const base = Number(emp.base_salary) || 30000;
+    const newBase = Math.round(base * (1 + pct / 100));
+    if (!window.confirm(`Apply ${pct}% increment to ${emp.name}?\n${fmt(base)} → ${fmt(newBase)}`)) return;
+    try {
+      await apiService.genericSave('employees', { ...emp, base_salary: newBase });
+      toast.success(`${emp.name} now on ${fmt(newBase)}`);
+      onRefresh?.();
+    } catch (err: any) {
+      toast.error(err.message || 'Increment failed');
+    }
+  };
+
   const handleUpdateBase = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!adjustingEmp) return;
@@ -372,6 +393,11 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ employees, currentUser, set
                           >
                             {processing === emp.id ? <i className="fas fa-spinner animate-spin"></i> : 'Process Payout'}
                           </button>
+                          {info.isAnniversaryAlert && Number(settings.annual_increment_percent ?? 0) > 0 && (
+                            <button onClick={() => handleApplyIncrement(emp)} className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-500 hover:text-white flex items-center justify-center transition shadow-sm border border-amber-100" title={`Apply ${settings.annual_increment_percent}% anniversary increment`}>
+                              <i className="fas fa-gift text-[10px]"></i>
+                            </button>
+                          )}
                           <button onClick={() => setAdjustingEmp(emp)} className="w-8 h-8 rounded-lg bg-slate-50 text-slate-400 hover:bg-emerald-500 hover:text-white flex items-center justify-center transition shadow-sm border" title="Manual Increment"><i className="fas fa-plus text-[10px]"></i></button>
                         </div>
                       </td>

@@ -68,11 +68,25 @@ const AnnouncementsBoard: React.FC<Props> = ({ currentUser, themeColor = 'indigo
   };
   useEffect(() => { load(); }, []);
 
+  // Audience filter: ADMIN sees everything; otherwise an announcement is
+  // visible when its audience is ALL, when it targets the user's department
+  // (DEPT), or when it targets the user's role (ROLE).
+  const matchesAudience = (a: Announcement) => {
+    if (!a.audience || a.audience === 'ALL') return true;
+    if (currentUser.role === 'ADMIN') return true;
+    if (a.audience === 'DEPT')
+      return !!currentUser.department && currentUser.department === a.audience_value;
+    if (a.audience === 'ROLE')
+      return currentUser.role === a.audience_value;
+    return true;
+  };
+
   const visible = useMemo(() => {
     const now = Date.now();
     return (items || [])
       .filter(a => !a.expires_at || new Date(a.expires_at).getTime() > now)
       .filter(a => filter === 'ALL' || a.type === filter)
+      .filter(matchesAudience)
       // Pinned first, then newest first.
       .sort((a, b) => {
         const ap = a.pinned ? 1 : 0;
@@ -251,6 +265,33 @@ const AnnouncementsBoard: React.FC<Props> = ({ currentUser, themeColor = 'indigo
                 <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Expires (optional)</label>
                 <input type="date" value={editing.expires_at || ''} onChange={e => setEditing({ ...editing, expires_at: e.target.value })} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" />
               </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Audience</label>
+                <select
+                  value={editing.audience || 'ALL'}
+                  onChange={e => setEditing({ ...editing, audience: e.target.value, audience_value: '' })}
+                  className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold"
+                >
+                  <option value="ALL">Everyone</option>
+                  <option value="DEPT">Specific department</option>
+                  <option value="ROLE">Specific role</option>
+                </select>
+              </div>
+              {(editing.audience === 'DEPT' || editing.audience === 'ROLE') && (
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">
+                    {editing.audience === 'DEPT' ? 'Department name' : 'Role id'}
+                  </label>
+                  <input
+                    value={editing.audience_value || ''}
+                    onChange={e => setEditing({ ...editing, audience_value: e.target.value })}
+                    className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl"
+                    placeholder={editing.audience === 'DEPT' ? 'e.g. Engineering' : 'e.g. STAFF'}
+                  />
+                </div>
+              )}
             </div>
             <div className="space-y-1">
               <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Accent colour</label>

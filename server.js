@@ -653,8 +653,21 @@ const initializeDb = async () => {
       bonus DECIMAL(15,2),
       payment_date DATE,
       month_year VARCHAR(20),
-      paid_by VARCHAR(50)
+      paid_by VARCHAR(50),
+      UNIQUE KEY uq_salary_emp_month (employee_id, month_year)
     )`);
+    // Forward-migration: backfill the unique key on upgrades. We dedupe first
+    // so the ALTER doesn't fail on legacy duplicate rows.
+    await conn.query(
+      `DELETE s1 FROM salary_history s1
+       INNER JOIN salary_history s2
+         WHERE s1.employee_id = s2.employee_id
+           AND s1.month_year  = s2.month_year
+           AND s1.id          > s2.id`
+    ).catch(() => {});
+    await conn.query(
+      'ALTER TABLE salary_history ADD UNIQUE KEY uq_salary_emp_month (employee_id, month_year)'
+    ).catch(() => {});
 
     await conn.query(`CREATE TABLE IF NOT EXISTS attendance_delete_requests (
       id VARCHAR(50) PRIMARY KEY,

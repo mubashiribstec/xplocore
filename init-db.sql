@@ -300,7 +300,8 @@ CREATE TABLE IF NOT EXISTS salary_history (
   bonus DECIMAL(15,2),
   payment_date DATE,
   month_year VARCHAR(20),
-  paid_by VARCHAR(50)
+  paid_by VARCHAR(50),
+  UNIQUE KEY uq_salary_emp_month (employee_id, month_year)
 );
 
 CREATE TABLE IF NOT EXISTS attendance_delete_requests (

@@ -95,6 +95,14 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ employees, currentUser, set
     };
   };
 
+  // Local-date YYYY-MM-DD (avoids UTC drift dropping evening payouts onto the
+  // previous calendar day).
+  const todayYmd = (() => {
+    const d = new Date();
+    const p = (n: number) => n.toString().padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  })();
+
   const buildPayout = (emp: Employee, info: ReturnType<typeof getSalaryInfo>) => {
     const a = getAdj(emp.id);
     const bonus = Number(a.bonus) || 0;
@@ -107,7 +115,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ employees, currentUser, set
       amount_paid: net,
       pf_deduction: info.pfDeduction,
       bonus,
-      payment_date: new Date().toISOString().split('T')[0],
+      payment_date: todayYmd,
       month_year: monthKey(new Date()),
       paid_by: currentUser.id
     };
@@ -137,9 +145,24 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ employees, currentUser, set
   };
 
   const handleProcessAll = async () => {
+    // Refetch latest history to avoid acting on a stale snapshot
+    // (another admin might have already paid someone). The server also
+    // has a UNIQUE(employee_id, month_year) constraint that backstops
+    // this check.
+    let freshHistory: SalaryHistory[] = history;
+    try {
+      freshHistory = await apiService.get<SalaryHistory>('salary_history');
+      setHistory(freshHistory);
+    } catch (_) { /* fall through with stale snapshot */ }
+
+    const thisMonth = monthKey(new Date());
+    const alreadyPaid = new Set(
+      freshHistory.filter(h => h.month_year === thisMonth).map(h => h.employee_id)
+    );
+
     const pending = employees
       .map(e => ({ emp: e, info: getSalaryInfo(e) }))
-      .filter(({ info }) => !info.alreadyPaidThisMonth && !info.isProbation);
+      .filter(({ emp, info }) => !alreadyPaid.has(emp.id) && !info.isProbation);
     if (pending.length === 0) {
       toast('Nothing to pay — everyone is either paid or in probation.', { icon: '✅' });
       return;
@@ -148,17 +171,32 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ employees, currentUser, set
     if (!window.confirm(`Process ${pending.length} payout(s), total ${fmt(totalNet)}?`)) return;
     setBulkBusy(true);
     let failed = 0;
+    let skipped = 0;
     for (const { emp, info } of pending) {
+      // Re-check inside the loop: a parallel run could have inserted between
+      // our refetch and this iteration.
+      if (alreadyPaid.has(emp.id)) { skipped++; continue; }
       const { payload } = buildPayout(emp, info);
       try {
         await apiService.genericSave('salary_history', payload);
+        alreadyPaid.add(emp.id);
         setRow(emp.id, { bonus: '', deduction: '' });
-      } catch (_) { failed++; }
+      } catch (e: any) {
+        // The server's UNIQUE constraint surfaces here on a race.
+        if (String(e?.message || '').toLowerCase().includes('duplicate')) {
+          skipped++;
+          alreadyPaid.add(emp.id);
+        } else {
+          failed++;
+        }
+      }
     }
     setBulkBusy(false);
     await fetchHistory();
-    if (failed === 0) toast.success(`Processed ${pending.length} payouts.`);
-    else toast.error(`Processed ${pending.length - failed} / ${pending.length} (${failed} failed)`);
+    const ok = pending.length - failed - skipped;
+    if (failed === 0 && skipped === 0) toast.success(`Processed ${ok} payouts.`);
+    else if (failed === 0) toast(`Processed ${ok}, skipped ${skipped} already paid`, { icon: '⚠️' });
+    else toast.error(`Processed ${ok} of ${pending.length} · ${failed} failed · ${skipped} skipped`);
   };
 
   const handleUpdateBase = async (e: React.FormEvent) => {

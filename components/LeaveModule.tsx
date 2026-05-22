@@ -184,23 +184,39 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, allUsers = [], e
 
   const handleUpdateStatus = async (leave: LeaveRequest, status: 'APPROVED' | 'REJECTED') => {
     try {
+      const prevStatus = leave.status;
+      // No-op writes shouldn't trigger balance churn.
+      if (prevStatus === status) return;
+
       await apiService.saveLeaveRequest({
         ...leave,
         status,
         start_date: sanitizeDate(leave.start_date),
         end_date: sanitizeDate(leave.end_date)
       });
-      await apiService.createNotification({
-        recipient_id: leave.user_id,
-        sender_name: currentUser.full_name,
-        message: `Your leave request for ${sanitizeDate(leave.start_date)} has been ${status.toLowerCase()}.`,
-        type: 'LEAVE',
-        is_read: false
-      });
-      if (status === 'APPROVED') {
-        const days = daysBetween(sanitizeDate(leave.start_date), sanitizeDate(leave.end_date));
-        if (days > 0) await upsertBalance(leave.user_id, leave.leave_type as LeaveType, days);
+      if (leave.user_id) {
+        await apiService.createNotification({
+          recipient_id: leave.user_id,
+          sender_name: currentUser.full_name,
+          message: `Your leave request for ${sanitizeDate(leave.start_date)} has been ${status.toLowerCase()}.`,
+          type: 'LEAVE',
+          is_read: false
+        }).catch(() => { /* non-fatal */ });
       }
+
+      // Balance adjustment: only on the prev→new transition. PENDING/REJECTED
+      // → APPROVED consumes days; APPROVED → PENDING/REJECTED restores them.
+      // Without this, repeated approvals would multiply used_days and a
+      // flipped APPROVED → REJECTED would permanently consume balance.
+      const days = daysBetween(sanitizeDate(leave.start_date), sanitizeDate(leave.end_date));
+      if (days > 0 && leave.user_id) {
+        if (prevStatus !== 'APPROVED' && status === 'APPROVED') {
+          await upsertBalance(leave.user_id, leave.leave_type as LeaveType, days);
+        } else if (prevStatus === 'APPROVED' && status !== 'APPROVED') {
+          await upsertBalance(leave.user_id, leave.leave_type as LeaveType, -days);
+        }
+      }
+
       toast.success(`Leave ${status.toLowerCase()}`);
       fetchLeaves();
     } catch (err: any) {

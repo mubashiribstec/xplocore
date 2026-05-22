@@ -25,7 +25,7 @@ const OrgChart: React.FC<OrgChartProps> = ({ employees, allUsers, themeColor = '
   const [filter, setFilter] = useState('');
   const [expandedAll, setExpandedAll] = useState(true);
 
-  const { roots, total } = useMemo(() => {
+  const { roots, total, cycles } = useMemo(() => {
     // Build a normalised people list from both users and employees.
     // Users are the primary source (they have manager_id/team_lead_id);
     // employees without a matching user surface as leaf nodes under their
@@ -85,12 +85,35 @@ const OrgChart: React.FC<OrgChartProps> = ({ employees, allUsers, themeColor = '
     const nodes = new Map<string, Node>();
     visible.forEach(p => nodes.set(p.id, nodeOf(p)));
 
-    const rootList: Node[] = [];
-    visible.forEach(p => {
-      // Prefer manager_id, fall back to team_lead_id when there's no manager.
-      const parentId = (p.manager_id && byId.has(p.manager_id)) ? p.manager_id
+    // Cycle detection: walk up the manager / team-lead chain for each person
+    // and refuse to make them a child of any ancestor that already transitively
+    // reports to them. Anyone caught in a cycle is treated as a root (so the
+    // chart still shows them once, no recursion blow-up).
+    const cycleVictims = new Set<string>();
+    const effectiveParentOf = (p: Person): string | null => {
+      const direct = (p.manager_id && byId.has(p.manager_id)) ? p.manager_id
         : (p.team_lead_id && byId.has(p.team_lead_id)) ? p.team_lead_id
         : null;
+      if (!direct) return null;
+      // Walk the chain to detect cycles up to a sensible depth.
+      const seen = new Set<string>([p.id]);
+      let cur: string | null = direct;
+      let hops = 0;
+      while (cur && hops++ < 200) {
+        if (seen.has(cur)) { cycleVictims.add(p.id); return null; }
+        seen.add(cur);
+        const ancestor = byId.get(cur);
+        if (!ancestor) break;
+        cur = (ancestor.manager_id && byId.has(ancestor.manager_id)) ? ancestor.manager_id
+            : (ancestor.team_lead_id && byId.has(ancestor.team_lead_id)) ? ancestor.team_lead_id
+            : null;
+      }
+      return direct;
+    };
+
+    const rootList: Node[] = [];
+    visible.forEach(p => {
+      const parentId = effectiveParentOf(p);
       if (parentId && nodes.has(parentId)) {
         nodes.get(parentId)!.children.push(nodes.get(p.id)!);
       } else {
@@ -98,15 +121,20 @@ const OrgChart: React.FC<OrgChartProps> = ({ employees, allUsers, themeColor = '
       }
     });
 
-    // Stable sort: children by name.
+    // Defence in depth: even after cycle pruning, the render path uses a
+    // visited set so a programmatically constructed bad tree can't recurse
+    // forever.
+    const seenRender = new Set<string>();
     const sortRec = (n: Node) => {
+      if (seenRender.has(n.id)) { n.children = []; return; }
+      seenRender.add(n.id);
       n.children.sort((a, b) => a.name.localeCompare(b.name));
       n.children.forEach(sortRec);
     };
     rootList.sort((a, b) => a.name.localeCompare(b.name));
     rootList.forEach(sortRec);
 
-    return { roots: rootList, total: visible.length };
+    return { roots: rootList, total: visible.length, cycles: cycleVictims.size };
   }, [allUsers, employees, filter]);
 
   return (
@@ -136,6 +164,16 @@ const OrgChart: React.FC<OrgChartProps> = ({ employees, allUsers, themeColor = '
           </button>
         </div>
       </div>
+
+      {cycles > 0 && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-700 rounded-2xl px-5 py-3 flex items-center gap-3 text-xs font-bold">
+          <i className="fas fa-exclamation-triangle"></i>
+          <span>
+            Detected {cycles} reporting cycle{cycles === 1 ? '' : 's'} (someone's manager-chain loops back to them).
+            Those people are shown at the top of the chart instead of nested — fix the manager / team-lead links in Accounts.
+          </span>
+        </div>
+      )}
 
       {roots.length === 0 ? (
         <div className="p-16 bg-white rounded-3xl border border-slate-100 text-center text-slate-400 italic">

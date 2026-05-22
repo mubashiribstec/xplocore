@@ -1736,6 +1736,83 @@ const modules = [
   'lookup_options', 'announcements'
 ];
 
+// Per-module write authorisation. ADMIN always passes. Anything not in this
+// map defaults to ADMIN-only (deny-by-default) so a future table addition
+// can't accidentally be writable by every authenticated user.
+const MODULE_WRITE_ROLES = {
+  // High-trust system surfaces
+  roles:                       ['ADMIN'],
+  lookup_options:              ['ADMIN'],
+  shifts:                      ['ADMIN'],
+  holidays:                    ['ADMIN', 'HR'],
+
+  // HR-class
+  users:                       ['ADMIN'],                                  // also has dedicated guard below
+  employees:                   ['ADMIN', 'HR'],
+  salary_history:              ['ADMIN', 'HR'],
+  attendance_delete_requests:  ['ADMIN', 'HR', 'MANAGER'],
+  announcements:               ['ADMIN', 'HR'],                            // also has dedicated guard below
+  departments:                 ['ADMIN', 'HR'],
+  budgets:                     ['ADMIN', 'HR'],
+  leave_balances:              ['ADMIN', 'HR'],                            // separate endpoint, but listed for parity
+
+  // Inventory operator class
+  items:                       ['ADMIN', 'MANAGER'],
+  gate_passes:                 ['ADMIN', 'MANAGER', 'TEAM_LEAD'],
+  movements:                   ['ADMIN', 'MANAGER'],
+  suppliers:                   ['ADMIN', 'MANAGER'],
+  maintenance_logs:            ['ADMIN', 'MANAGER'],
+  licenses:                    ['ADMIN', 'MANAGER'],
+
+  // Self-service surfaces (further row-level check applied below)
+  attendance:                  ['ADMIN', 'HR', 'MANAGER', 'TEAM_LEAD', 'STAFF'],
+  leave_requests:              ['ADMIN', 'HR', 'MANAGER', 'TEAM_LEAD', 'STAFF']
+};
+
+const MODULE_DELETE_ROLES = {
+  ...MODULE_WRITE_ROLES,
+  // Deletes are stricter than writes on self-service surfaces:
+  attendance:                  ['ADMIN'],                                  // staff use attendance_delete_requests
+  leave_requests:              ['ADMIN', 'HR', 'MANAGER', 'TEAM_LEAD', 'STAFF'] // staff can withdraw own (row-level check)
+};
+
+const isOwnRecord = (m, data, user) => {
+  if (!data) return false;
+  if (m === 'attendance' || m === 'leave_requests') {
+    return data.user_id && data.user_id === user.id;
+  }
+  return false;
+};
+
+const authoriseWrite = (m, req, data) => {
+  if (req.user.role === 'ADMIN') return { ok: true };
+  const allowed = MODULE_WRITE_ROLES[m] || ['ADMIN'];
+  if (!allowed.includes(req.user.role)) return { ok: false, code: 403, msg: `${req.user.role} cannot write to ${m}` };
+  // Self-service: STAFF and TEAM_LEAD may only write rows targeting themselves.
+  if ((m === 'attendance' || m === 'leave_requests')
+      && (req.user.role === 'STAFF' || req.user.role === 'TEAM_LEAD')
+      && !isOwnRecord(m, data, req.user)) {
+    return { ok: false, code: 403, msg: `${req.user.role} can only modify their own ${m} rows` };
+  }
+  return { ok: true };
+};
+
+const authoriseDelete = async (m, req, conn) => {
+  if (req.user.role === 'ADMIN') return { ok: true };
+  const allowed = MODULE_DELETE_ROLES[m] || ['ADMIN'];
+  if (!allowed.includes(req.user.role)) return { ok: false, code: 403, msg: `${req.user.role} cannot delete from ${m}` };
+  // STAFF can only delete leave_requests they own. Look up before the delete.
+  if (m === 'leave_requests' && (req.user.role === 'STAFF' || req.user.role === 'TEAM_LEAD')) {
+    try {
+      const r = await conn.query('SELECT user_id FROM leave_requests WHERE id = ?', [req.params.id]);
+      if (!r.length || r[0].user_id !== req.user.id) {
+        return { ok: false, code: 403, msg: `${req.user.role} can only withdraw their own leave requests` };
+      }
+    } catch (_) { return { ok: false, code: 500, msg: 'Auth check failed' }; }
+  }
+  return { ok: true };
+};
+
 modules.forEach(m => {
   // GET — supports ?search=, ?status=, ?page=, ?limit=
   apiRouter.get(`/${m}`, async (req, res) => {
@@ -1783,6 +1860,11 @@ modules.forEach(m => {
     let conn;
     try {
       const data = { ...req.body };
+
+      // Central authorisation: keeps every mutating route gated even if the
+      // dedicated per-module check below is missed.
+      const authz = authoriseWrite(m, req, data);
+      if (!authz.ok) return res.status(authz.code).json({ error: authz.msg });
 
       if (m === 'users') {
         // Only ADMIN can create/modify other users via this endpoint.
@@ -1869,6 +1951,9 @@ modules.forEach(m => {
           return res.status(403).json({ error: 'HR or admin access required' });
       }
       conn = await pool.getConnection();
+      // Central authorisation (covers every module after the per-module gates).
+      const authz = await authoriseDelete(m, req, conn);
+      if (!authz.ok) return res.status(authz.code).json({ error: authz.msg });
       // For items, capture the budget_id before delete so we can re-sum it.
       let prevBudgetId = null;
       if (m === 'items') {

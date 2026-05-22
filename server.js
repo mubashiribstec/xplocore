@@ -211,15 +211,50 @@ const writeLimiter = rateLimit({
 });
 
 // --- JWT Auth Middleware ---
-const authMiddleware = (req, res, next) => {
+// A short-TTL cache so we don't hit the users table on every request. Keys are
+// user ids; entries expire after USER_CACHE_TTL_MS.
+const USER_CACHE_TTL_MS = 60 * 1000;
+const userCache = new Map();           // id -> { row, expires }
+const bumpUserCache = (id) => { userCache.delete(id); };
+const fetchAuthUser = async (id) => {
+  const hit = userCache.get(id);
+  if (hit && hit.expires > Date.now()) return hit.row;
+  let conn;
+  try {
+    conn = await pool.getConnection();
+    const rows = await conn.query(
+      'SELECT id, username, role, is_active, token_version FROM users WHERE id = ?',
+      [id]
+    );
+    if (!rows.length) return null;
+    const row = rows[0];
+    userCache.set(id, { row, expires: Date.now() + USER_CACHE_TTL_MS });
+    return row;
+  } catch (_) {
+    return null;
+  } finally { if (conn) conn.release(); }
+};
+
+const authMiddleware = async (req, res, next) => {
   const token = (req.headers['authorization'] || '').replace('Bearer ', '');
   if (!token) return res.status(401).json({ error: 'Authentication required' });
+  let claims;
   try {
-    req.user = jwt.verify(token, JWT_SECRET);
-    next();
+    claims = jwt.verify(token, JWT_SECRET);
   } catch (e) {
     return res.status(401).json({ error: 'Session expired. Please log in again.' });
   }
+  // Look up the live row so a deactivated / removed / revoked user is cut off
+  // even before the JWT expires. tv mismatch means logout / password change /
+  // admin reset has invalidated this token.
+  const live = await fetchAuthUser(claims.id);
+  if (!live)                                  return res.status(401).json({ error: 'Account no longer exists' });
+  if (!live.is_active)                        return res.status(401).json({ error: 'Account disabled' });
+  if (claims.tv !== undefined && claims.tv !== live.token_version) {
+    return res.status(401).json({ error: 'Session revoked. Please log in again.' });
+  }
+  req.user = { id: live.id, username: live.username, role: live.role, tv: live.token_version };
+  next();
 };
 
 // --- License Guard ---
@@ -331,6 +366,7 @@ const initializeDb = async () => {
       email VARCHAR(150),
       is_active BOOLEAN DEFAULT TRUE,
       force_password_change BOOLEAN DEFAULT FALSE,
+      token_version INT DEFAULT 1,
       shift_start_time VARCHAR(10) DEFAULT '09:00',
       team_lead_id VARCHAR(50),
       manager_id VARCHAR(50),
@@ -342,6 +378,9 @@ const initializeDb = async () => {
     await conn.query("ALTER TABLE users ADD COLUMN force_password_change BOOLEAN DEFAULT FALSE").catch(() => {});
     await conn.query("ALTER TABLE users ADD COLUMN password_reset_token VARCHAR(80)").catch(() => {});
     await conn.query("ALTER TABLE users ADD COLUMN password_reset_expires DATETIME").catch(() => {});
+    // Token version: bumping this invalidates every JWT previously issued
+    // for the user (used by logout / password change / admin password reset).
+    await conn.query("ALTER TABLE users ADD COLUMN token_version INT DEFAULT 1").catch(() => {});
 
     await conn.query(`CREATE TABLE IF NOT EXISTS employees (
       id VARCHAR(50) PRIMARY KEY,
@@ -871,7 +910,7 @@ apiRouter.post('/login', loginLimiter, async (req, res) => {
     if (!passwordMatch) return res.status(401).json({ error: 'Invalid credentials' });
 
     const token = jwt.sign(
-      { id: user.id, username: user.username, role: user.role },
+      { id: user.id, username: user.username, role: user.role, tv: user.token_version || 1 },
       JWT_SECRET,
       { expiresIn: '12h' }
     );
@@ -959,9 +998,10 @@ apiRouter.post('/reset-password', forgotLimiter, async (req, res) => {
     if (rows.length === 0) return res.status(400).json({ error: 'Invalid or expired token' });
     const hash = await bcrypt.hash(String(newPassword), 10);
     await conn.query(
-      'UPDATE users SET password = ?, password_reset_token = NULL, password_reset_expires = NULL, force_password_change = 0 WHERE id = ?',
+      'UPDATE users SET password = ?, password_reset_token = NULL, password_reset_expires = NULL, force_password_change = 0, token_version = token_version + 1 WHERE id = ?',
       [hash, rows[0].id]
     );
+    bumpUserCache(rows[0].id);
     await logAudit(rows[0].id, 'UPDATE', 'users', rows[0].id);
     res.json({ success: true });
   } catch (e) {
@@ -1017,7 +1057,7 @@ apiRouter.post('/refresh', (req, res) => {
   // Re-sign a fresh token from the current claims. Valid only if the request
   // itself carried a still-valid bearer token (authMiddleware already enforced that).
   const token = jwt.sign(
-    { id: req.user.id, username: req.user.username, role: req.user.role },
+    { id: req.user.id, username: req.user.username, role: req.user.role, tv: req.user.tv },
     JWT_SECRET,
     { expiresIn: '12h' }
   );
@@ -1042,10 +1082,29 @@ apiRouter.post('/users/change-password', writeLimiter, async (req, res) => {
     if (!match) return res.status(401).json({ error: 'Current password is incorrect' });
     const hash = await bcrypt.hash(newPassword, 10);
     await conn.query(
-      'UPDATE users SET password = ?, force_password_change = 0 WHERE id = ?',
+      'UPDATE users SET password = ?, force_password_change = 0, token_version = token_version + 1 WHERE id = ?',
       [hash, userId]
     );
+    bumpUserCache(userId);
     await logAudit(userId, 'UPDATE', 'users', userId);
+    // Hand the caller a fresh token so the in-progress UI keeps working.
+    const live = await fetchAuthUser(userId);
+    const token = live ? jwt.sign(
+      { id: live.id, username: live.username, role: live.role, tv: live.token_version },
+      JWT_SECRET, { expiresIn: '12h' }
+    ) : null;
+    res.json({ success: true, token });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+  finally { if (conn) conn.release(); }
+});
+
+// Logout / "sign out everywhere" — invalidates the caller's outstanding tokens.
+apiRouter.post('/logout', writeLimiter, async (req, res) => {
+  let conn;
+  try {
+    conn = await pool.getConnection();
+    await conn.query('UPDATE users SET token_version = token_version + 1 WHERE id = ?', [req.user.id]);
+    bumpUserCache(req.user.id);
     res.json({ success: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
   finally { if (conn) conn.release(); }

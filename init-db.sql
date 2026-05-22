@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS users (
   force_password_change BOOLEAN DEFAULT FALSE,
   password_reset_token VARCHAR(80),
   password_reset_expires DATETIME,
+  token_version INT DEFAULT 1,
   shift_start_time VARCHAR(10) DEFAULT '09:00',
   shift_id VARCHAR(50),
   team_lead_id VARCHAR(50),

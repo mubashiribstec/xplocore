@@ -66,7 +66,16 @@ export const apiService = {
     return user;
   },
 
-  logout() {
+  async logout() {
+    // Best-effort: ask the server to bump our token_version so anyone
+    // holding a stolen copy of this JWT can't keep using it. We still
+    // clear local state even if the call fails (offline, server down).
+    const token = getToken();
+    if (token) {
+      try {
+        await fetch(`${API_BASE}/logout`, { method: 'POST', headers: getHeaders() });
+      } catch (_) { /* swallow */ }
+    }
     localStorage.removeItem('smartstock_token');
     localStorage.removeItem('smartstock_user');
     unauthorizedHandled = false;
@@ -93,7 +102,11 @@ export const apiService = {
   },
 
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {
-    await this.post('users/change-password', { currentPassword, newPassword });
+    // Server bumps token_version after a successful change and hands back a
+    // fresh token so the current tab doesn't immediately get logged out by
+    // its own invalidation.
+    const r = await this.post('users/change-password', { currentPassword, newPassword });
+    if (r?.token) localStorage.setItem('smartstock_token', r.token);
   },
 
   async initDatabase(force: boolean = false): Promise<{ success: boolean }> {

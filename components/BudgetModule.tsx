@@ -38,7 +38,11 @@ const BudgetModule: React.FC<BudgetModuleProps> = ({ currencySymbol = 'Rs.' }) =
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const id = `BGT-${Date.now()}`;
-    await apiService.saveBudget({ ...formData, id } as PersonalBudget);
+    // Never send spent_amount from the form — the server recomputes it from
+    // items linked to this budget, and a stale client value would just lose
+    // the recompute war the next time an item is upserted.
+    const { spent_amount: _ignored, ...payload } = formData as any;
+    await apiService.saveBudget({ ...payload, id } as PersonalBudget);
     setIsModalOpen(false);
     setFormData({ person_name: '', total_limit: 0, spent_amount: 0, category: 'Operational', notes: '' });
     fetchBudgets();
@@ -97,25 +101,19 @@ const BudgetModule: React.FC<BudgetModuleProps> = ({ currencySymbol = 'Rs.' }) =
               />
             </div>
             
-            <div className="grid grid-cols-2 gap-6">
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Initial Limit ({currencySymbol})</label>
-                <input 
-                  type="number" required
-                  className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-emerald-500 font-black text-xl"
-                  value={formData.total_limit}
-                  onChange={e => setFormData({...formData, total_limit: Number(e.target.value)})}
-                />
-              </div>
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Current Spending ({currencySymbol})</label>
-                <input 
-                  type="number"
-                  className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-emerald-500 font-black text-xl text-rose-600"
-                  value={formData.spent_amount}
-                  onChange={e => setFormData({...formData, spent_amount: Number(e.target.value)})}
-                />
-              </div>
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Initial Limit ({currencySymbol})</label>
+              <input
+                type="number" required min={0}
+                className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-emerald-500 font-black text-xl"
+                value={formData.total_limit}
+                onChange={e => setFormData({...formData, total_limit: Number(e.target.value)})}
+              />
+              <p className="text-[10px] text-slate-400 font-bold">
+                <i className="fas fa-info-circle mr-1"></i>
+                "Current spending" is calculated automatically from items linked to this
+                budget — there's nothing to enter here.
+              </p>
             </div>
 
             <div className="space-y-2">

@@ -24,6 +24,11 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({ currentUser }) 
         fresh.forEach(n => toast(n.message, { icon: '🔔' }));
       }
       knownIds.current = new Set(data.map(n => n.id));
+      // Broadcast unread count so the sidebar badge can update without its
+      // own duplicate poll.
+      window.dispatchEvent(new CustomEvent('smartstock:notifications-loaded', {
+        detail: { unread: data.filter(n => !n.is_read).length }
+      }));
     } catch (e: any) {
       if (!silent) toast.error(e.message || 'Failed to load notifications');
     } finally {

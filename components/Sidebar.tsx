@@ -87,8 +87,23 @@ const Sidebar: React.FC<SidebarProps> = ({
 
   useEffect(() => {
     fetchUnread();
-    const interval = setInterval(fetchUnread, 30000);
+    // Pause our poll while NotificationCenter is the active page — it's
+    // already polling there every 60s, no point doubling the traffic.
+    if (activeTab === 'notifications') return;
+    const interval = setInterval(fetchUnread, 60_000);
+    // Refresh once when the user comes back to a non-notifications tab from
+    // notifications so the badge updates after they read things.
     return () => clearInterval(interval);
+  }, [activeTab]);
+
+  // Whenever NotificationCenter fires its own load it dispatches an event;
+  // the sidebar piggy-backs on that to update its badge without an extra fetch.
+  useEffect(() => {
+    const handler = (e: any) => {
+      if (typeof e?.detail?.unread === 'number') setUnreadCount(e.detail.unread);
+    };
+    window.addEventListener('smartstock:notifications-loaded', handler);
+    return () => window.removeEventListener('smartstock:notifications-loaded', handler);
   }, []);
 
   const navGroups: NavGroup[] = [

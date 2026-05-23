@@ -193,6 +193,45 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
     }
   };
 
+  // Stale sessions: anyone whose newest row has check_in but no check_out and
+  // whose date is before today. We only surface these to admin/HR so the
+  // every-user banner doesn't get noisy.
+  const staleSessions = useMemo(() => {
+    if (!isManagement) return [];
+    const byUser = new Map<string, AttendanceRecord>();
+    records.forEach(r => {
+      if (!r.check_in || r.check_out) return;
+      const ymd = sanitizeDateForSQL(r.date);
+      if (ymd >= todayStr) return;
+      const key = `${r.user_id || ''}/${r.employee_id || ''}/${r.username}`;
+      const prev = byUser.get(key);
+      if (!prev || ymd > sanitizeDateForSQL(prev.date)) byUser.set(key, r);
+    });
+    return Array.from(byUser.values()).sort((a, b) =>
+      sanitizeDateForSQL(b.date).localeCompare(sanitizeDateForSQL(a.date))
+    );
+  }, [records, isManagement, todayStr]);
+
+  const handleForceClose = async (rec: AttendanceRecord) => {
+    if (!isAdmin) { toast.error('Only admins can close stale sessions.'); return; }
+    // Use the start of the working-hours-end (or 17:00 fallback) on the
+    // session's own date — far more meaningful than "now" when the gap is days.
+    const end = settings.working_hours_end || '17:00';
+    const [eh, em] = end.split(':').map(n => parseInt(n) || 0);
+    const date = new Date(`${sanitizeDateForSQL(rec.date)}T00:00:00`);
+    date.setHours(eh, em, 0, 0);
+    try {
+      await apiService.saveAttendance({
+        ...rec,
+        check_out: formatDateTimeForSQL(date)
+      });
+      toast.success(`Closed ${rec.username}'s open session from ${sanitizeDateForSQL(rec.date)}`);
+      fetchRecords();
+    } catch (err: any) {
+      toast.error(err.message || 'Force-close failed');
+    }
+  };
+
   // Admin-only: log attendance on behalf of a non-account employee (office boy, peon, etc.).
   const handleProxyLog = async (data: {
     targetEmployeeId: string;
@@ -452,6 +491,35 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
           )}
         </div>
       </div>
+
+      {isManagement && staleSessions.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 space-y-3">
+          <div className="flex items-center gap-3 text-amber-700 text-xs font-bold uppercase tracking-widest">
+            <i className="fas fa-clock"></i>
+            <span>{staleSessions.length} open check-in{staleSessions.length === 1 ? '' : 's'} from previous days</span>
+          </div>
+          <div className="space-y-2 max-h-48 overflow-y-auto">
+            {staleSessions.map(s => (
+              <div key={s.id} className="flex items-center justify-between p-3 bg-white border border-amber-100 rounded-xl">
+                <div>
+                  <p className="text-xs font-bold text-slate-800">{s.username}</p>
+                  <p className="text-[10px] text-slate-400 font-mono">
+                    {sanitizeDateForSQL(s.date)} · checked in at {displayTime(s.check_in)} · never checked out
+                  </p>
+                </div>
+                {isAdmin && (
+                  <button
+                    onClick={() => handleForceClose(s)}
+                    className="px-3 py-1.5 bg-amber-600 text-white rounded-lg text-[10px] font-bold uppercase hover:bg-amber-700"
+                  >
+                    <i className="fas fa-check mr-1"></i> Force close
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Quick Metrics */}
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">

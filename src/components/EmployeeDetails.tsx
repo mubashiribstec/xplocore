@@ -1,3 +1,4 @@
+import { parseDate } from '../lib/dates.ts';
 import React, { useMemo } from 'react';
 import { Employee, InventoryItem, ItemStatus, User } from '../types.ts';
 import EmployeeDocumentsPanel from './EmployeeDocumentsPanel.tsx';
@@ -10,7 +11,7 @@ interface EmployeeDetailsProps {
   currentUser?: User;
 }
 
-const EmployeeDetails: React.FC<EmployeeDetailsProps> = ({ employee, items, linkedUser, allUsers = [], currentUser }) => {
+const EmployeeDetails: React.FC<EmployeeDetailsProps> = ({ employee, items, linkedUser, allUsers = [] }) => {
   const assignedItems = items.filter(item => item.assignedTo === employee.name);
 
   const getStatusBadge = (status: ItemStatus) => {
@@ -24,12 +25,14 @@ const EmployeeDetails: React.FC<EmployeeDetailsProps> = ({ employee, items, link
 
   const tenure = useMemo(() => {
     if (!employee.joining_date) return 'Not available';
-    const start = new Date(employee.joining_date);
+    const start = parseDate(employee.joining_date);
+    if (!start) return 'Not available';
     const end = new Date();
-    
+
     let years = end.getFullYear() - start.getFullYear();
     let months = end.getMonth() - start.getMonth();
-    
+    if (end.getDate() < start.getDate()) months--;          // the current month is not complete yet
+
     if (months < 0) {
       years--;
       months += 12;
@@ -156,7 +159,7 @@ const EmployeeDetails: React.FC<EmployeeDetailsProps> = ({ employee, items, link
         )}
       </div>
 
-      {currentUser && <EmployeeDocumentsPanel employeeId={employee.id} currentUser={currentUser} />}
+      <EmployeeDocumentsPanel employeeId={employee.id} />
     </div>
   );
 };

@@ -144,6 +144,8 @@ const App: React.FC = () => {
   const licensed = !!settings.license_valid;
   const mustChangePassword = !!currentUser?.force_password_change;
   const ready = !!currentUser && licensed && !mustChangePassword;
+  const userId = currentUser?.id;
+  const permissionKey = session?.permissions.join(',');
 
   const applySession = useCallback((s: Session | null) => { storeSession(s); setSessionState(s); }, []);
   const setActiveTab = useCallback((tab: string) => {
@@ -201,7 +203,7 @@ const App: React.FC = () => {
     const wanted = tabFromHash();
     setActiveTab(wanted && TAB_BY_ID[wanted] && can(TAB_BY_ID[wanted].permission) ? wanted : firstAllowedTab());
     fetchCoreData();
-  }, [ready, session?.user.id, session?.permissions.join(','), fetchCoreData, setActiveTab]);
+  }, [ready, userId, permissionKey, fetchCoreData, setActiveTab]);
 
   useEffect(() => {
     const onHash = () => { const t = tabFromHash(); if (t && TAB_BY_ID[t]) setActiveTabState(t); };
@@ -232,10 +234,10 @@ const App: React.FC = () => {
 
   // Keep the 12-hour token fresh while the app is open.
   useEffect(() => {
-    if (!currentUser) return;
+    if (!userId) return;
     const id = setInterval(() => { apiService.refreshToken().catch(() => {}); }, 30 * 60 * 1000);
     return () => clearInterval(id);
-  }, [currentUser?.id]);
+  }, [userId]);
 
   const handleLogin = useCallback(async (s: Session) => { applySession(s); await loadSettings(); }, [applySession, loadSettings]);
   const handleLogout = useCallback(async () => {

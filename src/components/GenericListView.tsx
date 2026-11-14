@@ -150,7 +150,7 @@ const GenericListView: React.FC<GenericListViewProps> = ({
         </button>
       );
     }
-    if (col === 'budget' || col === 'cost' || col === 'remaining' || col === 'amount_paid' || col === 'total_limit') {
+    if (['budget', 'cost', 'remaining', 'amount_paid', 'total_limit', 'spent_amount', 'budget_allocated'].includes(col)) {
       return <span className={`font-bold ${col === 'remaining' && Number(val) < 0 ? 'text-rose-600' : 'text-slate-800'}`}>{currencySymbol} {(Number(val) || 0).toLocaleString()}</span>;
     }
     if (col === 'utilization') {

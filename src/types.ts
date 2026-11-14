@@ -485,6 +485,8 @@ export interface AttendanceSummaryRow {
   unpaid_leave: number;
   absent: number;
   unpaid_days: number;
+  /** Day of month -> P present, L late, D half-day, V leave, U unpaid leave, A absent, H holiday, O day off. */
+  days: Record<number, string>;
 }
 export interface AttendanceSummary { month: string; today: string; now: string; server_stamped: boolean; rows: AttendanceSummaryRow[] }
 

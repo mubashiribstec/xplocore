@@ -36,7 +36,6 @@ const NotificationCenter: React.FC = () => {
     fetchNotifications();
     const id = setInterval(() => fetchNotifications(true), 60_000);
     return () => clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const unread = notifications.filter(n => !n.is_read);

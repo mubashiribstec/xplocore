@@ -174,27 +174,35 @@ const monthlySummary = async (conn, ym, { scopeUser = null, employeeIds = null }
     const myLeaves = [...(leaveBy.get(`e:${p.employee_id}`) || []), ...(p.user_id ? (leaveBy.get(`u:${p.user_id}`) || []) : [])];
     const joined = p.joining_date ? String(p.joining_date).slice(0, 10) : null;
     const s = { working_days: 0, month_working_days: 0, present: 0, late: 0, half_day: 0, on_leave: 0, unpaid_leave: 0, absent: 0 };
+    // One code per day for the calendar grid:
+    // P present, L late, D half-day, V paid leave, U unpaid leave, A absent, H holiday, O day off, '' nothing yet.
+    const codes = {};
     for (const d of days) {
+      const n = Number(d.slice(8));
       const working = isWorkingDay(d, shift, holidays);
       if (working) s.month_working_days++;
       const status = records.get(d);
-      if (joined && d < joined) continue;
-      if (d > today) continue;
-      if (status === 'PRESENT' || status === 'LATE') { s.present++; if (status === 'LATE') s.late++; if (working) s.working_days++; continue; }
-      if (!working && !status) continue;
-      s.working_days++;
-      if (status === 'HALF-DAY') { s.half_day++; continue; }
-      const leave = myLeaves.find(l => String(l.start_date).slice(0, 10) <= d && String(l.end_date).slice(0, 10) >= d);
-      if (status === 'ON-LEAVE' || (!status && leave)) {
-        if (leave && leave.leave_type === UNPAID) s.unpaid_leave++; else s.on_leave++;
+      const offCode = holidays.has(d) ? 'H' : (working ? '' : 'O');
+      if ((joined && d < joined) || d > today) { codes[n] = offCode; continue; }
+      if (status === 'PRESENT' || status === 'LATE') {
+        s.present++; if (status === 'LATE') s.late++; if (working) s.working_days++;
+        codes[n] = status === 'LATE' ? 'L' : 'P';
         continue;
       }
-      if (status === 'ABSENT' || (!status && d < today)) s.absent++;
-      else if (!status) s.working_days--;            // today, nothing recorded yet
+      if (!working && !status) { codes[n] = offCode; continue; }
+      s.working_days++;
+      if (status === 'HALF-DAY') { s.half_day++; codes[n] = 'D'; continue; }
+      const leave = myLeaves.find(l => String(l.start_date).slice(0, 10) <= d && String(l.end_date).slice(0, 10) >= d);
+      if (status === 'ON-LEAVE' || (!status && leave)) {
+        if (leave && leave.leave_type === UNPAID) { s.unpaid_leave++; codes[n] = 'U'; } else { s.on_leave++; codes[n] = 'V'; }
+        continue;
+      }
+      if (status === 'ABSENT' || (!status && d < today)) { s.absent++; codes[n] = 'A'; }
+      else { s.working_days--; codes[n] = ''; }      // today, nothing recorded yet
     }
     return {
       employee_id: p.employee_id, user_id: p.user_id, name: p.name, department: p.department, is_active: !!p.is_active,
-      ...s, unpaid_days: s.absent + s.unpaid_leave + s.half_day * 0.5
+      ...s, unpaid_days: s.absent + s.unpaid_leave + s.half_day * 0.5, days: codes
     };
   });
 };

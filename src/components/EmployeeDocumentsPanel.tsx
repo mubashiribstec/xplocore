@@ -1,12 +1,13 @@
 
+import { can } from '../lib/permissions.ts';
+import { formatDate } from '../lib/dates.ts';
 import React, { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { apiService } from '../api.ts';
-import { EmployeeDocument, User } from '../types.ts';
+import { EmployeeDocument } from '../types.ts';
 
 interface Props {
   employeeId: string;
-  currentUser: User;
 }
 
 const FALLBACK_TYPES = ['CONTRACT', 'NID', 'PASSPORT', 'CERTIFICATE', 'OFFER_LETTER', 'OTHER'];
@@ -18,7 +19,7 @@ const fmtSize = (b: number) => {
   return `${n.toFixed(n >= 10 ? 0 : 1)} ${u[i]}`;
 };
 
-const EmployeeDocumentsPanel: React.FC<Props> = ({ employeeId, currentUser }) => {
+const EmployeeDocumentsPanel: React.FC<Props> = ({ employeeId }) => {
   const [docs, setDocs] = useState<EmployeeDocument[]>([]);
   const [busy, setBusy] = useState(false);
   const [docType, setDocType] = useState('CONTRACT');
@@ -33,7 +34,7 @@ const EmployeeDocumentsPanel: React.FC<Props> = ({ employeeId, currentUser }) =>
     }).catch(() => {});
   }, []);
 
-  const canEdit = currentUser.role === 'ADMIN' || currentUser.role === 'HR';
+  const canEdit = can('hr.employees.manage');
 
   const load = async () => {
     try { setDocs(await apiService.getEmployeeDocuments(employeeId)); }
@@ -104,7 +105,7 @@ const EmployeeDocumentsPanel: React.FC<Props> = ({ employeeId, currentUser }) =>
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-bold text-slate-800 truncate">{d.original_filename}</p>
-                <p className="text-[10px] text-slate-400">{(d.type || 'OTHER').replace('_', ' ')} · {fmtSize(d.size)} · {new Date(d.uploaded_at).toLocaleDateString()}</p>
+                <p className="text-[10px] text-slate-400">{(d.type || 'OTHER').replace(/_/g, ' ')} · {fmtSize(d.size)} · {formatDate(d.uploaded_at)}</p>
               </div>
             </div>
             <div className="flex gap-1 ml-2 shrink-0">

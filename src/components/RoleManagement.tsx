@@ -1,11 +1,12 @@
 
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { Role, PERMISSION_GROUPS, LookupOption } from '../types.ts';
+import { Role, PERMISSION_GROUPS, DATA_SCOPES, DataScope } from '../types.ts';
 import { apiService } from '../api.ts';
 
-const PROTECTED_ROLES = ['ADMIN', 'HR', 'MANAGER', 'TEAM_LEAD', 'STAFF'];
+// The administrator role always has full access and cannot be removed.
+const PROTECTED_ROLES = ['ADMIN'];
 
 const COLORS = [
   { name: 'Indigo', value: 'indigo' },
@@ -20,34 +21,18 @@ const COLORS = [
 
 const RoleManagement: React.FC = () => {
   const [roles, setRoles] = useState<Role[]>([]);
-  const [customPerms, setCustomPerms] = useState<LookupOption[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [, setLoading] = useState(false);
   const [editingRole, setEditingRole] = useState<Role | null>(null);
   const [isCreating, setIsCreating] = useState(false);
 
-  // Merge the built-in groups with any admin-defined permission keys
-  // (lookup_options where category = 'PERMISSION_KEY').
-  const allGroups = useMemo<Record<string, Array<{ key: string; label: string; desc: string }>>>(() => {
-    const merged: Record<string, Array<{ key: string; label: string; desc: string }>> = {
-      ...Object.fromEntries(
-        Object.entries(PERMISSION_GROUPS).map(([g, perms]) => [g, [...perms]])
-      )
-    };
-    if (customPerms.length > 0) {
-      merged['Custom'] = customPerms.map(o => ({
-        key: o.value,
-        label: o.label,
-        desc: 'Admin-defined permission'
-      }));
-    }
-    return merged;
-  }, [customPerms]);
+  const allGroups: Record<string, Array<{ key: string; label: string; desc: string }>> = PERMISSION_GROUPS;
   const [formData, setFormData] = useState({
     id: '',
     label: '',
     description: '',
     permissions: [] as string[],
-    color: 'indigo'
+    color: 'indigo',
+    scope: 'SELF' as DataScope
   });
 
   const fetchRoles = async () => {
@@ -55,8 +40,8 @@ const RoleManagement: React.FC = () => {
     try {
       const data = await apiService.getRoles();
       setRoles(data || []);
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      toast.error(err.message || 'Could not load roles');
     } finally {
       setLoading(false);
     }
@@ -64,7 +49,6 @@ const RoleManagement: React.FC = () => {
 
   useEffect(() => {
     fetchRoles();
-    apiService.getLookups('PERMISSION_KEY').then(setCustomPerms).catch(() => {});
   }, []);
 
   const handleEdit = (role: Role) => {
@@ -74,8 +58,9 @@ const RoleManagement: React.FC = () => {
       id: role.id,
       label: role.label,
       description: role.description,
-      permissions: role.permissions ? role.permissions.split(',').map(p => p.trim()) : [],
-      color: role.color || 'indigo'
+      permissions: role.permissions ? role.permissions.split(',').map(p => p.trim()).filter(Boolean) : [],
+      color: role.color || 'indigo',
+      scope: role.scope || 'SELF'
     });
   };
 
@@ -87,7 +72,8 @@ const RoleManagement: React.FC = () => {
       label: '',
       description: '',
       permissions: [],
-      color: 'indigo'
+      color: 'indigo',
+      scope: 'SELF'
     });
   };
 
@@ -121,7 +107,7 @@ const RoleManagement: React.FC = () => {
         ...formData,
         id: newId,
         permissions: formData.permissions.map(p => p.trim()).filter(Boolean).join(',')
-      });
+      }, { isNew: isCreating });
       toast.success(isCreating ? 'Role created' : 'Role updated');
       // Tell the app to refetch the active user's role so sidebar/permissions
       // refresh without requiring a logout.
@@ -139,7 +125,7 @@ const RoleManagement: React.FC = () => {
       toast.error('System-protected roles cannot be deleted.');
       return;
     }
-    if (!window.confirm(`Delete the ${id} role? Users with this role may lose access.`)) return;
+    if (!window.confirm(`Delete the ${id} role? It can only be deleted when no account uses it.`)) return;
     try {
       await apiService.genericDelete('roles', id);
       toast.success('Role deleted');
@@ -192,14 +178,15 @@ const RoleManagement: React.FC = () => {
               </div>
               
               <p className="text-xs text-slate-500 leading-relaxed mb-6 flex-1 italic">
-                {role.description || "No description provided for this role scope."}
+                {role.description || 'No description.'}
+                <span className="block mt-2 not-italic text-[10px] font-bold uppercase tracking-widest text-slate-400">Data scope: {DATA_SCOPES.find(sc => sc.value === (role.id === 'ADMIN' ? 'ALL' : role.scope || 'SELF'))?.label}</span>
               </p>
               
               <div className="space-y-4 pt-4 border-t border-slate-50">
                  <div className="flex items-center justify-between">
                     <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Capabilities</p>
                     <span className="text-[9px] font-bold text-slate-500 px-2 py-0.5 bg-slate-50 rounded-lg border border-slate-100">
-                      {(role.permissions ? role.permissions.split(',').length : 0)} Active
+                      {role.id === 'ADMIN' ? 'All' : (role.permissions ? role.permissions.split(',').filter(Boolean).length : 0)} Active
                     </span>
                  </div>
                  <div className="flex flex-wrap gap-1.5 h-16 overflow-y-auto custom-scrollbar pr-1">
@@ -284,7 +271,19 @@ const RoleManagement: React.FC = () => {
                       </div>
                     </div>
                     <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-500 ml-1">Scope Description</label>
+                      <label className="text-xs font-bold text-slate-500 ml-1">Data scope</label>
+                      <select
+                        className="w-full px-5 py-3 bg-slate-50 border border-slate-100 rounded-2xl text-sm font-bold"
+                        value={formData.id === 'ADMIN' ? 'ALL' : formData.scope}
+                        disabled={formData.id === 'ADMIN'}
+                        onChange={e => setFormData({ ...formData, scope: e.target.value as DataScope })}
+                      >
+                        {DATA_SCOPES.map(sc => <option key={sc.value} value={sc.value}>{sc.label}</option>)}
+                      </select>
+                      <p className="text-[11px] text-slate-400 ml-1">{DATA_SCOPES.find(sc => sc.value === formData.scope)?.desc}. Applies to staff, attendance, leave and payroll records.</p>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs font-bold text-slate-500 ml-1">Description</label>
                       <textarea 
                         rows={4} 
                         className="w-full px-5 py-4 bg-slate-50 border border-slate-100 rounded-2xl text-sm italic" 

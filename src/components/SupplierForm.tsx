@@ -1,83 +1,44 @@
-
 import React, { useState } from 'react';
-import { Supplier } from '../types';
+import { Supplier } from '../types.ts';
+import { Field, SubmitButton, inputCls } from './ui.tsx';
 
 interface SupplierFormProps {
-    initialData?: Supplier;
-    onSubmit: (data: Supplier) => void;
+  initialData?: Supplier;
+  onSubmit: (data: Partial<Supplier>) => void;
+  busy?: boolean;
 }
 
-const SupplierForm: React.FC<SupplierFormProps> = ({ initialData, onSubmit }) => {
-    const [formData, setFormData] = useState<Partial<Supplier>>({
-        name: initialData?.name || '',
-        contact_person: initialData?.contact_person || '',
-        email: initialData?.email || '',
-        phone: initialData?.phone || '',
-        address: initialData?.address || '',
-        rating: initialData?.rating || 5
-    });
+const SupplierForm: React.FC<SupplierFormProps> = ({ initialData, onSubmit, busy }) => {
+  const [f, setF] = useState({
+    name: initialData?.name || '',
+    contact_person: initialData?.contact_person || '',
+    email: initialData?.email || '',
+    phone: initialData?.phone || '',
+    address: initialData?.address || '',
+    category: initialData?.category || '',
+    rating: String(initialData?.rating ?? 5)
+  });
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
 
-    const handleSubmit = (e: React.FormEvent) => {
-        e.preventDefault();
-        onSubmit({
-            ...formData,
-            id: initialData?.id || Math.floor(Math.random() * 100000)
-        } as Supplier);
-    };
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onSubmit({ ...f, name: f.name.trim(), rating: Math.min(5, Math.max(1, Number(f.rating) || 5)) });
+  };
 
-    return (
-        <form onSubmit={handleSubmit} className="space-y-6">
-            <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Supplier Name</label>
-                <input
-                    required
-                    className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-primary-500 font-bold text-lg"
-                    value={formData.name}
-                    onChange={e => setFormData({ ...formData, name: e.target.value })}
-                    placeholder="Acme Corp"
-                />
-            </div>
-
-            <div className="grid grid-cols-2 gap-6">
-                <div className="space-y-2">
-                    <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Contact Person</label>
-                    <input
-                        className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-primary-500 font-bold"
-                        value={formData.contact_person}
-                        onChange={e => setFormData({ ...formData, contact_person: e.target.value })}
-                        placeholder="John Doe"
-                    />
-                </div>
-                <div className="space-y-2">
-                    <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Email</label>
-                    <input
-                        type="email"
-                        className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-primary-500 font-bold"
-                        value={formData.email}
-                        onChange={e => setFormData({ ...formData, email: e.target.value })}
-                        placeholder="john@acmecorp.com"
-                    />
-                </div>
-            </div>
-
-            <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Initial Rating (1-5)</label>
-                <input
-                    type="number"
-                    min="1"
-                    max="5"
-                    className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-primary-500 font-bold"
-                    value={formData.rating}
-                    onChange={e => setFormData({ ...formData, rating: Number(e.target.value) })}
-                />
-            </div>
-
-            <button type="submit" className="w-full py-5 bg-primary-600 text-white rounded-[2rem] font-bold shadow-xl shadow-primary-100 hover:bg-primary-700 transition flex items-center justify-center gap-2 text-lg">
-                <i className="fas fa-check-circle"></i>
-                {initialData ? 'Update Supplier' : 'Onboard Supplier'}
-            </button>
-        </form>
-    );
+  return (
+    <form onSubmit={handleSubmit} className="space-y-5">
+      <Field label="Supplier name"><input required maxLength={255} className={inputCls} value={f.name} onChange={set('name')} placeholder="Acme Corp" /></Field>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <Field label="Contact person"><input maxLength={100} className={inputCls} value={f.contact_person} onChange={set('contact_person')} /></Field>
+        <Field label="Category"><input maxLength={100} className={inputCls} value={f.category} onChange={set('category')} placeholder="e.g. Hardware" /></Field>
+        <Field label="Email"><input type="email" maxLength={100} className={inputCls} value={f.email} onChange={set('email')} /></Field>
+        <Field label="Phone"><input maxLength={50} className={inputCls} value={f.phone} onChange={set('phone')} /></Field>
+        <Field label="Address" className="md:col-span-2"><textarea rows={2} className={inputCls} value={f.address} onChange={set('address')} /></Field>
+        <Field label="Rating (1-5)"><input type="number" min={1} max={5} step={1} className={inputCls} value={f.rating} onChange={set('rating')} /></Field>
+      </div>
+      <SubmitButton busy={busy} icon="fa-truck">{initialData?.id ? 'Save supplier' : 'Add supplier'}</SubmitButton>
+    </form>
+  );
 };
 
 export default SupplierForm;

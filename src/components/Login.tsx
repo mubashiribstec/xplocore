@@ -7,12 +7,11 @@ import ForgotPasswordModal from './ForgotPasswordModal.tsx';
 interface LoginProps {
   onLogin: (session: Session) => void;
   softwareName: string;
-  themeColor?: string;
   logoIcon?: string;
   description?: string;
 }
 
-const Login: React.FC<LoginProps> = ({ onLogin, softwareName, themeColor = 'indigo', logoIcon = 'fa-warehouse', description = 'Enterprise Resource Planning' }) => {
+const Login: React.FC<LoginProps> = ({ onLogin, softwareName, logoIcon = 'fa-warehouse', description = 'Enterprise Resource Planning' }) => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');

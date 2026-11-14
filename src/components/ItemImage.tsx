@@ -30,22 +30,7 @@ const ItemImage: React.FC<ItemImageProps> = ({ itemId, version, className, alt, 
 
     (async () => {
       try {
-        const token = localStorage.getItem('smartstock_token') || '';
-        const res = await fetch(apiService.itemImageUrl(itemId, version), {
-          headers: token ? { Authorization: `Bearer ${token}` } : undefined
-        });
-        if (!alive) return;
-        if (res.status === 404 || res.status === 410) {
-          setStatus('missing');
-          setSrc(null);
-          return;
-        }
-        if (!res.ok) {
-          setStatus('error');
-          setSrc(null);
-          return;
-        }
-        const blob = await res.blob();
+        const blob = await apiService.fetchItemImage(itemId, version);
         const url = URL.createObjectURL(blob);
         lastUrl.current = url;
         if (alive) {
@@ -54,8 +39,11 @@ const ItemImage: React.FC<ItemImageProps> = ({ itemId, version, className, alt, 
         } else {
           URL.revokeObjectURL(url);
         }
-      } catch {
-        if (alive) { setStatus('error'); setSrc(null); }
+      } catch (e: any) {
+        if (!alive) return;
+        setSrc(null);
+        setStatus(e?.status === 404 || e?.status === 410 ? 'missing' : 'error');
+        return;
       }
     })();
 

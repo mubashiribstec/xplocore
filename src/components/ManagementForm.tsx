@@ -1,190 +1,123 @@
-
-import React, { useState, useEffect } from 'react';
-import toast from 'react-hot-toast';
-import { apiService } from '../api.ts';
-import { User, UserRole } from '../types.ts';
-import { ymdLocal } from '../lib/dates.ts';
+import React, { useState } from 'react';
+import { User, Department } from '../types.ts';
+import { todayYmd, toYmd } from '../lib/dates.ts';
+import { can } from '../lib/permissions.ts';
+import { Field, SubmitButton, inputCls } from './ui.tsx';
 
 interface ManagementFormProps {
-  type: 'Category' | 'Employee' | 'Department';
+  type: 'Employee' | 'Department';
   onSubmit: (data: any) => void;
   initialData?: any;
+  departments: Department[];
+  /** Account directory: used to pick a team lead / manager / department manager. */
+  allUsers: User[];
+  busy?: boolean;
 }
 
-const ManagementForm: React.FC<ManagementFormProps> = ({ type, onSubmit, initialData }) => {
-  const [availableManagers, setAvailableManagers] = useState<User[]>([]);
-  const [formData, setFormData] = useState(initialData || {
-    name: '',
-    email: '',
-    department: '',
-    role: '',
-    joining_date: ymdLocal(),
-    is_active: true,
-    manager: '', 
-    head: '',
-    icon: 'fa-box',
-    base_salary: 30000,
-    probation_months: 3
-  });
+/** Staff-record and department forms. Only the fields shown are sent, so nothing else on the record changes. */
+const ManagementForm: React.FC<ManagementFormProps> = ({ type, onSubmit, initialData, departments, allUsers, busy }) => {
+  const editing = !!initialData?.id;
+  const seeSalary = can('hr.salaries');
+  const people = allUsers.filter(u => u.is_active !== false);
 
-  useEffect(() => {
-    if (type === 'Department') {
-      apiService.getUsers().then(users => {
-        const mgrs = (users || []).filter(u => 
-          u.role === UserRole.MANAGER || 
-          u.role === UserRole.ADMIN || 
-          u.role === UserRole.HR || 
-          u.role === UserRole.TEAM_LEAD
-        );
-        setAvailableManagers(mgrs);
-      });
-    }
-  }, [type]);
+  const [emp, setEmp] = useState({
+    name: initialData?.name || '', email: initialData?.email || '', department: initialData?.department || '',
+    role: initialData?.role || '', joining_date: toYmd(initialData?.joining_date) || (editing ? '' : todayYmd()),
+    is_active: initialData?.is_active !== false, team_lead_id: initialData?.team_lead_id || '', manager_id: initialData?.manager_id || '',
+    base_salary: String(initialData?.base_salary ?? ''), probation_months: String(initialData?.probation_months ?? 3)
+  });
+  const [dept, setDept] = useState({
+    name: initialData?.name || '', manager: initialData?.manager || '', head: initialData?.head || '',
+    budget_allocated: String(initialData?.budget_allocated ?? '')
+  });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    
-    // Generate unique ID based on type if not present
-    const id = formData.id || `${type.substring(0, 3).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
-    
-    // Preparation of submission data based on strict DB schema requirements
     if (type === 'Department') {
-      // VALIDATION: Name is mandatory in DB (NOT NULL)
-      if (!formData.name || String(formData.name).trim() === '') {
-        toast.error('Department name is required.');
-        return;
-      }
-
-      const cleanDept = {
-        id: String(id),
-        name: String(formData.name).trim(),
-        manager: String(formData.manager || formData.head || '-').trim(),
-        head: String(formData.head || formData.manager || '-').trim()
-      };
-      
-      console.log("Submitting Clean Department Object:", cleanDept);
-      onSubmit(cleanDept);
-    } else if (type === 'Employee') {
-      const submissionData = {
-        id: String(id),
-        name: String(formData.name || '').trim(),
-        email: String(formData.email || '').trim(),
-        department: String(formData.department || '').trim(),
-        role: String(formData.role || '').trim(),
-        joining_date: formData.joining_date,
-        is_active: formData.is_active ? 1 : 0,
-        base_salary: parseFloat(formData.base_salary) || 30000,
-        probation_months: parseInt(formData.probation_months) || 3
-      };
-      onSubmit(submissionData);
-    } else if (type === 'Category') {
-      const submissionData = {
-        id: String(id),
-        name: String(formData.name || '').trim(),
-        icon: String(formData.icon || 'fa-tag').trim()
-      };
-      onSubmit(submissionData);
+      onSubmit({ name: dept.name.trim(), manager: dept.manager, head: dept.head.trim(), budget_allocated: dept.budget_allocated === '' ? null : Number(dept.budget_allocated) });
+      return;
     }
+    const payload: any = {
+      name: emp.name.trim(), email: emp.email.trim() || null, department: emp.department, role: emp.role.trim(),
+      joining_date: emp.joining_date || null, is_active: emp.is_active,
+      team_lead_id: emp.team_lead_id || null, manager_id: emp.manager_id || null
+    };
+    if (seeSalary) {
+      payload.base_salary = Number(emp.base_salary) || 0;
+      payload.probation_months = parseInt(emp.probation_months, 10) || 0;
+    }
+    onSubmit(payload);
   };
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
-    const { name, value, type: inputType } = e.target;
-    const val = inputType === 'checkbox' ? (e.target as HTMLInputElement).checked : value;
-    setFormData({ ...formData, [name]: val });
-  };
+  if (type === 'Department') {
+    return (
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <Field label="Department name" hint={editing ? 'Renaming updates staff, accounts and assets that belong to it' : undefined}>
+          <input required maxLength={255} className={inputCls} value={dept.name} onChange={e => setDept({ ...dept, name: e.target.value })} placeholder="e.g. Information Technology" />
+        </Field>
+        <Field label="Department manager">
+          <select className={inputCls} value={dept.manager} onChange={e => setDept({ ...dept, manager: e.target.value })}>
+            <option value="">— None —</option>
+            {dept.manager && !people.some(p => p.full_name === dept.manager) && <option value={dept.manager}>{dept.manager}</option>}
+            {people.map(m => <option key={m.id} value={m.full_name}>{m.full_name}{m.designation ? ` · ${m.designation}` : ''}</option>)}
+          </select>
+        </Field>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <Field label="Secondary contact"><input maxLength={100} className={inputCls} value={dept.head} onChange={e => setDept({ ...dept, head: e.target.value })} /></Field>
+          <Field label="Yearly budget (optional)"><input type="number" min={0} step="0.01" className={inputCls} value={dept.budget_allocated} onChange={e => setDept({ ...dept, budget_allocated: e.target.value })} /></Field>
+        </div>
+        <SubmitButton busy={busy}>{editing ? 'Save department' : 'Add department'}</SubmitButton>
+      </form>
+    );
+  }
 
+  const deptOptions = departments.some(d => d.name === emp.department) || !emp.department ? departments : [{ id: '_cur', name: emp.department } as Department, ...departments];
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
-      <div className="grid grid-cols-1 gap-6">
-        {type === 'Category' && (
+    <form onSubmit={handleSubmit} className="space-y-5">
+      {!editing && (
+        <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-100 rounded-xl p-3">
+          This adds a staff member <b>without a login</b> (for people who do not use the system). To give someone a login, create them under Accounts instead — that also creates their staff record.
+        </p>
+      )}
+      {initialData?.user_id && (
+        <p className="text-[11px] text-primary-700 bg-primary-50 border border-primary-100 rounded-xl p-3">This person has a login; name, department and reporting line are kept in step with their account.</p>
+      )}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <Field label="Full name"><input required maxLength={100} className={inputCls} value={emp.name} onChange={e => setEmp({ ...emp, name: e.target.value })} /></Field>
+        <Field label="Email"><input type="email" maxLength={100} className={inputCls} value={emp.email} onChange={e => setEmp({ ...emp, email: e.target.value })} /></Field>
+        <Field label="Department">
+          <select className={inputCls} value={emp.department} onChange={e => setEmp({ ...emp, department: e.target.value })}>
+            <option value="">— None —</option>
+            {deptOptions.map(d => <option key={d.id} value={d.name}>{d.name}</option>)}
+          </select>
+        </Field>
+        <Field label="Job title"><input maxLength={100} className={inputCls} value={emp.role} onChange={e => setEmp({ ...emp, role: e.target.value })} placeholder="e.g. Office Assistant" /></Field>
+        <Field label="Joining date"><input type="date" className={inputCls} value={emp.joining_date} onChange={e => setEmp({ ...emp, joining_date: e.target.value })} /></Field>
+        <Field label="Status">
+          <select className={inputCls} value={emp.is_active ? '1' : '0'} onChange={e => setEmp({ ...emp, is_active: e.target.value === '1' })}>
+            <option value="1">Active</option><option value="0">Inactive (not on payroll)</option>
+          </select>
+        </Field>
+        <Field label="Team lead">
+          <select className={inputCls} value={emp.team_lead_id} onChange={e => setEmp({ ...emp, team_lead_id: e.target.value })}>
+            <option value="">— None —</option>
+            {people.map(p => <option key={p.id} value={p.id}>{p.full_name}</option>)}
+          </select>
+        </Field>
+        <Field label="Manager">
+          <select className={inputCls} value={emp.manager_id} onChange={e => setEmp({ ...emp, manager_id: e.target.value })}>
+            <option value="">— None —</option>
+            {people.map(p => <option key={p.id} value={p.id}>{p.full_name}</option>)}
+          </select>
+        </Field>
+        {seeSalary && (
           <>
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Category Name</label>
-              <input name="name" type="text" required className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500" value={formData.name} onChange={handleChange} placeholder="e.g. Laptops" />
-            </div>
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Icon Class</label>
-              <input name="icon" type="text" className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500" value={formData.icon} onChange={handleChange} placeholder="fa-laptop" />
-            </div>
+            <Field label="Base salary (monthly)"><input type="number" min={0} step="0.01" className={inputCls} value={emp.base_salary} onChange={e => setEmp({ ...emp, base_salary: e.target.value })} placeholder="0 = not set" /></Field>
+            <Field label="Probation (months)"><input type="number" min={0} max={120} className={inputCls} value={emp.probation_months} onChange={e => setEmp({ ...emp, probation_months: e.target.value })} /></Field>
           </>
         )}
-
-        {type === 'Employee' && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Full Name</label>
-                <input name="name" type="text" required className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500 font-bold" value={formData.name} onChange={handleChange} />
-              </div>
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Email</label>
-                <input name="email" type="email" required className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500" value={formData.email} onChange={handleChange} />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Department</label>
-                <input name="department" type="text" required className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500" value={formData.department} onChange={handleChange} />
-              </div>
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Role</label>
-                <input name="role" type="text" required className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500" value={formData.role} onChange={handleChange} />
-              </div>
-            </div>
-          </div>
-        )}
-
-        {type === 'Department' && (
-          <div className="space-y-5">
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Department Name <span className="text-rose-500">*</span></label>
-              <input 
-                name="name" 
-                type="text" 
-                required 
-                className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-primary-500 font-bold text-lg" 
-                value={formData.name} 
-                onChange={handleChange} 
-                placeholder="e.g. Information Technology" 
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Department Lead / Manager</label>
-              <select 
-                name="manager" 
-                required
-                className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-primary-500 font-bold text-lg" 
-                value={formData.manager} 
-                onChange={handleChange}
-              >
-                <option value="">Select Department Manager...</option>
-                {availableManagers.map(m => (
-                  <option key={m.id} value={m.full_name}>{m.full_name} ({m.role})</option>
-                ))}
-                {!initialData && <option value="EXECUTIVE">Executive Management</option>}
-              </select>
-            </div>
-             <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Secondary Contact (Optional)</label>
-              <input 
-                name="head" 
-                type="text" 
-                className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-primary-500 font-medium" 
-                value={formData.head} 
-                onChange={handleChange} 
-                placeholder="e.g. Supervisor Name" 
-              />
-            </div>
-          </div>
-        )}
       </div>
-
-      <div className="pt-6 border-t border-slate-50">
-        <button type="submit" className="w-full py-4 bg-primary-600 hover:bg-primary-700 text-white rounded-2xl font-bold transition shadow-lg shadow-primary-100 flex items-center justify-center gap-2">
-          <i className="fas fa-save"></i>
-          <span>Save {type} Information</span>
-        </button>
-      </div>
+      <SubmitButton busy={busy}>{editing ? 'Save staff record' : 'Add staff member'}</SubmitButton>
     </form>
   );
 };

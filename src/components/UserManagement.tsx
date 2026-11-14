@@ -1,379 +1,243 @@
-
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { User, UserRole, Employee, Department, Shift } from '../types.ts';
+import { User, Role, Employee, Department, Shift } from '../types.ts';
 import { apiService } from '../api.ts';
-import GenericListView from './GenericListView.tsx';
+import { can } from '../lib/permissions.ts';
+import { todayYmd, toYmd, formatDate } from '../lib/dates.ts';
+import { useAsyncAction } from '../lib/useAsyncAction.ts';
+import Modal from './Modal.tsx';
 import ResetLinkModal from './ResetLinkModal.tsx';
-import { ymdLocal } from '../lib/dates.ts';
-
-/**
- * The MariaDB driver normalises DATE columns into JS Date objects (or full
- * ISO strings depending on serialisation), but `<input type="date">` only
- * accepts YYYY-MM-DD. Strip whatever we got down to a plain local date.
- */
-const toYmd = (val: unknown): string => {
-  if (!val) return '';
-  if (typeof val === 'string') {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(val)) return val;
-    const m = val.match(/^(\d{4}-\d{2}-\d{2})/);
-    if (m) return m[1];
-    const d = new Date(val);
-    if (!Number.isNaN(d.getTime())) {
-      const pad = (n: number) => n.toString().padStart(2, '0');
-      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    }
-    return '';
-  }
-  if (val instanceof Date && !Number.isNaN(val.getTime())) {
-    const pad = (n: number) => n.toString().padStart(2, '0');
-    return `${val.getFullYear()}-${pad(val.getMonth() + 1)}-${pad(val.getDate())}`;
-  }
-  return '';
-};
+import { Field, SubmitButton, inputCls } from './ui.tsx';
 
 interface UserManagementProps {
   currentUser: User;
+  /** Called after accounts change so the directory and staff list refresh. */
+  onChanged?: () => void;
 }
 
-const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) => {
+const blank = {
+  username: '', password: '', role: 'STAFF', full_name: '', email: '', department: '', designation: '',
+  joining_date: todayYmd(), shift_id: '', team_lead_id: '', manager_id: '', is_active: true,
+  force_password_change: true, base_salary: '', employee_id: ''
+};
+
+/**
+ * Logins. Every account is linked to a staff record; salary and probation live
+ * on the staff record and are never changed from here.
+ */
+const UserManagement: React.FC<UserManagementProps> = ({ currentUser, onChanged }) => {
+  const [users, setUsers] = useState<User[]>([]);
+  const [roles, setRoles] = useState<Role[]>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [shifts, setShifts] = useState<Shift[]>([]);
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [editing, setEditing] = useState<User | null>(null);
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState(blank);
   const [resetLink, setResetLink] = useState<{ link: string; username: string; emailed: boolean; email: string | null } | null>(null);
 
-  const handleResetPassword = async (u: User) => {
-    if (!window.confirm(`Generate a password-reset link for ${u.username}?`)) return;
+  const load = useCallback(async () => {
+    try {
+      const [u, r, d, s, e] = await Promise.all([
+        apiService.getUsers(), apiService.getRoles(), apiService.getDepartments(),
+        apiService.getShifts().catch(() => [] as Shift[]),
+        can('hr.view') ? apiService.get<Employee>('employees').catch(() => [] as Employee[]) : Promise.resolve([] as Employee[])
+      ]);
+      setUsers(u); setRoles(r); setDepartments(d); setShifts(s); setEmployees(e);
+    } catch (err: any) {
+      toast.error(err.message || 'Could not load accounts');
+    } finally { setLoading(false); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const roleLabel = (id: string) => roles.find(r => r.id === id)?.label || id;
+  const nameOf = (id?: string | null) => users.find(u => u.id === id)?.full_name || '';
+  const unlinkedStaff = useMemo(() => employees.filter(e => !e.user_id && e.is_active !== false), [employees]);
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return users;
+    return users.filter(u => [u.full_name, u.username, u.department, u.role, u.email].some(v => String(v ?? '').toLowerCase().includes(q)));
+  }, [users, search]);
+
+  const openForm = (u?: User) => {
+    setEditing(u || null);
+    setF(u ? {
+      ...blank, username: u.username, role: u.role, full_name: u.full_name, email: u.email || '', department: u.department || '',
+      designation: u.designation || '', joining_date: toYmd(u.joining_date), shift_id: u.shift_id || '',
+      team_lead_id: u.team_lead_id || '', manager_id: u.manager_id || '', is_active: u.is_active !== false,
+      force_password_change: !!u.force_password_change
+    } : blank);
+    setOpen(true);
+  };
+
+  const [save, busy] = useAsyncAction(async (e: React.FormEvent) => {
+    e.preventDefault();
+    // Empty selections are sent as null so a field can really be cleared.
+    const common = {
+      username: f.username.trim(), role: f.role, full_name: f.full_name.trim(), email: f.email.trim() || null,
+      department: f.department || null, designation: f.designation.trim() || null, joining_date: f.joining_date || null,
+      shift_id: f.shift_id || null, team_lead_id: f.team_lead_id || null, manager_id: f.manager_id || null,
+      is_active: f.is_active, force_password_change: f.force_password_change
+    };
+    try {
+      if (editing) {
+        await apiService.updateUser(editing.id, { ...common, ...(f.password ? { password: f.password } : {}) } as any);
+        toast.success('Account updated');
+      } else {
+        await apiService.createUser({
+          ...common, password: f.password,
+          ...(f.employee_id ? { employee_id: f.employee_id } : {}),
+          ...(can('hr.salaries') && f.base_salary !== '' ? { base_salary: Number(f.base_salary) || 0 } : {})
+        } as any);
+        toast.success('Account created');
+      }
+      setOpen(false);
+      await load();
+      onChanged?.();
+    } catch (err: any) { toast.error(err.message || 'Could not save the account'); }
+  });
+
+  const remove = async (u: User) => {
+    if (!window.confirm(`Delete the login of ${u.full_name} (${u.username})?\n\nTheir staff record and history are kept and marked inactive.`)) return;
+    try { await apiService.deleteUser(u.id); toast.success('Account deleted'); await load(); onChanged?.(); }
+    catch (err: any) { toast.error(err.message || 'Could not delete the account'); }
+  };
+
+  const resetPassword = async (u: User) => {
+    if (!window.confirm(`Create a one-time password reset link for ${u.username}?`)) return;
     try {
       const r = await apiService.adminResetUserPassword(u.id);
       setResetLink({ link: r.link, username: r.username, emailed: r.emailed, email: r.email });
-    } catch (err: any) {
-      toast.error(err.message || 'Could not generate reset link');
-    }
-  };
-  const [users, setUsers] = useState<User[]>([]);
-  const [departments, setDepartments] = useState<Department[]>([]);
-  const [shifts, setShifts] = useState<Shift[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingUser, setEditingUser] = useState<User | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  const [formData, setFormData] = useState({
-    username: '',
-    password: '',
-    role: UserRole.STAFF,
-    full_name: '',
-    email: '',
-    department: '',
-    shift_start_time: '09:00',
-    shift_id: '',
-    team_lead_id: '',
-    manager_id: '',
-    joining_date: ymdLocal(),
-    designation: '',
-    is_active: true,
-    base_salary: 30000,
-    probation_months: 3
-  });
-
-  // Fix: Defined fetchData to synchronize state with backend
-  const fetchData = async () => {
-    setLoading(true);
-    try {
-      const [u, d, s] = await Promise.all([
-        apiService.getUsers(),
-        apiService.getDepartments(),
-        apiService.getShifts().catch(() => [] as Shift[])
-      ]);
-      setUsers(u || []);
-      setDepartments(d || []);
-      setShifts(s || []);
-    } catch (err) {
-      console.error("Data fetch error", err);
-    } finally {
-      setLoading(false);
-    }
+    } catch (err: any) { toast.error(err.message || 'Could not create a reset link'); }
   };
 
-  useEffect(() => {
-    fetchData();
-  }, []);
-
-  // Fix: Derived teamLeads and managers from users list for use in form dropdowns
-  const teamLeads = useMemo(() => users.filter(u => u.role === UserRole.TEAM_LEAD || u.role === UserRole.ADMIN), [users]);
-  const managers = useMemo(() => users.filter(u => u.role === UserRole.MANAGER || u.role === UserRole.ADMIN), [users]);
-
-  const handleOpenModal = (user?: User) => {
-    if (user) {
-      setEditingUser(user);
-      const today = new Date();
-      const todayYmd = `${today.getFullYear()}-${(today.getMonth() + 1).toString().padStart(2, '0')}-${today.getDate().toString().padStart(2, '0')}`;
-      setFormData({
-        username: user.username,
-        password: '', // Don't show existing passwords
-        role: user.role,
-        full_name: user.full_name,
-        email: user.email || '',
-        department: user.department,
-        shift_start_time: user.shift_start_time || '09:00',
-        shift_id: (user as any).shift_id || '',
-        team_lead_id: user.team_lead_id || '',
-        manager_id: user.manager_id || '',
-        joining_date: toYmd(user.joining_date) || todayYmd,
-        designation: user.designation || '',
-        is_active: user.is_active,
-        base_salary: 30000,
-        probation_months: 3
-      });
-    } else {
-      setEditingUser(null);
-      setFormData({
-        username: '',
-        password: '',
-        role: UserRole.STAFF,
-        full_name: '',
-        email: '',
-        department: departments[0]?.name || '',
-        shift_start_time: '09:00',
-        shift_id: '',
-        team_lead_id: '',
-        manager_id: '',
-        joining_date: ymdLocal(),
-        designation: '',
-        is_active: true,
-        base_salary: 30000,
-        probation_months: 3
-      });
-    }
-    setIsModalOpen(true);
+  const linkStaff = (id: string) => {
+    const emp = unlinkedStaff.find(x => x.id === id);
+    setF(prev => emp
+      ? { ...prev, employee_id: id, full_name: emp.name, email: emp.email || '', department: emp.department || '', designation: emp.role || '', joining_date: toYmd(emp.joining_date) || prev.joining_date }
+      : { ...prev, employee_id: '' });
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (saving) return;
-    setSaving(true);
-    const userId = editingUser ? editingUser.id : `U-${Date.now()}`;
-    try {
-      const userToSave: User = {
-        id: userId,
-        username: formData.username,
-        role: formData.role,
-        full_name: formData.full_name,
-        department: formData.department,
-        email: formData.email || undefined,
-        shift_start_time: formData.shift_start_time,
-        ...(formData.shift_id ? { shift_id: formData.shift_id } : { shift_id: null }) as any,
-        team_lead_id: formData.team_lead_id || undefined,
-        manager_id: formData.manager_id || undefined,
-        joining_date: formData.joining_date,
-        designation: formData.designation || undefined,
-        is_active: formData.is_active
-      };
-      if (formData.password) userToSave.password = formData.password;
-
-      await apiService.saveUser(userToSave);
-
-      const employeeToSave: Employee = {
-        id: `EMP-${userId}`,
-        name: formData.full_name,
-        email: formData.email || '',
-        department: formData.department,
-        role: formData.designation || formData.role.replace('_', ' ').toLowerCase(),
-        team_lead_id: formData.team_lead_id || undefined,
-        manager_id: formData.manager_id || undefined,
-        joining_date: formData.joining_date,
-        is_active: formData.is_active,
-        base_salary: formData.base_salary,
-        probation_months: formData.probation_months
-      };
-      await apiService.saveEmployee(employeeToSave);
-
-      toast.success(editingUser ? 'Account updated' : 'Account created');
-      setIsModalOpen(false);
-      fetchData();
-    } catch (err: any) {
-      toast.error(err.message || 'Persistence Error');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleDelete = async (id: string) => {
-    if (id === 'U-001') {
-      toast.error('Root administrator cannot be deleted.');
-      return;
-    }
-    if (id === currentUser.id) {
-      toast.error('You cannot delete your own account.');
-      return;
-    }
-    if (!window.confirm('Permanently delete this user account?')) return;
-    try {
-      await apiService.deleteUser(id);
-      toast.success('Account deleted');
-      fetchData();
-    } catch (err: any) {
-      toast.error(err.message || 'Delete failed');
-    }
-  };
+  const others = users.filter(u => u.is_active !== false && u.id !== editing?.id);
+  const set = (k: keyof typeof blank) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
 
   return (
-    <div className="space-y-8 animate-fadeIn">
-      <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-center justify-between gap-6">
-        <div className="flex items-center gap-6">
-          <div className="w-16 h-16 bg-primary-50 rounded-2xl flex items-center justify-center text-primary-600 text-3xl border border-primary-100">
-            <i className="fas fa-user-shield"></i>
-          </div>
+    <div className="space-y-6 animate-fadeIn">
+      <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex items-center gap-5">
+          <div className="w-14 h-14 bg-primary-50 text-primary-600 rounded-2xl flex items-center justify-center text-2xl border border-primary-100"><i className="fas fa-user-shield"></i></div>
           <div>
-            <h3 className="text-xl font-bold text-slate-800 poppins">Account Management</h3>
-            <p className="text-slate-500 font-medium">Configure authentication profiles and hierarchy</p>
+            <h3 className="text-xl font-bold text-slate-800 poppins">Accounts</h3>
+            <p className="text-slate-500 text-sm">{users.length} login(s). Staff who do not use the system are added in the Staff Directory instead.</p>
           </div>
         </div>
-        <button 
-          onClick={() => handleOpenModal()}
-          className="px-6 py-3 bg-primary-600 text-white rounded-2xl font-bold text-sm hover:bg-primary-700 transition"
-        >
-          Add New Account
-        </button>
+        <div className="flex gap-3">
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search…" aria-label="Search accounts" className="px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl text-sm w-44" />
+          <button type="button" onClick={() => openForm()} className="px-6 py-3 bg-primary-600 text-white rounded-2xl font-bold text-sm hover:bg-primary-700 transition whitespace-nowrap"><i className="fas fa-user-plus mr-2"></i>New account</button>
+        </div>
       </div>
 
-      <GenericListView 
-        title="Active Directory" 
-        icon="fa-users" 
-        items={users} 
-        columns={['username', 'full_name', 'role', 'department', 'is_active']}
-        onEdit={(u) => handleOpenModal(u)}
-        onDelete={(u) => handleDelete(u.id)}
-      />
-
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white w-full max-w-xl rounded-3xl p-8 animate-fadeIn max-h-[90vh] overflow-y-auto custom-scrollbar">
-            <h3 className="text-xl font-bold mb-1">{editingUser ? 'Edit User Profile' : 'Register User'}</h3>
-            <p className="text-xs text-slate-400 mb-6 uppercase font-bold tracking-widest">Setup access and organizational reporting</p>
-            
-            <form onSubmit={handleSubmit} className="space-y-5">
-              <div className="grid grid-cols-2 gap-5">
-                <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-500">Full Name</label>
-                    <input required type="text" className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" value={formData.full_name} onChange={e => setFormData({...formData, full_name: e.target.value})} />
-                </div>
-                <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-500">Department</label>
-                    <select className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold" value={formData.department} onChange={e => setFormData({...formData, department: e.target.value})}>
-                        {departments.map(d => <option key={d.id} value={d.name}>{d.name}</option>)}
-                    </select>
-                </div>
-              </div>
-
-              <div className="bg-emerald-50/50 p-6 rounded-2xl border border-emerald-100 space-y-4">
-                 <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-widest mb-1">Financial Terms (Synced to Payroll)</p>
-                 <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-1">
-                        <label className="text-[10px] font-bold text-slate-500 uppercase">Starting Base Salary</label>
-                        <input required type="number" className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-bold text-emerald-600" value={formData.base_salary} onChange={e => setFormData({...formData, base_salary: parseFloat(e.target.value)})} />
+      <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead><tr className="bg-slate-50 text-slate-500 text-[10px] font-bold uppercase tracking-wider">
+              <th className="px-6 py-4">Name</th><th className="px-6 py-4">Role</th><th className="px-6 py-4">Department</th>
+              <th className="px-6 py-4">Reports to</th><th className="px-6 py-4">Joined</th><th className="px-6 py-4">Status</th><th className="px-6 py-4 text-center">Actions</th>
+            </tr></thead>
+            <tbody className="divide-y divide-slate-50">
+              {filtered.map(u => (
+                <tr key={u.id} className="hover:bg-slate-50">
+                  <td className="px-6 py-4"><p className="font-bold text-slate-800">{u.full_name}{u.id === currentUser.id && <span className="ml-2 text-[9px] text-primary-600 font-black uppercase">You</span>}</p><p className="text-[10px] text-slate-400">@{u.username}{u.email ? ` · ${u.email}` : ''}</p></td>
+                  <td className="px-6 py-4"><span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 font-bold text-[10px] uppercase">{roleLabel(u.role)}</span></td>
+                  <td className="px-6 py-4 text-slate-600">{u.department || '—'}{u.designation ? <p className="text-[10px] text-slate-400">{u.designation}</p> : null}</td>
+                  <td className="px-6 py-4 text-slate-600">{nameOf(u.manager_id) || nameOf(u.team_lead_id) || '—'}</td>
+                  <td className="px-6 py-4 text-slate-600 whitespace-nowrap">{formatDate(u.joining_date)}</td>
+                  <td className="px-6 py-4">
+                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase border ${u.is_active !== false ? 'bg-emerald-50 text-emerald-600 border-emerald-100' : 'bg-rose-50 text-rose-600 border-rose-100'}`}>{u.is_active !== false ? 'Active' : 'Disabled'}</span>
+                    {u.force_password_change && <p className="text-[9px] text-amber-600 font-bold mt-1">Must change password</p>}
+                  </td>
+                  <td className="px-6 py-4">
+                    <div className="flex justify-center gap-2">
+                      <button type="button" onClick={() => openForm(u)} title="Edit" className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-100 flex items-center justify-center"><i className="fas fa-edit text-[10px]"></i></button>
+                      <button type="button" onClick={() => resetPassword(u)} title="Password reset link" className="w-8 h-8 rounded-lg bg-primary-50 text-primary-600 hover:bg-primary-100 flex items-center justify-center"><i className="fas fa-key text-[10px]"></i></button>
+                      {u.id !== currentUser.id && <button type="button" onClick={() => remove(u)} title="Delete" className="w-8 h-8 rounded-lg bg-slate-50 text-slate-400 hover:bg-rose-50 hover:text-rose-500 flex items-center justify-center"><i className="fas fa-trash-alt text-[10px]"></i></button>}
                     </div>
-                    <div className="space-y-1">
-                        <label className="text-[10px] font-bold text-slate-500 uppercase">Probation (Months)</label>
-                        <input required type="number" className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-bold text-amber-600" value={formData.probation_months} onChange={e => setFormData({...formData, probation_months: parseInt(e.target.value)})} />
-                    </div>
-                 </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-5">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-500">Role</label>
-                  <select className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold" value={formData.role} onChange={e => setFormData({...formData, role: e.target.value as UserRole})}>
-                    {Object.values(UserRole).map(role => <option key={role} value={role}>{role}</option>)}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-500">Shift</label>
-                  {shifts.length > 0 ? (
-                    <select className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold" value={formData.shift_id} onChange={e => {
-                      const s = shifts.find(x => x.id === e.target.value);
-                      setFormData({ ...formData, shift_id: e.target.value, shift_start_time: s?.start_time || formData.shift_start_time });
-                    }}>
-                      <option value="">— Use org default —</option>
-                      {shifts.map(s => <option key={s.id} value={s.id}>{s.label} · {s.start_time}–{s.end_time}</option>)}
-                    </select>
-                  ) : (
-                    <input required type="time" className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold" value={formData.shift_start_time} onChange={e => setFormData({...formData, shift_start_time: e.target.value})} />
-                  )}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-5">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-500">Username</label>
-                  <input required type="text" className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" value={formData.username} onChange={e => setFormData({...formData, username: e.target.value})} readOnly={!!editingUser} />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-500">Password {editingUser && '(Leave blank for no change)'}</label>
-                  <input type="password" required={!editingUser} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" value={formData.password} onChange={e => setFormData({...formData, password: e.target.value})} />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-5">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-500">Designation (Optional)</label>
-                  <input type="text" className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold text-primary-600" value={formData.designation} onChange={e => setFormData({...formData, designation: e.target.value})} placeholder="e.g. Senior Backend Lead" />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-500">Joining Date</label>
-                  <input required type="date" className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold" value={formData.joining_date} onChange={e => setFormData({...formData, joining_date: e.target.value})} />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-500">Email Address</label>
-                <input type="email" className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" value={formData.email} onChange={e => setFormData({...formData, email: e.target.value})} placeholder="user@company.com" />
-              </div>
-
-              <div className="grid grid-cols-2 gap-5">
-                <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-500">Team Lead</label>
-                    <select className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" value={formData.team_lead_id} onChange={e => setFormData({...formData, team_lead_id: e.target.value})}>
-                        <option value="">No TL Assigned</option>
-                        {/* Fix: teamLeads is now correctly defined */}
-                        {teamLeads.map(tl => <option key={tl.id} value={tl.id}>{tl.full_name}</option>)}
-                    </select>
-                </div>
-                <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-500">Manager</label>
-                    <select className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" value={formData.manager_id} onChange={e => setFormData({...formData, manager_id: e.target.value})}>
-                        <option value="">No Manager Assigned</option>
-                        {/* Fix: managers is now correctly defined */}
-                        {managers.map(m => <option key={m.id} value={m.id}>{m.full_name}</option>)}
-                    </select>
-                </div>
-              </div>
-
-              <div className="flex gap-4 pt-4">
-                {editingUser && editingUser.id !== currentUser.id && (
-                  <button
-                    type="button"
-                    onClick={() => { setIsModalOpen(false); handleResetPassword(editingUser); }}
-                    className="px-5 py-4 bg-amber-50 text-amber-700 border border-amber-200 rounded-2xl font-bold hover:bg-amber-100 transition"
-                    title="Generate a password-reset link"
-                  >
-                    <i className="fas fa-key mr-1"></i> Reset password
-                  </button>
-                )}
-                <button type="button" onClick={() => setIsModalOpen(false)} className="flex-1 py-4 bg-slate-100 text-slate-600 rounded-2xl font-bold">Cancel</button>
-                <button type="submit" disabled={saving} className="flex-1 py-4 bg-primary-600 text-white rounded-2xl font-bold disabled:opacity-50">
-                  {saving ? <i className="fas fa-spinner animate-spin"></i> : 'Save Changes'}
-                </button>
-              </div>
-            </form>
-          </div>
+                  </td>
+                </tr>
+              ))}
+              {!loading && filtered.length === 0 && <tr><td colSpan={7} className="py-16 text-center text-slate-300 font-bold uppercase tracking-widest text-xs">No accounts found</td></tr>}
+            </tbody>
+          </table>
         </div>
+      </div>
+
+      {open && (
+        <Modal title={editing ? `Edit account — ${editing.username}` : 'New account'} onClose={() => setOpen(false)}>
+          <form onSubmit={save} className="space-y-5" autoComplete="off">
+            {!editing && unlinkedStaff.length > 0 && (
+              <Field label="Existing staff record (optional)" hint="Pick someone from the Staff Directory who has no login yet to give them this account">
+                <select className={inputCls} value={f.employee_id} onChange={e => linkStaff(e.target.value)}>
+                  <option value="">— Create a new staff record —</option>
+                  {unlinkedStaff.map(e => <option key={e.id} value={e.id}>{e.name}{e.department ? ` · ${e.department}` : ''}</option>)}
+                </select>
+              </Field>
+            )}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <Field label="Full name"><input required maxLength={100} className={inputCls} value={f.full_name} onChange={set('full_name')} /></Field>
+              <Field label="Email"><input type="email" maxLength={150} className={inputCls} value={f.email} onChange={set('email')} /></Field>
+              <Field label="Username"><input required pattern="[A-Za-z0-9._\-]{3,50}" title="3-50 letters, digits, dot, dash or underscore" autoComplete="off" className={inputCls} value={f.username} onChange={set('username')} /></Field>
+              <Field label={editing ? 'New password (leave empty to keep)' : 'Password'} hint="At least 8 characters">
+                <input type="password" required={!editing} minLength={8} autoComplete="new-password" className={inputCls} value={f.password} onChange={set('password')} />
+              </Field>
+              <Field label="Role" hint={roles.find(r => r.id === f.role)?.description}>
+                <select required className={inputCls} value={f.role} onChange={set('role')}>
+                  {!roles.some(r => r.id === f.role) && <option value={f.role}>{f.role}</option>}
+                  {roles.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
+                </select>
+              </Field>
+              <Field label="Department">
+                <select className={inputCls} value={f.department} onChange={set('department')}>
+                  <option value="">— None —</option>
+                  {f.department && !departments.some(d => d.name === f.department) && <option value={f.department}>{f.department}</option>}
+                  {departments.map(d => <option key={d.id} value={d.name}>{d.name}</option>)}
+                </select>
+              </Field>
+              <Field label="Job title"><input maxLength={100} className={inputCls} value={f.designation} onChange={set('designation')} /></Field>
+              <Field label="Joining date"><input type="date" className={inputCls} value={f.joining_date} onChange={set('joining_date')} /></Field>
+              <Field label="Team lead">
+                <select className={inputCls} value={f.team_lead_id} onChange={set('team_lead_id')}>
+                  <option value="">— None —</option>
+                  {others.map(u => <option key={u.id} value={u.id}>{u.full_name}</option>)}
+                </select>
+              </Field>
+              <Field label="Manager">
+                <select className={inputCls} value={f.manager_id} onChange={set('manager_id')}>
+                  <option value="">— None —</option>
+                  {others.map(u => <option key={u.id} value={u.id}>{u.full_name}</option>)}
+                </select>
+              </Field>
+              <Field label="Shift" hint="Decides working days and when a check-in counts as late">
+                <select className={inputCls} value={f.shift_id} onChange={set('shift_id')}>
+                  <option value="">Organisation default</option>
+                  {shifts.map(s => <option key={s.id} value={s.id}>{s.label} ({s.start_time}–{s.end_time})</option>)}
+                </select>
+              </Field>
+              {!editing && !f.employee_id && can('hr.salaries') && (
+                <Field label="Base salary (monthly)" hint="Can be set later in Payroll"><input type="number" min={0} step="0.01" className={inputCls} value={f.base_salary} onChange={set('base_salary')} /></Field>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-6 text-sm text-slate-700">
+              <label className="flex items-center gap-2"><input type="checkbox" className="accent-primary-600" checked={f.is_active} onChange={e => setF({ ...f, is_active: e.target.checked })} /> Account is active</label>
+              <label className="flex items-center gap-2"><input type="checkbox" className="accent-primary-600" checked={f.force_password_change} onChange={e => setF({ ...f, force_password_change: e.target.checked })} /> Must change password at next login</label>
+            </div>
+            <SubmitButton busy={busy} icon="fa-user-check">{editing ? 'Save account' : 'Create account'}</SubmitButton>
+          </form>
+        </Modal>
       )}
 
-      {resetLink && (
-        <ResetLinkModal
-          {...resetLink}
-          onClose={() => setResetLink(null)}
-        />
-      )}
+      {resetLink && <ResetLinkModal {...resetLink} onClose={() => setResetLink(null)} />}
     </div>
   );
 };

@@ -1,22 +1,23 @@
 
 import React, { useState } from 'react';
 import { Supplier } from '../types.ts';
+import { toYmd } from '../lib/dates.ts';
+import { SubmitButton } from './ui.tsx';
 
 interface LicenseFormProps {
   suppliers: Supplier[];
   onSubmit: (license: any) => void;
   initialData?: any;
+  busy?: boolean;
 }
 
-const LicenseForm: React.FC<LicenseFormProps> = ({ suppliers, onSubmit, initialData }) => {
+const LicenseForm: React.FC<LicenseFormProps> = ({ suppliers, onSubmit, initialData, busy }) => {
   const [formData, setFormData] = useState({
     softwareName: initialData?.softwareName || '',
     keyString:    initialData?.keyString    || '',
     seatsTotal:   initialData?.seatsTotal   ?? 1,
     seatsUsed:    initialData?.seatsUsed    ?? 0,
-    expiryDate:   initialData?.expiryDate
-      ? String(initialData.expiryDate).split('T')[0]
-      : '',
+    expiryDate:   toYmd(initialData?.expiryDate),
     supplier:     initialData?.supplier     || '',
     cost:         initialData?.cost         ?? 0
   });
@@ -25,7 +26,8 @@ const LicenseForm: React.FC<LicenseFormProps> = ({ suppliers, onSubmit, initialD
     e.preventDefault();
     onSubmit({
       ...formData,
-      id: initialData?.id || `LIC-${Date.now()}`,
+      expiryDate: formData.expiryDate || null,
+      supplier: formData.supplier || null,
       seatsTotal: Number(formData.seatsTotal) || 0,
       seatsUsed:  Number(formData.seatsUsed)  || 0,
       cost:       Number(formData.cost)       || 0
@@ -122,10 +124,7 @@ const LicenseForm: React.FC<LicenseFormProps> = ({ suppliers, onSubmit, initialD
       </div>
 
       <div className="pt-6 border-t border-slate-50">
-        <button type="submit" className="w-full py-4 bg-primary-600 hover:bg-primary-700 text-white rounded-2xl font-bold transition shadow-lg shadow-primary-100 flex items-center justify-center gap-2">
-          <i className="fas fa-key"></i>
-          <span>Save License</span>
-        </button>
+        <SubmitButton busy={busy} icon="fa-key">{initialData?.id ? 'Save licence' : 'Add licence'}</SubmitButton>
       </div>
     </form>
   );

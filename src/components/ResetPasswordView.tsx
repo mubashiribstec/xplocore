@@ -7,10 +7,9 @@ interface Props {
   token: string;
   onDone: () => void;       // called after success → caller clears the token from URL
   softwareName: string;
-  themeColor?: string;
 }
 
-const ResetPasswordView: React.FC<Props> = ({ token, onDone, softwareName, themeColor = 'indigo' }) => {
+const ResetPasswordView: React.FC<Props> = ({ token, onDone, softwareName }) => {
   const [newPassword, setNewPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);

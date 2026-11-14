@@ -176,7 +176,7 @@ export const apiService = {
   getShifts(): Promise<Shift[]> { return this.get('shifts'); },
   getAnnouncements(): Promise<Announcement[]> { return this.get('announcements'); },
   async getLookups(category?: string): Promise<LookupOption[]> {
-    if (!lookupCache) lookupCache = this.get<LookupOption>('lookup_options').catch(e => { lookupCache = null; throw e; });
+    if (!lookupCache) lookupCache = apiService.get<LookupOption>('lookup_options').catch(e => { lookupCache = null; throw e; });
     const all = await lookupCache;
     return all.filter(o => o.active !== false && (!category || o.category === category))
       .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));

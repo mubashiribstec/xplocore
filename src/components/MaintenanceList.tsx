@@ -1,6 +1,5 @@
 
 import React, { useMemo } from 'react';
-import { formatDate } from '../lib/dates.ts';
 import { MaintenanceLog, InventoryItem } from '../types.ts';
 
 interface MaintenanceProps {

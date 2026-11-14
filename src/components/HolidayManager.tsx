@@ -58,7 +58,8 @@ const HolidayManager: React.FC<HolidayManagerProps> = ({ isOpen, onClose, onChan
     if (!form.date || !form.label) return;
     setBusy(true);
     try {
-      await apiService.genericSave('holidays', {
+      // create (not save): a second holiday on the same date is refused instead of replacing the first.
+      await apiService.create('holidays', {
         id: `HOL-${form.date}`,
         date: form.date,
         label: form.label,

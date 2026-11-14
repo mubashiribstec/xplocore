@@ -1,11 +1,10 @@
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { Employee, User } from '../types.ts';
 
 interface OrgChartProps {
   employees: Employee[];
   allUsers: User[];
-  themeColor?: string;
 }
 
 interface Node {
@@ -21,7 +20,7 @@ interface Node {
 const initials = (name: string) =>
   name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?';
 
-const OrgChart: React.FC<OrgChartProps> = ({ employees, allUsers, themeColor = 'indigo' }) => {
+const OrgChart: React.FC<OrgChartProps> = ({ employees, allUsers }) => {
   const [filter, setFilter] = useState('');
   const [expandedAll, setExpandedAll] = useState(true);
 
@@ -182,7 +181,7 @@ const OrgChart: React.FC<OrgChartProps> = ({ employees, allUsers, themeColor = '
       ) : (
         <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm overflow-x-auto">
           <div className="min-w-fit">
-            {roots.map(r => <Branch key={r.id} node={r} depth={0} themeColor={themeColor} alwaysExpanded={expandedAll} />)}
+            {roots.map(r => <Branch key={r.id} node={r} depth={0} alwaysExpanded={expandedAll} />)}
           </div>
         </div>
       )}
@@ -190,9 +189,11 @@ const OrgChart: React.FC<OrgChartProps> = ({ employees, allUsers, themeColor = '
   );
 };
 
-const Branch: React.FC<{ node: Node; depth: number; themeColor: string; alwaysExpanded: boolean }> = ({ node, depth, themeColor, alwaysExpanded }) => {
-  const [open, setOpen] = useState(true);
-  const expanded = alwaysExpanded || open;
+const Branch: React.FC<{ node: Node; depth: number; alwaysExpanded: boolean }> = ({ node, depth, alwaysExpanded }) => {
+  // "Expand all" / "Collapse all" set every branch; each one can still be toggled on its own afterwards.
+  const [open, setOpen] = useState(alwaysExpanded);
+  useEffect(() => { setOpen(alwaysExpanded); }, [alwaysExpanded]);
+  const expanded = open;
   return (
     <div className="relative">
       <div className="flex items-center gap-3 py-2" style={{ paddingLeft: depth * 28 }}>
@@ -230,7 +231,7 @@ const Branch: React.FC<{ node: Node; depth: number; themeColor: string; alwaysEx
       </div>
       {expanded && node.children.length > 0 && (
         <div className="border-l border-slate-100 ml-3">
-          {node.children.map(c => <Branch key={c.id} node={c} depth={depth + 1} themeColor={themeColor} alwaysExpanded={alwaysExpanded} />)}
+          {node.children.map(c => <Branch key={c.id} node={c} depth={depth + 1} alwaysExpanded={alwaysExpanded} />)}
         </div>
       )}
     </div>

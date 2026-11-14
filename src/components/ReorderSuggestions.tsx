@@ -1,12 +1,12 @@
 
 import React, { useMemo } from 'react';
 import { InventoryItem, ItemStatus, Supplier, SystemSettings } from '../types.ts';
+import { isActiveAsset, isInStock } from '../lib/stock.ts';
 
 interface Props {
   items: InventoryItem[];
   suppliers: Supplier[];
   settings: SystemSettings;
-  themeColor?: string;
   /** Pre-fill PurchaseForm for the chosen category. */
   onCreatePurchase: (seed: Partial<InventoryItem>) => void;
 }
@@ -17,12 +17,14 @@ interface Suggestion {
   threshold: number;
   shortBy: number;
   suggestedQty: number;
+  /** Units already ordered but not yet received. */
+  onOrder: number;
   topSupplier?: string;
   unitCost: number;
   totalCost: number;
 }
 
-const ReorderSuggestions: React.FC<Props> = ({ items, suppliers, settings, themeColor = 'indigo', onCreatePurchase }) => {
+const ReorderSuggestions: React.FC<Props> = ({ items, settings, onCreatePurchase }) => {
   const currency = settings.currency_symbol || 'Rs.';
 
   const suggestions = useMemo<Suggestion[]>(() => {
@@ -32,21 +34,23 @@ const ReorderSuggestions: React.FC<Props> = ({ items, suppliers, settings, theme
       threshold: number;
       available: number;
       totalSeen: number;
+      onOrder: number;
       costSum: number;
       costCount: number;
       supplierCount: Map<string, number>;
     };
     const byCat = new Map<string, Bucket>();
     items.forEach(i => {
-      if (i.status === ItemStatus.SOLD || i.status === ItemStatus.SCRAPPED) return;
+      if (!isActiveAsset(i)) return;                 // same rule as the dashboard and the sidebar badge
       const cat = i.category || 'Uncategorised';
       const slot = byCat.get(cat) || {
-        threshold: 0, available: 0, totalSeen: 0, costSum: 0, costCount: 0,
+        threshold: 0, available: 0, totalSeen: 0, onOrder: 0, costSum: 0, costCount: 0,
         supplierCount: new Map()
       };
       slot.threshold = Math.max(slot.threshold, Number(i.low_stock_threshold) || 0);
       slot.totalSeen++;
-      if (i.status === ItemStatus.AVAILABLE || i.status === ItemStatus.BACKUP) slot.available++;
+      if (isInStock(i)) slot.available++;
+      if (i.status === ItemStatus.PURCHASED) slot.onOrder++;
       const c = Number(i.cost) || 0;
       if (c > 0) { slot.costSum += c; slot.costCount++; }
       const sup = (i as any).supplier as string | undefined;
@@ -59,7 +63,7 @@ const ReorderSuggestions: React.FC<Props> = ({ items, suppliers, settings, theme
       if (b.threshold <= 0 || b.available > b.threshold) return;
       const shortBy = Math.max(0, b.threshold - b.available);
       // Suggest enough to reach 2× the threshold (round up). Tunable.
-      const suggestedQty = Math.max(1, b.threshold * 2 - b.available);
+      const suggestedQty = Math.max(0, b.threshold * 2 - b.available - b.onOrder);
       const unitCost = b.costCount > 0 ? Math.round(b.costSum / b.costCount) : 0;
       let topSupplier: string | undefined;
       let topCount = 0;
@@ -68,7 +72,7 @@ const ReorderSuggestions: React.FC<Props> = ({ items, suppliers, settings, theme
       });
       out.push({
         category, available: b.available, threshold: b.threshold,
-        shortBy, suggestedQty,
+        shortBy, suggestedQty, onOrder: b.onOrder,
         topSupplier, unitCost,
         totalCost: unitCost * suggestedQty
       });
@@ -144,11 +148,12 @@ const ReorderSuggestions: React.FC<Props> = ({ items, suppliers, settings, theme
                     <span className="text-slate-300"> / {s.threshold}</span>
                   </td>
                   <td className="px-6 py-4 text-right text-xs font-bold text-rose-600">{s.shortBy}</td>
-                  <td className="px-6 py-4 text-right text-xs font-bold text-primary-600">{s.suggestedQty}</td>
+                  <td className="px-6 py-4 text-right text-xs font-bold text-primary-600">
+                    {s.suggestedQty}
+                    {s.onOrder > 0 && <span className="block text-[10px] font-medium text-slate-400">{s.onOrder} already on order</span>}
+                  </td>
                   <td className="px-6 py-4 text-xs font-medium text-slate-600">
-                    {s.topSupplier
-                      ? (suppliers.find(sup => sup.name === s.topSupplier)?.name || s.topSupplier)
-                      : <span className="text-slate-300 italic">No history</span>}
+                    {s.topSupplier || <span className="text-slate-300 italic">No history</span>}
                   </td>
                   <td className="px-6 py-4 text-right text-xs font-bold text-slate-700">
                     {s.unitCost > 0 ? `${currency} ${s.unitCost.toLocaleString()}` : <span className="text-slate-300">—</span>}
@@ -158,8 +163,10 @@ const ReorderSuggestions: React.FC<Props> = ({ items, suppliers, settings, theme
                   </td>
                   <td className="px-6 py-4 text-center">
                     <button
+                      type="button"
+                      disabled={s.suggestedQty === 0}
                       onClick={() => handleCreate(s)}
-                      className={`px-3 py-1.5 bg-primary-600 text-white rounded-lg text-[10px] font-bold uppercase tracking-wider hover:bg-primary-700 transition`}
+                      className={`px-3 py-1.5 bg-primary-600 text-white rounded-lg text-[10px] font-bold uppercase tracking-wider hover:bg-primary-700 transition disabled:opacity-40`}
                     >
                       <i className="fas fa-plus mr-1"></i> Create PO
                     </button>

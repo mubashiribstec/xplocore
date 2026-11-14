@@ -40,7 +40,7 @@ const ShiftManager: React.FC<ShiftManagerProps> = ({ isOpen, onClose, onChanged 
     setBusy(true);
     try {
       const id = editing.id || `SHIFT-${editing.label.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`;
-      await apiService.genericSave('shifts', { ...editing, id });
+      await apiService.genericSave('shifts', { ...editing, id }, { isNew: !editing.id });
       toast.success(editing.id ? 'Shift updated' : 'Shift created');
       setEditing(null);
       await load();

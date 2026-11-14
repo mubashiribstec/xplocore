@@ -2,9 +2,9 @@
 import React, { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { apiService } from '../api.ts';
-import { SystemInfo, User } from '../types.ts';
-
-interface Props { currentUser: User }
+import { SystemInfo } from '../types.ts';
+import { can } from '../lib/permissions.ts';
+import { formatDateTime } from '../lib/dates.ts';
 
 const fmtBytes = (b: number) => {
   if (!b) return '0 B';
@@ -20,11 +20,11 @@ const fmtUptime = (s: number) => {
   return [d && `${d}d`, h && `${h}h`, `${m}m`].filter(Boolean).join(' ');
 };
 
-const SystemHealthDashboard: React.FC<Props> = ({ currentUser }) => {
+const SystemHealthDashboard: React.FC = () => {
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const isAdmin = currentUser.role === 'ADMIN';
+  const isAdmin = can('system.settings');
 
   const refresh = async () => {
     if (!isAdmin) return;
@@ -37,7 +37,7 @@ const SystemHealthDashboard: React.FC<Props> = ({ currentUser }) => {
     } finally { setLoading(false); }
   };
 
-  useEffect(() => { refresh(); /* eslint-disable-next-line */ }, []);
+  useEffect(() => { refresh(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
   if (!isAdmin) {
     return (
@@ -79,12 +79,13 @@ const SystemHealthDashboard: React.FC<Props> = ({ currentUser }) => {
             {[
               ['Node', info.node],
               ['Environment', info.env],
+              ['Database', info.db_version || '—'],
               ['Uptime', fmtUptime(info.uptime_seconds)],
               ['DB Size', fmtBytes(info.db_bytes)],
               ['SMTP', info.smtp_configured ? 'Configured' : 'Not set'],
               ['System ID', info.system_id || '-'],
               ['License Expiry', info.license_expiry || '-'],
-              ['Server Time', new Date(info.server_time).toLocaleString()]
+              ['Server Time', formatDateTime(info.server_time)]
             ].map(([k, v]) => (
               <div key={k as string} className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm">
                 <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{k}</p>
@@ -96,7 +97,7 @@ const SystemHealthDashboard: React.FC<Props> = ({ currentUser }) => {
           <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
             <div className="p-6 border-b border-slate-100 flex items-center justify-between">
               <h4 className="font-bold text-slate-800 poppins">Row counts</h4>
-              <p className="text-[10px] text-slate-400 font-bold uppercase">19 tables</p>
+              <p className="text-[10px] text-slate-400 font-bold uppercase">{Object.keys(info.counts).length} tables{info.schema_version ? ` · schema v${info.schema_version}` : ''}</p>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-px bg-slate-100">
               {Object.entries(info.counts).map(([t, n]) => (

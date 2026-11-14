@@ -1,9 +1,11 @@
 
 import React, { useMemo } from 'react';
 import { DashboardStats, Movement, InventoryItem } from '../types.ts';
+import { lowStock } from '../lib/stock.ts';
+import { daysBetween, todayYmd, formatDateTime } from '../lib/dates.ts';
 
 // --- Inline SVG status donut ---
-const StatusDonut: React.FC<{ stats: DashboardStats; themeColor: string }> = ({ stats, themeColor }) => {
+const StatusDonut: React.FC<{ stats: DashboardStats }> = ({ stats }) => {
   const slices = [
     { label: 'Assigned', value: stats.assigned, color: 'fill-blue-500' },
     { label: 'Backup',   value: stats.backup,   color: 'fill-amber-500' },
@@ -56,7 +58,7 @@ const StatusDonut: React.FC<{ stats: DashboardStats; themeColor: string }> = ({ 
 };
 
 // --- Inline SVG horizontal bar chart of items per category ---
-const CategoryBarChart: React.FC<{ items: InventoryItem[]; themeColor: string }> = ({ items, themeColor }) => {
+const CategoryBarChart: React.FC<{ items: InventoryItem[] }> = ({ items }) => {
   const byCat = useMemo(() => {
     const m = new Map<string, number>();
     items.forEach(i => {
@@ -100,51 +102,31 @@ interface DashboardProps {
   onFullAudit: () => void;
   onCheckIn: () => void;
   onManageDepartments?: () => void;
-  themeColor?: string;
 }
 
-const Dashboard: React.FC<DashboardProps> = ({ stats, movements, items, onFullAudit, onCheckIn, onManageDepartments, themeColor = 'indigo' }) => {
-  const warrantyAlerts = useMemo(() => {
-    const now = Date.now();
-    const sevenDays = 7 * 24 * 60 * 60 * 1000;
-    return items.filter(i => {
-      if (!i.warranty) return false;
-      const w = new Date(i.warranty).getTime();
-      return !Number.isNaN(w) && w >= now && w - now <= sevenDays;
-    }).length;
-  }, [items]);
+const Dashboard: React.FC<DashboardProps> = ({ stats, movements, items, onFullAudit, onCheckIn, onManageDepartments }) => {
+  // Warranties ending within the next 7 days (today included).
+  const warrantyAlerts = useMemo(() => items.filter(i => {
+    if (!i.warranty) return false;
+    const left = daysBetween(todayYmd(), i.warranty);
+    return left >= 0 && left <= 7;
+  }).length, [items]);
 
-  // Low-stock count per category: any category whose available items <= threshold.
-  const lowStockCategories = useMemo(() => {
-    const byCat = new Map<string, { available: number; threshold: number }>();
-    items.forEach(i => {
-      const cat = i.category || 'Uncategorised';
-      const slot = byCat.get(cat) || { available: 0, threshold: 0 };
-      if (i.status === 'AVAILABLE' || i.status === 'BACKUP') slot.available++;
-      slot.threshold = Math.max(slot.threshold, Number(i.low_stock_threshold) || 0);
-      byCat.set(cat, slot);
-    });
-    return Array.from(byCat.entries())
-      .filter(([_, v]) => v.threshold > 0 && v.available <= v.threshold)
-      .map(([k, v]) => ({ category: k, ...v }));
-  }, [items]);
+  // Same definition of "low stock" as the sidebar badge and the reorder list.
+  const lowStockCategories = useMemo(() => lowStock(items), [items]);
   const statCards = [
-    { label: 'Total Stock', value: stats.purchased, icon: 'fa-shopping-cart', color: themeColor },
+    { label: 'Total Assets', value: stats.purchased, icon: 'fa-shopping-cart', color: 'primary' },
     { label: 'Assigned', value: stats.assigned, icon: 'fa-user-check', color: 'blue' },
-    { label: 'Backup', value: stats.backup, icon: 'fa-box', color: 'amber' },
+    { label: 'In Stock', value: stats.backup, icon: 'fa-box', color: 'amber' },
     { label: 'Faulty', value: stats.faulty, icon: 'fa-tools', color: 'rose' },
   ];
 
   // Logic to get unique departments and their asset counts
-  const departmentStats = items.reduce((acc: any, item) => {
-    const dept = item.department || 'Unassigned';
-    acc[dept] = (acc[dept] || 0) + 1;
-    return acc;
-  }, {});
-
-  const sortedDepts = Object.entries(departmentStats)
-    .sort(([, a]: any, [, b]: any) => b - a)
-    .slice(0, 4);
+  const sortedDepts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    items.forEach(item => { const dept = item.department || 'Unassigned'; counts[dept] = (counts[dept] || 0) + 1; });
+    return Object.entries(counts).sort(([, a], [, b]) => b - a).slice(0, 4);
+  }, [items]);
 
   return (
     <div className="space-y-8 animate-fadeIn">
@@ -152,8 +134,8 @@ const Dashboard: React.FC<DashboardProps> = ({ stats, movements, items, onFullAu
       <div className={`bg-gradient-to-r from-primary-600 to-primary-800 p-8 rounded-[2.5rem] text-white shadow-2xl shadow-primary-100 flex flex-col md:flex-row items-center justify-between gap-6 overflow-hidden relative`}>
         <div className="absolute top-0 right-0 w-64 h-64 bg-white/5 rounded-full -mr-20 -mt-20 blur-3xl"></div>
         <div className="relative z-10">
-          <h2 className="text-3xl font-bold poppins mb-2">Systems Operational</h2>
-          <p className="text-primary-100 font-medium opacity-80 max-w-md">Your enterprise inventory is currently synchronized with the cloud backend. All data points are up to date.</p>
+          <h2 className="text-3xl font-bold poppins mb-2">Inventory Overview</h2>
+          <p className="text-primary-100 font-medium opacity-80 max-w-md">{stats.purchased} active asset(s): {stats.assigned} assigned, {stats.backup} in stock, {stats.faulty} faulty.</p>
         </div>
         <button 
           onClick={onCheckIn}
@@ -181,9 +163,9 @@ const Dashboard: React.FC<DashboardProps> = ({ stats, movements, items, onFullAu
 
       {items.length > 0 && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <StatusDonut stats={stats} themeColor={themeColor} />
+          <StatusDonut stats={stats} />
           <div className="lg:col-span-2">
-            <CategoryBarChart items={items} themeColor={themeColor} />
+            <CategoryBarChart items={items} />
           </div>
         </div>
       )}
@@ -210,7 +192,7 @@ const Dashboard: React.FC<DashboardProps> = ({ stats, movements, items, onFullAu
                             <tr key={m.id} className="hover:bg-slate-50/50 transition">
                                 <td className="px-8 py-4">
                                     <p className="text-xs font-bold text-slate-800">{m.item}</p>
-                                    <p className="text-[10px] text-slate-400">{m.date}</p>
+                                    <p className="text-[10px] text-slate-400">{formatDateTime(m.date)}</p>
                                 </td>
                                 <td className="px-8 py-4">
                                     <span className="text-[11px] font-medium text-slate-600 flex items-center gap-2">

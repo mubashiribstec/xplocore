@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
 import toast from 'react-hot-toast';
-import { InventoryItem, ItemStatus, Movement, User } from '../types.ts';
+import QRCode from 'qrcode';
+import { InventoryItem, ItemStatus, Movement } from '../types.ts';
+import { can } from '../lib/permissions.ts';
+import { html, raw, printDocument } from '../lib/html.ts';
+import { parseDate, formatDate, formatDateTime, daysBetween, todayYmd } from '../lib/dates.ts';
 import { apiService } from '../api.ts';
 import ItemImage from './ItemImage.tsx';
 
@@ -8,15 +12,14 @@ interface ItemDetailsProps {
   item: InventoryItem;
   movements?: Movement[];
   currencySymbol?: string;
-  currentUser?: User;
   onChanged?: () => void;
 }
 
-const ItemDetails: React.FC<ItemDetailsProps> = ({ item, movements = [], currencySymbol = 'Rs.', currentUser, onChanged }) => {
+const ItemDetails: React.FC<ItemDetailsProps> = ({ item, movements = [], currencySymbol = 'Rs.', onChanged }) => {
   const [imageVersion, setImageVersion] = useState<string | undefined>(item.image);
   const [imageBusy, setImageBusy] = useState(false);
 
-  const canEditImage = !currentUser || ['ADMIN', 'HR', 'MANAGER'].includes(currentUser.role as string);
+  const canEditImage = can('inv.manage');
 
   const handleUploadImage = async (file: File) => {
     setImageBusy(true);
@@ -54,7 +57,7 @@ const ItemDetails: React.FC<ItemDetailsProps> = ({ item, movements = [], currenc
   };
 
   const itemMovements = movements
-    .filter(m => m.item === item.name)
+    .filter(m => (m.item_id ? m.item_id === item.id : m.item === item.name))
     .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 
   // Straight-line depreciation. Years elapsed since purchase × rate%.
@@ -62,39 +65,31 @@ const ItemDetails: React.FC<ItemDetailsProps> = ({ item, movements = [], currenc
     const rate = Number(item.depreciation_rate_yearly) || 0;
     const cost = Number(item.cost) || 0;
     if (!rate || !cost || !item.purchaseDate) return null;
-    const purchased = new Date(item.purchaseDate);
-    if (Number.isNaN(purchased.getTime())) return null;
+    const purchased = parseDate(item.purchaseDate);
+    if (!purchased) return null;
     const years = (Date.now() - purchased.getTime()) / (365.25 * 24 * 60 * 60 * 1000);
     const depPct = Math.min(100, years * rate);
     const bookValue = Math.max(0, cost * (1 - depPct / 100));
     return { years, depPct, bookValue, rate };
   })();
 
-  const printLabel = () => {
-    const win = window.open('', '_blank', 'width=420,height=240');
-    if (!win) { toast.error('Popup blocked'); return; }
-    const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(item.id)}`;
-    win.document.write(`<!doctype html><html><head><title>${item.id} label</title>
-      <style>
-        body { font-family: 'Segoe UI', Arial, sans-serif; padding: 20px; }
-        .row { display: flex; gap: 20px; align-items: center; }
-        h1 { margin: 0; font-size: 16px; }
-        .sub { color: #64748b; font-size: 11px; margin-top: 2px; }
-        .meta { font-size: 11px; margin-top: 6px; color: #1e293b; }
-        img { border: 1px solid #e2e8f0; padding: 4px; background: white; }
-      </style></head><body>
-      <div class="row">
-        <img src="${qrSrc}" alt="QR" />
-        <div>
+  // The QR code is generated in the browser; nothing is sent to a third party,
+  // and every value is escaped before it reaches the print window.
+  const printLabel = async () => {
+    try {
+      const qr = await QRCode.toDataURL(item.id, { width: 140, margin: 1 });
+      const ok = await printDocument({
+        title: `${item.id} label`,
+        styles: '.row{display:flex;gap:20px;align-items:center} .sub{color:#64748b;font-size:11px;margin-top:2px} .meta{font-size:11px;margin-top:6px} img{border:1px solid #e2e8f0;padding:4px}',
+        body: html`<div class="row"><img src="${raw(qr)}" alt="QR" width="140" height="140" /><div>
           <h1>${item.name}</h1>
-          <div class="sub">${item.id} • ${item.serial || ''}</div>
-          <div class="meta">${item.category || ''} ${item.department ? '• ' + item.department : ''}</div>
-          <div class="meta">${item.assignedTo ? 'Assigned: ' + item.assignedTo : ''}</div>
-        </div>
-      </div>
-      <script>window.onload = () => window.print();</script>
-    </body></html>`);
-    win.document.close();
+          <div class="sub">${[item.id, item.serial].filter(Boolean).join(' • ')}</div>
+          <div class="meta">${[item.category, item.department].filter(Boolean).join(' • ')}</div>
+          <div class="meta">${item.assignedTo ? `Assigned: ${item.assignedTo}` : ''}</div>
+        </div></div>`
+      });
+      if (!ok) toast.error('Allow pop-ups to print the label');
+    } catch (err: any) { toast.error(err.message || 'Could not create the label'); }
   };
 
   const copyId = async () => {
@@ -172,12 +167,12 @@ const ItemDetails: React.FC<ItemDetailsProps> = ({ item, movements = [], currenc
         </div>
         <div>
           <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Purchase Date</label>
-          <p className="text-sm font-bold text-slate-700">{item.purchaseDate || '-'}</p>
+          <p className="text-sm font-bold text-slate-700">{formatDate(item.purchaseDate, '-')}</p>
         </div>
         <div>
           <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Warranty Until</label>
-          <p className={`text-sm font-bold ${item.warranty && new Date(item.warranty) < new Date() ? 'text-rose-500' : 'text-slate-700'}`}>
-            {item.warranty || '-'}
+          <p className={`text-sm font-bold ${item.warranty && daysBetween(todayYmd(), item.warranty) < 0 ? 'text-rose-500' : 'text-slate-700'}`}>
+            {formatDate(item.warranty, '-')}
           </p>
         </div>
         <div>
@@ -205,7 +200,7 @@ const ItemDetails: React.FC<ItemDetailsProps> = ({ item, movements = [], currenc
               <div key={m.id} className="p-3 bg-white border border-slate-100 rounded-2xl text-xs flex items-center justify-between">
                 <div>
                   <p className="font-bold text-slate-800">{m.from || '?'} <i className="fas fa-arrow-right text-slate-300 mx-1"></i> {m.to || m.employee}</p>
-                  <p className="text-[10px] text-slate-400">{m.date}{m.employee ? ` • ${m.employee}` : ''}</p>
+                  <p className="text-[10px] text-slate-400">{formatDateTime(m.date)}{m.employee ? ` • ${m.employee}` : ''}{m.note ? ` • ${m.note}` : ''}</p>
                 </div>
                 <span className="text-[9px] font-bold text-slate-500 px-2 py-0.5 bg-slate-50 rounded">{m.status}</span>
               </div>

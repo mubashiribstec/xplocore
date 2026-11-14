@@ -65,8 +65,9 @@ const LookupManager: React.FC<LookupManagerProps> = ({ isOpen, onClose, onChange
         id,
         value,
         label: editing.label.trim(),
-        active: editing.active ? 1 : 0
-      });
+        active: !!editing.active
+      }, { isNew: !editing.id });
+      apiService.invalidateLookups();
       toast.success(editing.id ? 'Option updated' : 'Option added');
       setEditing(null);
       await load();
@@ -78,7 +79,8 @@ const LookupManager: React.FC<LookupManagerProps> = ({ isOpen, onClose, onChange
 
   const handleToggleActive = async (o: LookupOption) => {
     try {
-      await apiService.genericSave('lookup_options', { ...o, active: o.active ? 0 : 1 });
+      await apiService.update('lookup_options', o.id, { active: !o.active });
+      apiService.invalidateLookups();
       toast.success(o.active ? 'Hidden' : 'Restored');
       await load();
       onChanged?.();
@@ -91,6 +93,7 @@ const LookupManager: React.FC<LookupManagerProps> = ({ isOpen, onClose, onChange
     if (!window.confirm(`Permanently delete "${o.label}"? Existing records keep their old value; only new dropdowns are affected.`)) return;
     try {
       await apiService.genericDelete('lookup_options', o.id);
+      apiService.invalidateLookups();
       toast.success('Removed');
       await load();
       onChanged?.();

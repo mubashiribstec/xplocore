@@ -74,7 +74,7 @@ router.get('/:module/export', h(async (req, res, next) => {
   await logAudit(req.user.id, 'EXPORT', m, rows.length);
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${m}_export.csv"`);
-  res.send(`﻿${toCsv(rows)}`);
+  res.send(`\uFEFF${toCsv(rows)}`);
 }));
 
 // ------------------------------------------------------------------ CSV / Excel import
@@ -85,7 +85,7 @@ const REQUIRED = { employees: 'name', items: 'name', departments: 'name', suppli
 
 const parseCsv = (text) => {
   const rows = []; let row = [], cur = '', inQ = false;
-  const s = String(text).replace(/^﻿/, '');
+  const s = String(text).replace(/^\uFEFF/, '');
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
     if (inQ) {

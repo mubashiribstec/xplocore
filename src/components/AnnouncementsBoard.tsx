@@ -1,4 +1,6 @@
 
+import { can } from '../lib/permissions.ts';
+import { formatDateTime } from '../lib/dates.ts';
 import React, { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { apiService } from '../api.ts';
@@ -7,7 +9,6 @@ import Modal from './Modal.tsx';
 
 interface Props {
   currentUser: User;
-  themeColor?: string;
 }
 
 const TYPES = [
@@ -24,19 +25,8 @@ const TYPE_BADGE: Record<string, string> = {
   EVENT:   'bg-emerald-50 text-emerald-600 border-emerald-100'
 };
 
-const fmtDate = (v: any) => {
-  if (!v) return '';
-  try {
-    const d = typeof v === 'string' ? new Date(v) : v;
-    if (Number.isNaN(d.getTime())) return '';
-    return d.toLocaleString();
-  } catch { return ''; }
-};
+const fmtDate = (v: any) => formatDateTime(v, '');
 
-const ymdLocal = (d: Date) => {
-  const p = (n: number) => n.toString().padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-};
 
 const emptyForm = (): Partial<Announcement> => ({
   title: '',
@@ -49,8 +39,8 @@ const emptyForm = (): Partial<Announcement> => ({
   color: 'indigo'
 });
 
-const AnnouncementsBoard: React.FC<Props> = ({ currentUser, themeColor = 'indigo' }) => {
-  const canWrite = currentUser.role === 'ADMIN' || currentUser.role === 'HR';
+const AnnouncementsBoard: React.FC<Props> = ({ currentUser: _currentUser }) => {
+  const canWrite = can('hr.announce');
   const [items, setItems] = useState<Announcement[]>([]);
   const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState<Partial<Announcement> | null>(null);
@@ -68,25 +58,11 @@ const AnnouncementsBoard: React.FC<Props> = ({ currentUser, themeColor = 'indigo
   };
   useEffect(() => { load(); }, []);
 
-  // Audience filter: ADMIN sees everything; otherwise an announcement is
-  // visible when its audience is ALL, when it targets the user's department
-  // (DEPT), or when it targets the user's role (ROLE).
-  const matchesAudience = (a: Announcement) => {
-    if (!a.audience || a.audience === 'ALL') return true;
-    if (currentUser.role === 'ADMIN') return true;
-    if (a.audience === 'DEPT')
-      return !!currentUser.department && currentUser.department === a.audience_value;
-    if (a.audience === 'ROLE')
-      return currentUser.role === a.audience_value;
-    return true;
-  };
-
   const visible = useMemo(() => {
-    const now = Date.now();
+    // The server already applies the audience and expiry rules for readers;
+    // authors see everything, with expired posts marked.
     return (items || [])
-      .filter(a => !a.expires_at || new Date(a.expires_at).getTime() > now)
       .filter(a => filter === 'ALL' || a.type === filter)
-      .filter(matchesAudience)
       // Pinned first, then newest first.
       .sort((a, b) => {
         const ap = a.pinned ? 1 : 0;
@@ -102,20 +78,17 @@ const AnnouncementsBoard: React.FC<Props> = ({ currentUser, themeColor = 'indigo
     if (!editing.title?.trim()) { toast.error('Title is required'); return; }
     setBusy(true);
     try {
-      const id = editing.id || `ANN-${Date.now()}`;
+      const { id, posted_by: _by, posted_by_name: _name, posted_at: _at, ...fields } = editing as any;
       // Normalise the optional expiry into a value MariaDB DATETIME accepts.
       const expires_at = editing.expires_at
         ? (editing.expires_at.length === 10
             ? `${editing.expires_at} 23:59:59`
             : editing.expires_at)
         : null;
-      await apiService.genericSave('announcements', {
-        ...editing,
-        id,
-        pinned: editing.pinned ? 1 : 0,
-        expires_at,
-        posted_by_name: currentUser.full_name || currentUser.username
-      });
+      const body = { ...fields, pinned: !!editing.pinned, expires_at, audience_value: fields.audience === 'ALL' ? null : (fields.audience_value || null) };
+      // The author and time are stamped by the server.
+      if (id) await apiService.update('announcements', id, body);
+      else await apiService.create('announcements', body);
       toast.success(editing.id ? 'Announcement updated' : 'Announcement posted');
       setEditing(null);
       load();
@@ -137,11 +110,7 @@ const AnnouncementsBoard: React.FC<Props> = ({ currentUser, themeColor = 'indigo
 
   const togglePin = async (a: Announcement) => {
     try {
-      await apiService.genericSave('announcements', {
-        ...a,
-        pinned: a.pinned ? 0 : 1,
-        expires_at: a.expires_at || null
-      });
+      await apiService.update('announcements', a.id, { pinned: !a.pinned });
       load();
     } catch (err: any) { toast.error(err.message || 'Update failed'); }
   };

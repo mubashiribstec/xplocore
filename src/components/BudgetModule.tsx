@@ -1,140 +1,112 @@
-
-import React, { useState, useEffect } from 'react';
-import { PersonalBudget } from '../types.ts';
+import React, { useMemo, useState } from 'react';
+import toast from 'react-hot-toast';
+import { PersonalBudget, InventoryItem, Department } from '../types.ts';
 import { apiService } from '../api.ts';
+import { useAsyncAction } from '../lib/useAsyncAction.ts';
 import GenericListView from './GenericListView.tsx';
 import Modal from './Modal.tsx';
+import { Field, SubmitButton, inputCls } from './ui.tsx';
 
 interface BudgetModuleProps {
-  items?: any[];
-  departments?: any[];
-  onUpdate?: () => void;
+  /** Budgets held by the app so every screen (e.g. the purchase form) sees the same list. */
+  budgets: PersonalBudget[];
+  items?: InventoryItem[];
+  departments?: Department[];
+  onUpdate: () => void;
   currencySymbol?: string;
 }
 
-const BudgetModule: React.FC<BudgetModuleProps> = ({ currencySymbol = 'Rs.' }) => {
-  const [budgets, setBudgets] = useState<PersonalBudget[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [formData, setFormData] = useState<Partial<PersonalBudget>>({
-    person_name: '',
-    total_limit: 0,
-    spent_amount: 0,
-    category: 'Operational',
-    notes: ''
-  });
+const CATEGORIES = ['Operational Expense', 'Capital Expenditure', 'Marketing Budget', 'Petty Cash Fund', 'Tech Procurement'];
+const FREQUENCIES = ['ONE-TIME', 'MONTHLY', 'ANNUAL'];
+const blank = { person_name: '', total_limit: '', category: CATEGORIES[0], frequency: 'ANNUAL', notes: '', department_id: '' };
 
-  const fetchBudgets = async () => {
-    setLoading(true);
-    try {
-      const data = await apiService.getBudgets();
-      setBudgets(data || []);
-    } catch (e) { console.error(e); }
-    finally { setLoading(false); }
+const BudgetModule: React.FC<BudgetModuleProps> = ({ budgets, items = [], departments = [], onUpdate, currencySymbol = 'Rs.' }) => {
+  const [editing, setEditing] = useState<PersonalBudget | null>(null);
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState(blank);
+
+  const openForm = (b?: PersonalBudget) => {
+    setEditing(b || null);
+    setF(b ? {
+      person_name: b.person_name || '', total_limit: String(b.total_limit ?? ''), category: b.category || CATEGORIES[0],
+      frequency: b.frequency || 'ANNUAL', notes: b.notes || '', department_id: b.department_id || ''
+    } : blank);
+    setOpen(true);
   };
 
-  useEffect(() => { fetchBudgets(); }, []);
-
-  const handleSubmit = async (e: React.FormEvent) => {
+  // "Spent" is always computed by the server from the assets charged to the budget.
+  const [save, busy] = useAsyncAction(async (e: React.FormEvent) => {
     e.preventDefault();
-    const id = `BGT-${Date.now()}`;
-    // Never send spent_amount from the form — the server recomputes it from
-    // items linked to this budget, and a stale client value would just lose
-    // the recompute war the next time an item is upserted.
-    const { spent_amount: _ignored, ...payload } = formData as any;
-    await apiService.saveBudget({ ...payload, id } as PersonalBudget);
-    setIsModalOpen(false);
-    setFormData({ person_name: '', total_limit: 0, spent_amount: 0, category: 'Operational', notes: '' });
-    fetchBudgets();
+    const payload = { ...f, person_name: f.person_name.trim(), total_limit: Number(f.total_limit) || 0, department_id: f.department_id || null };
+    try {
+      if (editing) await apiService.update('budgets', editing.id, payload);
+      else await apiService.create('budgets', payload);
+      toast.success(editing ? 'Budget updated' : 'Budget created');
+      setOpen(false);
+      onUpdate();
+    } catch (err: any) { toast.error(err.message || 'Could not save the budget'); }
+  });
+
+  const remove = async (b: PersonalBudget) => {
+    const linked = items.filter(i => i.budget_id === b.id).length;
+    if (!window.confirm(`Delete budget "${b.person_name}"?${linked ? ` ${linked} asset(s) charged to it will be unlinked.` : ''}`)) return;
+    try { await apiService.del('budgets', b.id); toast.success('Budget deleted'); onUpdate(); }
+    catch (err: any) { toast.error(err.message || 'Could not delete the budget'); }
   };
 
-  const enrichedBudgets = budgets.map(b => {
-    const remaining = (b.total_limit || 0) - (b.spent_amount || 0);
-    const utilization = (b.total_limit || 0) > 0 ? ((b.spent_amount || 0) / b.total_limit) * 100 : 0;
-    return { 
-      ...b, 
-      remaining, 
-      utilization, 
-      budget_status: utilization > 100 ? 'OVER BUDGET' : (utilization > 80 ? 'NEAR LIMIT' : 'ON TRACK') 
+  const rows = useMemo(() => budgets.map(b => {
+    const limit = Number(b.total_limit) || 0, spent = Number(b.spent_amount) || 0;
+    const utilization = limit > 0 ? (spent / limit) * 100 : 0;
+    return {
+      ...b, remaining: limit - spent, utilization,
+      budget_status: utilization > 100 ? 'OVER BUDGET' : utilization > 80 ? 'NEAR LIMIT' : 'ON TRACK'
     };
-  });
+  }), [budgets]);
 
   return (
     <div className="space-y-6 animate-fadeIn">
       <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-center justify-between gap-6">
         <div className="flex items-center gap-6">
-          <div className="w-16 h-16 bg-emerald-50 rounded-2xl flex items-center justify-center text-emerald-600 text-3xl border border-emerald-100">
-            <i className="fas fa-wallet"></i>
-          </div>
+          <div className="w-16 h-16 bg-emerald-50 rounded-2xl flex items-center justify-center text-emerald-600 text-3xl border border-emerald-100"><i className="fas fa-wallet"></i></div>
           <div>
-            <h3 className="text-xl font-bold text-slate-800 poppins">Financial Resource Allocation</h3>
-            <p className="text-slate-500 font-medium">Independent spending limits for designated entities/persons</p>
+            <h3 className="text-xl font-bold text-slate-800 poppins">Budgets</h3>
+            <p className="text-slate-500 font-medium text-sm">Spending limits. A purchase charged to a budget is added to its "spent" total automatically.</p>
           </div>
         </div>
-        <button 
-          onClick={() => setIsModalOpen(true)}
-          className="px-8 py-4 bg-emerald-600 text-white rounded-2xl font-bold hover:bg-emerald-700 shadow-lg shadow-emerald-100 transition flex items-center gap-2"
-        >
-          <i className="fas fa-plus-circle"></i>
-          New Allocation
+        <button type="button" onClick={() => openForm()} className="px-8 py-4 bg-emerald-600 text-white rounded-2xl font-bold hover:bg-emerald-700 transition flex items-center gap-2">
+          <i className="fas fa-plus-circle"></i> New budget
         </button>
       </div>
 
-      <GenericListView 
-        title="Budget Registry" 
-        icon="fa-file-invoice-dollar" 
-        items={enrichedBudgets} 
-        columns={['person_name', 'category', 'total_limit', 'spent_amount', 'remaining', 'utilization', 'budget_status']} 
+      <GenericListView
+        title="Budget Registry" icon="fa-file-invoice-dollar" items={rows} currencySymbol={currencySymbol}
+        columns={['person_name', 'category', 'total_limit', 'spent_amount', 'remaining', 'utilization', 'budget_status']}
+        onEdit={(b) => openForm(b)} onDelete={(b) => remove(b)}
       />
 
-      {isModalOpen && (
-        <Modal title="Allocate Spending Limit" onClose={() => setIsModalOpen(false)}>
-          <form onSubmit={handleSubmit} className="space-y-6">
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Budget Owner / Entity Name</label>
-              <input 
-                required 
-                className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-emerald-500 font-bold text-lg"
-                value={formData.person_name}
-                onChange={e => setFormData({...formData, person_name: e.target.value})}
-                placeholder="Enter person or group name..."
-              />
+      {open && (
+        <Modal title={editing ? 'Edit budget' : 'New budget'} onClose={() => setOpen(false)}>
+          <form onSubmit={save} className="space-y-5">
+            <Field label="Budget name / owner"><input required maxLength={100} className={inputCls} value={f.person_name} onChange={e => setF({ ...f, person_name: e.target.value })} placeholder="e.g. IT Department 2026" /></Field>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <Field label={`Limit (${currencySymbol})`}><input required type="number" min={0} step="0.01" className={inputCls} value={f.total_limit} onChange={e => setF({ ...f, total_limit: e.target.value })} /></Field>
+              <Field label="Period">
+                <select className={inputCls} value={f.frequency} onChange={e => setF({ ...f, frequency: e.target.value })}>{FREQUENCIES.map(x => <option key={x} value={x}>{x.replace('-', ' ')}</option>)}</select>
+              </Field>
+              <Field label="Classification">
+                <select className={inputCls} value={f.category} onChange={e => setF({ ...f, category: e.target.value })}>
+                  {(CATEGORIES.includes(f.category) ? CATEGORIES : [f.category, ...CATEGORIES]).map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </Field>
+              <Field label="Department">
+                <select className={inputCls} value={f.department_id} onChange={e => setF({ ...f, department_id: e.target.value })}>
+                  <option value="">— None —</option>
+                  {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                </select>
+              </Field>
             </div>
-            
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Initial Limit ({currencySymbol})</label>
-              <input
-                type="number" required min={0}
-                className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-emerald-500 font-black text-xl"
-                value={formData.total_limit}
-                onChange={e => setFormData({...formData, total_limit: Number(e.target.value)})}
-              />
-              <p className="text-[10px] text-slate-400 font-bold">
-                <i className="fas fa-info-circle mr-1"></i>
-                "Current spending" is calculated automatically from items linked to this
-                budget — there's nothing to enter here.
-              </p>
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Classification</label>
-              <select 
-                className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-emerald-500 font-bold"
-                value={formData.category}
-                onChange={e => setFormData({...formData, category: e.target.value})}
-              >
-                <option>Operational Expense</option>
-                <option>Capital Expenditure</option>
-                <option>Marketing Budget</option>
-                <option>Petty Cash Fund</option>
-                <option>Tech Procurement</option>
-              </select>
-            </div>
-
-            <button type="submit" className="w-full py-5 bg-emerald-600 text-white rounded-[2rem] font-bold shadow-xl shadow-emerald-100 hover:bg-emerald-700 transition flex items-center justify-center gap-2 text-lg">
-              <i className="fas fa-check-circle"></i>
-              Confirm Financial Allocation
-            </button>
+            <Field label="Notes"><textarea rows={2} className={inputCls} value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} /></Field>
+            <SubmitButton busy={busy} icon="fa-check-circle">{editing ? 'Save budget' : 'Create budget'}</SubmitButton>
           </form>
         </Modal>
       )}

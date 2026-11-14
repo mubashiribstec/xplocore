@@ -1,0 +1,34 @@
+import js from '@eslint/js';
+import globals from 'globals';
+import tseslint from 'typescript-eslint';
+import reactHooks from 'eslint-plugin-react-hooks';
+
+export default tseslint.config(
+  { ignores: ['dist/**', 'node_modules/**', 'uploads/**'] },
+  js.configs.recommended,
+  {
+    // Backend: plain CommonJS on Node.
+    files: ['server/**/*.js', 'generate_license.js'],
+    languageOptions: { sourceType: 'commonjs', globals: globals.node },
+    rules: { 'no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' }] }
+  },
+  {
+    files: ['tests/**/*.{js,mjs}', '*.config.{js,mjs,ts}'],
+    languageOptions: { sourceType: 'module', globals: { ...globals.node } }
+  },
+  {
+    // Frontend: TypeScript + React.
+    files: ['src/**/*.{ts,tsx}', 'tests/src/**/*.ts'],
+    extends: [...tseslint.configs.recommended],
+    plugins: { 'react-hooks': reactHooks },
+    languageOptions: { globals: globals.browser },
+    rules: {
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'warn',
+      // The codebase predates strict typing; `any` is tolerated at API boundaries.
+      '@typescript-eslint/no-explicit-any': 'off',
+      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' }],
+      '@typescript-eslint/no-unused-expressions': ['error', { allowShortCircuit: true, allowTernary: true }]
+    }
+  }
+);

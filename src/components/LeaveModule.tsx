@@ -1,328 +1,124 @@
-
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { LeaveRequest, User, UserRole, LeaveBalance, SystemSettings, Employee, LookupOption } from '../types.ts';
+import { User, LeaveRequest, LeaveBalance, LookupOption, SystemSettings, Employee } from '../types.ts';
 import { apiService } from '../api.ts';
+import { can, getSession } from '../lib/permissions.ts';
+import { formatDate, todayYmd, ymdLocal } from '../lib/dates.ts';
+import { useAsyncAction } from '../lib/useAsyncAction.ts';
 import Modal from './Modal.tsx';
+import { Field, SubmitButton, StatusBadge, inputCls } from './ui.tsx';
 
 interface LeaveModuleProps {
   currentUser: User;
-  allUsers?: User[];
-  employees?: Employee[];
+  allUsers: User[];
+  employees: Employee[];
   settings: SystemSettings;
 }
 
-// Fallback used only when the admin hasn't seeded any LEAVE_TYPE lookup rows.
-const FALLBACK_LEAVE_TYPES = ['VACATION', 'SICK', 'CASUAL', 'OTHER'];
-type LeaveType = string;
+type Decision = 'APPROVED' | 'REJECTED' | 'CANCELLED';
 
-const daysBetween = (start: string, end: string) => {
-  if (!start || !end) return 0;
-  const s = new Date(start).getTime();
-  const e = new Date(end).getTime();
-  if (Number.isNaN(s) || Number.isNaN(e) || e < s) return 0;
-  return Math.floor((e - s) / (1000 * 60 * 60 * 24)) + 1;
-};
-
-const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, allUsers = [], employees = [], settings }) => {
-  const [allocModalOpen, setAllocModalOpen] = useState(false);
-  const [leaveTypeOptions, setLeaveTypeOptions] = useState<LookupOption[]>([]);
-  const LEAVE_TYPES: string[] = leaveTypeOptions.length
-    ? leaveTypeOptions.map(o => o.value)
-    : FALLBACK_LEAVE_TYPES;
-  const labelFor = (value: string) =>
-    leaveTypeOptions.find(o => o.value === value)?.label || value;
+/**
+ * Leave requests. All rules (working days, balances, overlap, who may decide)
+ * live on the server; this screen only shows what the server returns.
+ */
+const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, employees }) => {
+  const canApprove = can('hr.leaves.approve');
+  const isAdmin = getSession()?.permissions.includes('*') ?? false;
   const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
   const [balances, setBalances] = useState<LeaveBalance[]>([]);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [bulkBusy, setBulkBusy] = useState(false);
+  const [types, setTypes] = useState<LookupOption[]>([]);
+  const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [editingLeave, setEditingLeave] = useState<LeaveRequest | null>(null);
-  const [formData, setFormData] = useState({
-    start_date: '',
-    end_date: '',
-    leave_type: 'VACATION' as LeaveType,
-    reason: '',
-    username: ''
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [form, setForm] = useState<{ leave?: LeaveRequest } | null>(null);
+  const [allocOpen, setAllocOpen] = useState(false);
+  const [statusFilter, setStatusFilter] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const [l, b] = await Promise.all([
+        apiService.getLeaveRequests(),
+        apiService.getLeaveBalances(currentUser.id).catch(() => [])
+      ]);
+      setLeaves(l);
+      setBalances(b);
+    } catch (err: any) {
+      toast.error(err.message || 'Could not load leave requests');
+    } finally { setLoading(false); }
+  }, [currentUser.id]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { apiService.getLookups('LEAVE_TYPE').then(setTypes).catch(() => setTypes([])); }, []);
+
+  const labelFor = (value: string) => types.find(t => t.value === value)?.label || value;
+  const isOwn = (l: LeaveRequest) => l.user_id === currentUser.id || (!!currentUser.employee_id && l.employee_id === currentUser.employee_id);
+  const mayDecide = (l: LeaveRequest) => canApprove && (!isOwn(l) || isAdmin);
+  const visible = useMemo(() => leaves.filter(l => !statusFilter || l.status === statusFilter), [leaves, statusFilter]);
+
+  const decide = async (leave: LeaveRequest, status: Decision) => {
+    if (status === 'CANCELLED' && !window.confirm(`Cancel the approved leave of ${leave.username}? The days are returned to their balance.`)) return;
+    setBusyId(leave.id);
+    try {
+      await apiService.decideLeave(leave.id, status);
+      toast.success(`Leave ${status.toLowerCase()}`);
+      await load();
+    } catch (err: any) { toast.error(err.message || 'Could not update the request'); }
+    finally { setBusyId(null); }
+  };
+
+  const [bulkDecide, bulkBusy] = useAsyncAction(async (status: 'APPROVED' | 'REJECTED') => {
+    const targets = leaves.filter(l => selected.has(l.id) && l.status === 'PENDING');
+    let ok = 0;
+    const errors: string[] = [];
+    for (const l of targets) {
+      try { await apiService.decideLeave(l.id, status); ok++; }
+      catch (err: any) { errors.push(`${l.username}: ${err.message}`); }
+    }
+    setSelected(new Set());
+    await load();
+    if (errors.length) toast.error(`${ok} ${status.toLowerCase()}, ${errors.length} failed. ${errors[0]}`, { duration: 8000 });
+    else toast.success(`${ok} request(s) ${status.toLowerCase()}`);
   });
 
-  const sanitizeDate = (d: string) => (!d ? '' : (d.includes('T') ? d.split('T')[0] : d));
-
-  const fetchLeaves = async () => {
-    try {
-      const data = await apiService.getLeaveRequests();
-      setLeaves(data);
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to load leaves');
-    }
+  const withdraw = async (leave: LeaveRequest) => {
+    if (!window.confirm(isOwn(leave) ? 'Withdraw this leave request?' : `Delete the leave request of ${leave.username}?`)) return;
+    try { await apiService.deleteLeaveRequest(leave.id); toast.success('Request removed'); await load(); }
+    catch (err: any) { toast.error(err.message || 'Could not remove the request'); }
   };
 
-  const fetchBalances = async () => {
-    try {
-      const data = await apiService.getLeaveBalances(currentUser.id);
-      setBalances(data);
-    } catch (err) {
-      // Balances are optional; absent rows just mean defaults apply.
-    }
-  };
-
-  useEffect(() => { fetchLeaves(); fetchBalances(); }, [currentUser.id]);
-  useEffect(() => {
-    apiService.getLookups('LEAVE_TYPE')
-      .then(rows => setLeaveTypeOptions(rows || []))
-      .catch(() => setLeaveTypeOptions([]));
-  }, []);
-
-  const defaultDays = settings.default_leave_days || 20;
-  const balanceFor = (type: LeaveType) => {
-    const row = balances.find(b => b.leave_type === type);
-    const total = row?.total_days ?? defaultDays;
-    const used = row?.used_days ?? 0;
-    return { total, used, remaining: Math.max(0, total - used) };
-  };
-
-  const upsertBalance = async (userId: string, type: LeaveType, deltaDays: number) => {
-    try {
-      const all = userId === currentUser.id
-        ? balances
-        : await apiService.getLeaveBalances(userId);
-      const existing = all.find(b => b.leave_type === type);
-      const year = new Date().getFullYear();
-      const total = existing?.total_days ?? defaultDays;
-      const used = (existing?.used_days ?? 0) + deltaDays;
-      await apiService.saveLeaveBalance({ user_id: userId, leave_type: type, year, total_days: total, used_days: Math.max(0, used) });
-      if (userId === currentUser.id) fetchBalances();
-    } catch (_) {
-      // best-effort; UI continues even if balance write fails.
-    }
-  };
-
-  const handleOpenModal = (leave?: LeaveRequest) => {
-    if (leave) {
-      setEditingLeave(leave);
-      setFormData({
-        start_date: sanitizeDate(leave.start_date),
-        end_date: sanitizeDate(leave.end_date),
-        leave_type: leave.leave_type as LeaveType,
-        reason: leave.reason,
-        username: leave.username
-      });
-    } else {
-      setEditingLeave(null);
-      setFormData({
-        start_date: '',
-        end_date: '',
-        leave_type: 'VACATION',
-        reason: '',
-        username: currentUser.full_name
-      });
-    }
-    setIsModalOpen(true);
-  };
-
-  const sendManagerNotification = async (request: LeaveRequest) => {
-    const targets = [currentUser.manager_id, currentUser.team_lead_id].filter(Boolean) as string[];
-    for (const target of targets) {
-      try {
-        await apiService.createNotification({
-          recipient_id: target,
-          sender_name: currentUser.full_name,
-          message: `${currentUser.full_name} has applied for ${request.leave_type.toLowerCase()} from ${request.start_date} to ${request.end_date}.`,
-          type: 'LEAVE',
-          is_read: false
-        });
-      } catch (_) { /* non-fatal */ }
-    }
-  };
-
-  const handleSubmitRequest = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (submitting) return;
-
-    const start = sanitizeDate(formData.start_date);
-    const end = sanitizeDate(formData.end_date);
-    if (new Date(end) < new Date(start)) {
-      toast.error('End date must be on or after start date.');
-      return;
-    }
-    const days = daysBetween(start, end);
-    if (!editingLeave) {
-      const bal = balanceFor(formData.leave_type);
-      if (days > bal.remaining) {
-        toast.error(`Only ${bal.remaining} ${formData.leave_type.toLowerCase()} day(s) remaining.`);
-        return;
-      }
-    }
-
-    setSubmitting(true);
-    const isNew = !editingLeave;
-    const id = editingLeave ? editingLeave.id : `LV-${Date.now()}`;
-    const request: LeaveRequest = {
-      ...formData,
-      start_date: start,
-      end_date: end,
-      id,
-      user_id: editingLeave ? editingLeave.user_id : currentUser.id,
-      username: formData.username || currentUser.username,
-      status: editingLeave ? editingLeave.status : 'PENDING'
-    };
-
-    try {
-      await apiService.saveLeaveRequest(request);
-      if (isNew) await sendManagerNotification(request);
-      toast.success(isNew ? 'Leave application submitted' : 'Leave record updated');
-      setIsModalOpen(false);
-      setEditingLeave(null);
-      fetchLeaves();
-    } catch (err: any) {
-      toast.error(err.message || 'Submission failed');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleUpdateStatus = async (leave: LeaveRequest, status: 'APPROVED' | 'REJECTED') => {
-    try {
-      const prevStatus = leave.status;
-      // No-op writes shouldn't trigger balance churn.
-      if (prevStatus === status) return;
-
-      await apiService.saveLeaveRequest({
-        ...leave,
-        status,
-        start_date: sanitizeDate(leave.start_date),
-        end_date: sanitizeDate(leave.end_date)
-      });
-      if (leave.user_id) {
-        await apiService.createNotification({
-          recipient_id: leave.user_id,
-          sender_name: currentUser.full_name,
-          message: `Your leave request for ${sanitizeDate(leave.start_date)} has been ${status.toLowerCase()}.`,
-          type: 'LEAVE',
-          is_read: false
-        }).catch(() => { /* non-fatal */ });
-      }
-
-      // Balance adjustment: only on the prev→new transition. PENDING/REJECTED
-      // → APPROVED consumes days; APPROVED → PENDING/REJECTED restores them.
-      // Without this, repeated approvals would multiply used_days and a
-      // flipped APPROVED → REJECTED would permanently consume balance.
-      const days = daysBetween(sanitizeDate(leave.start_date), sanitizeDate(leave.end_date));
-      if (days > 0 && leave.user_id) {
-        if (prevStatus !== 'APPROVED' && status === 'APPROVED') {
-          await upsertBalance(leave.user_id, leave.leave_type as LeaveType, days);
-        } else if (prevStatus === 'APPROVED' && status !== 'APPROVED') {
-          await upsertBalance(leave.user_id, leave.leave_type as LeaveType, -days);
-        }
-      }
-
-      toast.success(`Leave ${status.toLowerCase()}`);
-      fetchLeaves();
-    } catch (err: any) {
-      toast.error(err.message || 'Update failed');
-    }
-  };
-
-  const handleWithdraw = async (id: string) => {
-    if (!window.confirm('Withdraw this pending leave request?')) return;
-    try {
-      await apiService.deleteLeaveRequest(id);
-      toast.success('Request withdrawn');
-      fetchLeaves();
-    } catch (err: any) {
-      toast.error(err.message || 'Withdraw failed');
-    }
-  };
-
-  const handleBulkApprove = async (status: 'APPROVED' | 'REJECTED') => {
-    if (selected.size === 0) return;
-    if (!window.confirm(`${status === 'APPROVED' ? 'Approve' : 'Reject'} ${selected.size} request(s)?`)) return;
-    setBulkBusy(true);
-    let failed = 0;
-    for (const id of selected) {
-      const leave = leaves.find(l => l.id === id);
-      if (!leave) continue;
-      try { await handleUpdateStatus(leave, status); }
-      catch (_) { failed++; }
-    }
-    setBulkBusy(false);
-    setSelected(new Set());
-    if (failed === 0) toast.success(`${selected.size} request(s) ${status.toLowerCase()}`);
-    else toast.error(`Failed on ${failed} of ${selected.size}`);
-  };
-
-  const toggleSelect = (id: string) => {
-    const next = new Set(selected);
-    next.has(id) ? next.delete(id) : next.add(id);
-    setSelected(next);
-  };
-
-  const isManagement = currentUser.role === UserRole.ADMIN || currentUser.role === UserRole.MANAGER || currentUser.role === UserRole.HR || currentUser.role === UserRole.TEAM_LEAD;
-
-  const filteredLeaves = useMemo(() => {
-    if (currentUser.role === UserRole.ADMIN || currentUser.role === UserRole.HR) return leaves;
-    if (currentUser.role === UserRole.MANAGER) {
-      const subordinateUserIds = allUsers.filter(u => u.department === currentUser.department).map(u => u.id);
-      return leaves.filter(l => subordinateUserIds.includes(l.user_id) || l.user_id === currentUser.id);
-    }
-    if (currentUser.role === UserRole.TEAM_LEAD) {
-      const subordinateUserIds = allUsers.filter(u => u.team_lead_id === currentUser.id).map(u => u.id);
-      return leaves.filter(l => subordinateUserIds.includes(l.user_id) || l.user_id === currentUser.id);
-    }
-    return leaves.filter(l => l.user_id === currentUser.id);
-  }, [leaves, currentUser, allUsers]);
-
-  const days = daysBetween(formData.start_date, formData.end_date);
-  const currentBalance = balanceFor(formData.leave_type);
+  const toggle = (id: string) => setSelected(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
   return (
     <div className="space-y-8 animate-fadeIn">
-      <div className="flex items-center justify-between bg-white p-8 rounded-3xl border border-slate-100 shadow-sm">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-8 rounded-3xl border border-slate-100 shadow-sm">
         <div className="flex items-center gap-6">
-          <div className="w-16 h-16 bg-emerald-50 rounded-2xl flex items-center justify-center text-emerald-600 text-3xl border border-emerald-100">
-            <i className="fas fa-calendar-alt"></i>
-          </div>
+          <div className="w-16 h-16 bg-emerald-50 rounded-2xl flex items-center justify-center text-emerald-600 text-3xl border border-emerald-100"><i className="fas fa-calendar-alt"></i></div>
           <div>
             <h3 className="text-xl font-bold text-slate-800 poppins">Leave Management</h3>
-            <p className="text-slate-500 font-medium">Request time off or manage staff leave applications</p>
+            <p className="text-slate-500 font-medium text-sm">{canApprove ? 'Request time off and decide requests from your staff' : 'Request time off and follow your requests'}</p>
           </div>
         </div>
-        <div className="flex gap-3">
-          {currentUser.role === UserRole.ADMIN && (
-            <button
-              onClick={() => setAllocModalOpen(true)}
-              className="px-5 py-4 bg-white border border-slate-200 text-slate-700 rounded-2xl font-bold hover:bg-slate-50 transition"
-              title="Allocate annual leave days per employee"
-            >
-              <i className="fas fa-sliders-h mr-2"></i> Allocate leaves
+        <div className="flex flex-wrap gap-3">
+          {canApprove && (
+            <button type="button" onClick={() => setAllocOpen(true)} className="px-5 py-4 bg-white border border-slate-200 text-slate-700 rounded-2xl font-bold hover:bg-slate-50 transition">
+              <i className="fas fa-sliders-h mr-2"></i> Leave allowances
             </button>
           )}
-          <button
-            onClick={() => handleOpenModal()}
-            className="px-8 py-4 bg-primary-600 text-white rounded-2xl font-bold hover:bg-primary-700 shadow-lg shadow-primary-100 transition"
-          >
-            Apply for Leave
-          </button>
+          <button type="button" onClick={() => setForm({})} className="px-8 py-4 bg-primary-600 text-white rounded-2xl font-bold hover:bg-primary-700 transition">Apply for leave</button>
         </div>
       </div>
 
-      {/* Personal leave balance cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {LEAVE_TYPES.map(t => {
-          const b = balanceFor(t);
-          const pct = b.total > 0 ? Math.round((b.used / b.total) * 100) : 0;
+        {balances.map(b => {
+          const pct = b.total_days > 0 ? Math.round((b.used_days / b.total_days) * 100) : 0;
           return (
-            <div key={t} className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm">
-              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{labelFor(t)}</p>
+            <div key={b.leave_type} className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm">
+              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{labelFor(b.leave_type)}</p>
               <div className="mt-2 flex items-end justify-between">
                 <div>
-                  <p className="text-2xl font-black text-slate-800">{b.remaining}</p>
-                  <p className="text-[10px] text-slate-400 font-bold">of {b.total} days left</p>
+                  <p className="text-2xl font-black text-slate-800">{b.remaining_days ?? Math.max(0, b.total_days - b.used_days)}</p>
+                  <p className="text-[10px] text-slate-400 font-bold">of {b.total_days} days left{b.pending_days ? ` · ${b.pending_days} pending` : ''}</p>
                 </div>
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${pct >= 80 ? 'bg-rose-50 text-rose-600' : pct >= 50 ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600'}`}>
-                  {pct}% used
-                </span>
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${pct >= 80 ? 'bg-rose-50 text-rose-600' : pct >= 50 ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600'}`}>{pct}% used</span>
               </div>
             </div>
           );
@@ -330,23 +126,20 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, allUsers = [], e
       </div>
 
       <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
-        <div className="p-6 border-b border-slate-100 flex items-center justify-between">
+        <div className="p-6 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
           <h3 className="font-bold text-slate-800 poppins">Leave Ledger</h3>
-          <p className="text-[10px] text-slate-400 font-bold uppercase">Decision tracking & history</p>
+          <select aria-label="Filter by status" value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="px-3 py-2 bg-slate-50 border border-slate-100 rounded-xl text-xs font-bold text-slate-600">
+            <option value="">All statuses</option>
+            {['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'].map(s => <option key={s} value={s}>{s}</option>)}
+          </select>
         </div>
-        {isManagement && selected.size > 0 && (
+        {canApprove && selected.size > 0 && (
           <div className="px-6 py-3 bg-primary-50/40 border-b border-primary-100 flex items-center justify-between">
-            <p className="text-xs font-bold text-primary-700">
-              <i className="fas fa-check-circle mr-2"></i>{selected.size} selected
-            </p>
+            <p className="text-xs font-bold text-primary-700"><i className="fas fa-check-circle mr-2"></i>{selected.size} selected</p>
             <div className="flex gap-2">
-              <button onClick={() => setSelected(new Set())} className="px-3 py-1.5 bg-white border border-slate-200 text-slate-600 rounded-lg text-[10px] font-bold uppercase">Clear</button>
-              <button onClick={() => handleBulkApprove('REJECTED')} disabled={bulkBusy} className="px-3 py-1.5 bg-rose-600 text-white rounded-lg text-[10px] font-bold uppercase disabled:opacity-50">
-                {bulkBusy ? <i className="fas fa-spinner animate-spin"></i> : <><i className="fas fa-times mr-1"></i> Reject</>}
-              </button>
-              <button onClick={() => handleBulkApprove('APPROVED')} disabled={bulkBusy} className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-[10px] font-bold uppercase disabled:opacity-50">
-                {bulkBusy ? <i className="fas fa-spinner animate-spin"></i> : <><i className="fas fa-check mr-1"></i> Approve</>}
-              </button>
+              <button type="button" onClick={() => setSelected(new Set())} className="px-3 py-1.5 bg-white border border-slate-200 text-slate-600 rounded-lg text-[10px] font-bold uppercase">Clear</button>
+              <button type="button" onClick={() => bulkDecide('REJECTED')} disabled={bulkBusy} className="px-3 py-1.5 bg-rose-600 text-white rounded-lg text-[10px] font-bold uppercase disabled:opacity-50"><i className="fas fa-times mr-1"></i> Reject</button>
+              <button type="button" onClick={() => bulkDecide('APPROVED')} disabled={bulkBusy} className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-[10px] font-bold uppercase disabled:opacity-50"><i className="fas fa-check mr-1"></i> Approve</button>
             </div>
           </div>
         )}
@@ -354,279 +147,198 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, allUsers = [], e
           <table className="w-full text-left">
             <thead>
               <tr className="bg-slate-50 text-slate-500 text-[10px] font-bold uppercase tracking-wider">
-                {isManagement && <th className="pl-6 pr-2 py-5 w-8"></th>}
-                <th className="px-6 py-5">Employee</th>
-                <th className="px-6 py-5">Date Range</th>
-                <th className="px-6 py-5">Days</th>
-                <th className="px-6 py-5">Type</th>
-                <th className="px-6 py-5">Reason</th>
-                <th className="px-6 py-5">Status</th>
-                <th className="px-6 py-5 text-center">Actions</th>
+                {canApprove && <th className="pl-6 pr-2 py-5 w-8"></th>}
+                <th className="px-6 py-5">Employee</th><th className="px-6 py-5">Dates</th><th className="px-6 py-5">Days</th>
+                <th className="px-6 py-5">Type</th><th className="px-6 py-5">Reason</th><th className="px-6 py-5">Status</th><th className="px-6 py-5 text-center">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-50">
-              {filteredLeaves
-                .sort((a, b) => (b.start_date || '').localeCompare(a.start_date || ''))
-                .map(leave => {
-                const isOwner = leave.user_id === currentUser.id;
-                const canWithdraw = isOwner && leave.status === 'PENDING';
-                const canApprove = isManagement && leave.status === 'PENDING' && !isOwner;
-                const range = `${sanitizeDate(leave.start_date)} → ${sanitizeDate(leave.end_date)}`;
-                const d = daysBetween(sanitizeDate(leave.start_date), sanitizeDate(leave.end_date));
-
+              {visible.map(leave => {
+                const pending = leave.status === 'PENDING';
+                const decidable = pending && mayDecide(leave);
+                const busy = busyId === leave.id;
                 return (
                   <tr key={leave.id} className={`hover:bg-slate-50 transition ${selected.has(leave.id) ? 'bg-primary-50/30' : ''}`}>
-                    {isManagement && (
+                    {canApprove && (
                       <td className="pl-6 pr-2 py-4">
-                        {canApprove ? (
-                          <input
-                            type="checkbox"
-                            className="accent-primary-600"
-                            checked={selected.has(leave.id)}
-                            onChange={() => toggleSelect(leave.id)}
-                          />
-                        ) : <span className="inline-block w-4" />}
+                        {decidable ? <input type="checkbox" aria-label={`Select request of ${leave.username}`} className="accent-primary-600" checked={selected.has(leave.id)} onChange={() => toggle(leave.id)} /> : <span className="inline-block w-4" />}
                       </td>
                     )}
-                    <td className="px-6 py-4 text-xs font-bold text-slate-800">{leave.username}</td>
-                    <td className="px-6 py-4 text-xs text-slate-600">{range}</td>
-                    <td className="px-6 py-4 text-xs font-bold text-slate-700">{d}</td>
+                    <td className="px-6 py-4 text-xs font-bold text-slate-800">{leave.username}{isOwn(leave) && <span className="ml-2 text-[9px] text-primary-600 font-black uppercase">You</span>}</td>
+                    <td className="px-6 py-4 text-xs text-slate-600 whitespace-nowrap">{formatDate(leave.start_date)} → {formatDate(leave.end_date)}</td>
+                    <td className="px-6 py-4 text-xs font-bold text-slate-700">{leave.days ?? '-'}</td>
+                    <td className="px-6 py-4"><span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-[10px] font-bold uppercase whitespace-nowrap">{labelFor(leave.leave_type)}</span></td>
+                    <td className="px-6 py-4 text-xs text-slate-500 max-w-xs truncate" title={leave.reason}>{leave.reason}</td>
+                    <td className="px-6 py-4"><StatusBadge status={leave.status} /></td>
                     <td className="px-6 py-4">
-                      <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-[10px] font-bold uppercase">{leave.leave_type}</span>
-                    </td>
-                    <td className="px-6 py-4 text-xs text-slate-500 max-w-xs truncate">{leave.reason}</td>
-                    <td className="px-6 py-4">
-                      <span className={`px-2 py-1 rounded-full text-[9px] font-bold uppercase border ${
-                        leave.status === 'APPROVED' ? 'bg-emerald-50 text-emerald-600 border-emerald-100' :
-                        leave.status === 'REJECTED' ? 'bg-rose-50 text-rose-600 border-rose-100' :
-                        'bg-amber-50 text-amber-600 border-amber-100'
-                      }`}>
-                        {leave.status}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 text-center">
                       <div className="flex justify-center gap-2">
-                        {canApprove && (
+                        {decidable && (
                           <>
-                            <button onClick={() => handleUpdateStatus(leave, 'APPROVED')} className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-100 flex items-center justify-center transition" title="Approve">
-                              <i className="fas fa-check"></i>
-                            </button>
-                            <button onClick={() => handleUpdateStatus(leave, 'REJECTED')} className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 flex items-center justify-center transition" title="Reject">
-                              <i className="fas fa-times"></i>
-                            </button>
+                            <button type="button" disabled={busy} onClick={() => decide(leave, 'APPROVED')} title="Approve" className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-100 flex items-center justify-center disabled:opacity-40"><i className="fas fa-check"></i></button>
+                            <button type="button" disabled={busy} onClick={() => decide(leave, 'REJECTED')} title="Reject" className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 flex items-center justify-center disabled:opacity-40"><i className="fas fa-times"></i></button>
                           </>
                         )}
-                        {canWithdraw && (
-                          <button onClick={() => handleWithdraw(leave.id)} className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white flex items-center justify-center transition" title="Withdraw">
-                            <i className="fas fa-trash-alt"></i>
-                          </button>
+                        {leave.status === 'APPROVED' && mayDecide(leave) && (
+                          <button type="button" disabled={busy} onClick={() => decide(leave, 'CANCELLED')} title="Cancel approved leave" className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 flex items-center justify-center disabled:opacity-40"><i className="fas fa-ban text-xs"></i></button>
                         )}
-                        {(currentUser.role === UserRole.ADMIN || (isManagement && !canApprove && !canWithdraw)) && (
-                          <button onClick={() => handleOpenModal(leave)} className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-100 flex items-center justify-center transition" title="Edit">
-                            <i className="fas fa-edit text-xs"></i>
-                          </button>
+                        {((pending && isOwn(leave)) || (canApprove && (pending || leave.status === 'APPROVED') && mayDecide(leave))) && (
+                          <button type="button" onClick={() => setForm({ leave })} title="Edit" className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-100 flex items-center justify-center"><i className="fas fa-edit text-xs"></i></button>
+                        )}
+                        {((pending && isOwn(leave)) || (canApprove && !isOwn(leave)) || isAdmin) && (
+                          <button type="button" onClick={() => withdraw(leave)} title={isOwn(leave) ? 'Withdraw' : 'Delete'} className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white flex items-center justify-center transition"><i className="fas fa-trash-alt text-xs"></i></button>
                         )}
                       </div>
                     </td>
                   </tr>
                 );
               })}
-              {filteredLeaves.length === 0 && (
-                <tr><td colSpan={isManagement ? 8 : 7} className="py-16 text-center text-slate-400 italic">No leave records.</td></tr>
-              )}
+              {!loading && visible.length === 0 && <tr><td colSpan={canApprove ? 8 : 7} className="py-16 text-center text-slate-300 font-bold uppercase tracking-widest text-xs">No leave requests</td></tr>}
             </tbody>
           </table>
         </div>
       </div>
 
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white w-full max-w-lg rounded-3xl p-8 animate-fadeIn">
-            <div className="flex justify-between items-center mb-6">
-              <h3 className="text-xl font-bold">{editingLeave ? 'Edit Leave Record' : 'Apply for Leave'}</h3>
-              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-600">
-                <i className="fas fa-times"></i>
-              </button>
-            </div>
-            <form onSubmit={handleSubmitRequest} className="space-y-4">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Employee Name</label>
-                <input readOnly type="text" className="w-full px-4 py-3 bg-slate-100 border border-slate-100 rounded-xl font-bold text-slate-500 cursor-not-allowed" value={formData.username} />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Start Date</label>
-                  <input required type="date" className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-medium" value={formData.start_date} onChange={e => setFormData({ ...formData, start_date: e.target.value })} />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">End Date</label>
-                  <input required type="date" className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-medium" value={formData.end_date} onChange={e => setFormData({ ...formData, end_date: e.target.value })} />
-                </div>
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Leave Type</label>
-                <select className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold" value={formData.leave_type} onChange={e => setFormData({ ...formData, leave_type: e.target.value as LeaveType })}>
-                  {LEAVE_TYPES.map(t => <option key={t} value={t}>{labelFor(t)}</option>)}
-                </select>
-              </div>
-              {!editingLeave && (
-                <div className="text-[10px] text-slate-500 font-bold">
-                  {days > 0 ? <>Requesting <span className="text-primary-600">{days}</span> day(s) — <span className="text-emerald-600">{currentBalance.remaining}</span> {formData.leave_type.toLowerCase()} day(s) remaining.</> : 'Pick start & end dates.'}
-                </div>
-              )}
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Reason / Details</label>
-                <textarea required rows={3} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl text-sm" placeholder="Describe the reason for the time off..." value={formData.reason} onChange={e => setFormData({ ...formData, reason: e.target.value })} />
-              </div>
-              <div className="flex gap-4 pt-4">
-                <button type="button" onClick={() => setIsModalOpen(false)} className="flex-1 py-4 bg-slate-100 text-slate-600 rounded-2xl font-bold">Cancel</button>
-                <button type="submit" disabled={submitting} className="flex-1 py-4 bg-primary-600 text-white rounded-2xl font-bold shadow-lg shadow-primary-100 transition disabled:opacity-50">
-                  {submitting ? <i className="fas fa-spinner animate-spin"></i> : (editingLeave ? 'Update Record' : 'Submit Application')}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {allocModalOpen && (
-        <AllocateLeavesModal
-          allUsers={allUsers}
-          employees={employees}
-          defaultDays={defaultDays}
-          year={new Date().getFullYear()}
-          leaveTypes={LEAVE_TYPES}
-          labelFor={labelFor}
-          onClose={() => setAllocModalOpen(false)}
-          onSaved={() => { setAllocModalOpen(false); fetchBalances(); }}
+      {form && (
+        <LeaveFormModal
+          leave={form.leave} types={types} balances={balances} canApprove={canApprove} currentUser={currentUser} employees={employees}
+          onClose={() => setForm(null)} onSaved={async () => { setForm(null); await load(); }}
         />
       )}
+      {allocOpen && <AllowanceModal employees={employees} types={types} onClose={() => { setAllocOpen(false); load(); }} />}
     </div>
   );
 };
 
-// --- Admin: allocate annual leave-day totals per employee per type ---
-interface AllocateLeavesModalProps {
-  allUsers: User[];
+interface FormProps {
+  leave?: LeaveRequest;
+  types: LookupOption[];
+  balances: LeaveBalance[];
+  canApprove: boolean;
+  currentUser: User;
   employees: Employee[];
-  defaultDays: number;
-  year: number;
-  leaveTypes: string[];
-  labelFor: (v: string) => string;
   onClose: () => void;
   onSaved: () => void;
 }
 
-const AllocateLeavesModal: React.FC<AllocateLeavesModalProps> = ({
-  allUsers, employees, defaultDays, year, leaveTypes, labelFor, onClose, onSaved
-}) => {
-  // Build a unified target list — account users first, then non-account employees.
-  type Target = { kind: 'user' | 'employee'; id: string; label: string; sub: string };
-  const targets = useMemo<Target[]>(() => {
-    const accountedNames = new Set(allUsers.map(u => u.full_name).filter(Boolean));
-    const fromUsers: Target[] = allUsers.map(u => ({
-      kind: 'user', id: u.id, label: u.full_name, sub: u.department || '—'
-    }));
-    const fromEmps: Target[] = employees
-      .filter(e => !accountedNames.has(e.name))
-      .map(e => ({ kind: 'employee', id: e.id, label: e.name, sub: `${e.department || '—'} · no account` }));
-    return [...fromUsers, ...fromEmps];
-  }, [allUsers, employees]);
+const LeaveFormModal: React.FC<FormProps> = ({ leave, types, balances, canApprove, currentUser, employees, onClose, onSaved }) => {
+  const staff = useMemo(() => employees.filter(e => e.is_active !== false).sort((a, b) => a.name.localeCompare(b.name)), [employees]);
+  const [f, setF] = useState({
+    employee_id: '',                                   // '' = myself
+    start_date: leave ? ymdLocal(leave.start_date) : '',
+    end_date: leave ? ymdLocal(leave.end_date) : '',
+    leave_type: leave?.leave_type || types[0]?.value || '',
+    reason: leave?.reason || ''
+  });
+  useEffect(() => { if (!f.leave_type && types[0]) setF(prev => ({ ...prev, leave_type: types[0].value })); }, [types, f.leave_type]);
 
-  const [targetIdx, setTargetIdx] = useState(0);
-  const target = targets[targetIdx];
-  const initialAllotments = () => Object.fromEntries(leaveTypes.map(t => [t, defaultDays]));
-  const [allotments, setAllotments] = useState<Record<string, number>>(initialAllotments());
-  const [busy, setBusy] = useState(false);
+  const forSelf = !leave && !f.employee_id;
+  const bal = forSelf ? balances.find(b => b.leave_type === f.leave_type) : undefined;
 
-  // When the target changes, fetch their existing allotments.
-  useEffect(() => {
-    if (!target) return;
-    let alive = true;
-    (async () => {
-      try {
-        const data = await apiService.getLeaveBalances(target.id, year, target.kind);
-        if (!alive) return;
-        const next: Record<string, number> = initialAllotments();
-        data.forEach(b => { next[b.leave_type] = b.total_days; });
-        setAllotments(next);
-      } catch (_) { /* keep defaults */ }
-    })();
-    return () => { alive = false; };
-  }, [target?.id, target?.kind, year, defaultDays]);
-
-  if (!target) {
-    return (
-      <Modal title="Allocate leave days" onClose={onClose}>
-        <p className="text-sm text-slate-500">No employees or users on file yet.</p>
-      </Modal>
-    );
-  }
-
-  const handleSave = async (e: React.FormEvent) => {
+  const [save, busy] = useAsyncAction(async (e: React.FormEvent) => {
     e.preventDefault();
-    setBusy(true);
-    let failed = 0;
-    for (const [leave_type, total_days] of Object.entries(allotments)) {
-      try {
-        await apiService.saveLeaveBalance({
-          user_id: target.kind === 'user' ? target.id : null,
-          employee_id: target.kind === 'employee' ? target.id : null,
-          leave_type,
-          year,
-          total_days: Number(total_days) || 0,
-          used_days: 0  // server preserves existing used_days via the ON DUPLICATE KEY UPDATE
-        });
-      } catch (_) { failed++; }
-    }
-    setBusy(false);
-    if (failed === 0) {
-      toast.success(`Saved allotments for ${target.label}`);
+    try {
+      const body = { start_date: f.start_date, end_date: f.end_date, leave_type: f.leave_type, reason: f.reason.trim() };
+      const res = leave
+        ? await apiService.updateLeave(leave.id, body)
+        : await apiService.createLeave(f.employee_id ? { ...body, employee_id: f.employee_id } : body);
+      toast.success(`${leave ? 'Request updated' : 'Request submitted'} — ${res.days} working day${res.days === 1 ? '' : 's'}`);
       onSaved();
-    } else {
-      toast.error(`Saved with ${failed} error(s)`);
-    }
-  };
+    } catch (err: any) { toast.error(err.message || 'Could not save the request'); }
+  });
 
   return (
-    <Modal title={`Allocate leave days · ${year}`} onClose={onClose}>
-      <form onSubmit={handleSave} className="space-y-5">
-        <div className="space-y-1">
-          <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Employee</label>
-          <select value={targetIdx} onChange={e => setTargetIdx(Number(e.target.value))} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl">
-            {targets.map((t, i) => (
-              <option key={`${t.kind}-${t.id}`} value={i}>
-                {t.label} · {t.sub}
-              </option>
-            ))}
+    <Modal title={leave ? `Edit leave — ${leave.username}` : 'Apply for leave'} onClose={onClose}>
+      <form onSubmit={save} className="space-y-5">
+        {!leave && canApprove && (
+          <Field label="For" hint="Choose a staff member to record leave on their behalf">
+            <select className={inputCls} value={f.employee_id} onChange={e => setF({ ...f, employee_id: e.target.value })}>
+              <option value="">Myself ({currentUser.full_name})</option>
+              {staff.filter(e => e.id !== currentUser.employee_id).map(e => <option key={e.id} value={e.id}>{e.name}{e.department ? ` · ${e.department}` : ''}</option>)}
+            </select>
+          </Field>
+        )}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <Field label="First day"><input required type="date" className={inputCls} value={f.start_date} onChange={e => setF({ ...f, start_date: e.target.value, end_date: f.end_date && f.end_date < e.target.value ? e.target.value : f.end_date })} /></Field>
+          <Field label="Last day"><input required type="date" min={f.start_date || undefined} className={inputCls} value={f.end_date} onChange={e => setF({ ...f, end_date: e.target.value })} /></Field>
+        </div>
+        <Field label="Leave type" hint={bal ? `${bal.remaining_days ?? bal.total_days - bal.used_days} of ${bal.total_days} day(s) available` : 'Weekends and holidays are not counted'}>
+          <select required className={inputCls} value={f.leave_type} onChange={e => setF({ ...f, leave_type: e.target.value })}>
+            {!types.some(t => t.value === f.leave_type) && f.leave_type && <option value={f.leave_type}>{f.leave_type}</option>}
+            {types.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
           </select>
-        </div>
+        </Field>
+        <Field label="Reason"><textarea required rows={3} maxLength={2000} className={inputCls} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} /></Field>
+        <SubmitButton busy={busy} icon="fa-paper-plane">{leave ? 'Save changes' : 'Submit request'}</SubmitButton>
+      </form>
+    </Modal>
+  );
+};
 
-        <div className="grid grid-cols-2 gap-4">
-          {leaveTypes.map(t => (
-            <div key={t} className="space-y-1">
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">{labelFor(t)}</label>
-              <input
-                type="number" min={0}
-                value={allotments[t] ?? defaultDays}
-                onChange={e => setAllotments({ ...allotments, [t]: Number(e.target.value) })}
-                className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold"
-              />
-            </div>
-          ))}
-        </div>
+/** Yearly allowance per person and leave type. Used days are never changed here. */
+const AllowanceModal: React.FC<{ employees: Employee[]; types: LookupOption[]; onClose: () => void }> = ({ employees, types, onClose }) => {
+  const staff = useMemo(() => employees.filter(e => e.is_active !== false).sort((a, b) => a.name.localeCompare(b.name)), [employees]);
+  const [employeeId, setEmployeeId] = useState('');
+  const [year, setYear] = useState(Number(todayYmd().slice(0, 4)));
+  const [rows, setRows] = useState<LeaveBalance[]>([]);
+  const [totals, setTotals] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(false);
 
-        <p className="text-[10px] text-slate-400 font-bold">
-          These are total allotments for {year}. Used days are tracked automatically
-          when leave requests are approved and are not reset by this form.
-        </p>
+  useEffect(() => {
+    if (!employeeId) { setRows([]); return; }
+    let alive = true;
+    setLoading(true);
+    apiService.getLeaveBalances(employeeId, year, 'employee')
+      .then(b => { if (alive) { setRows(b); setTotals(Object.fromEntries(b.map(x => [x.leave_type, String(x.total_days)]))); } })
+      .catch(e => toast.error(e.message || 'Could not load allowances'))
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [employeeId, year]);
 
-        <div className="flex gap-3 pt-2">
-          <button type="button" onClick={onClose} className="flex-1 py-3 bg-slate-100 text-slate-600 rounded-2xl font-bold">Cancel</button>
-          <button type="submit" disabled={busy} className="flex-1 py-3 bg-primary-600 text-white rounded-2xl font-bold disabled:opacity-50">
-            {busy ? <i className="fas fa-spinner animate-spin"></i> : 'Save allotments'}
-          </button>
+  const [save, busy] = useAsyncAction(async (e: React.FormEvent) => {
+    e.preventDefault();
+    const changed = rows.filter(r => Number(totals[r.leave_type]) !== Number(r.total_days));
+    if (!changed.length) { toast('Nothing changed'); return; }
+    try {
+      for (const r of changed) {
+        await apiService.allocateLeave({ employee_id: employeeId, leave_type: r.leave_type, year, total_days: Number(totals[r.leave_type]) || 0 });
+      }
+      toast.success('Allowances saved');
+      setRows(await apiService.getLeaveBalances(employeeId, year, 'employee'));
+    } catch (err: any) { toast.error(err.message || 'Could not save allowances'); }
+  });
+
+  const label = (v: string) => types.find(t => t.value === v)?.label || v;
+  return (
+    <Modal title="Leave allowances" onClose={onClose}>
+      <form onSubmit={save} className="space-y-5">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <Field label="Staff member" className="md:col-span-2">
+            <select required className={inputCls} value={employeeId} onChange={e => setEmployeeId(e.target.value)}>
+              <option value="">— Choose —</option>
+              {staff.map(e => <option key={e.id} value={e.id}>{e.name}{e.department ? ` · ${e.department}` : ''}</option>)}
+            </select>
+          </Field>
+          <Field label="Year"><input type="number" min={2000} max={2100} className={inputCls} value={year} onChange={e => setYear(Number(e.target.value) || year)} /></Field>
         </div>
+        {loading && <p className="text-xs text-slate-400"><i className="fas fa-spinner animate-spin mr-2"></i>Loading…</p>}
+        {!loading && rows.length > 0 && (
+          <div className="rounded-2xl border border-slate-100 overflow-hidden">
+            <table className="w-full text-left text-xs">
+              <thead><tr className="bg-slate-50 text-slate-500 text-[10px] font-bold uppercase tracking-wider"><th className="px-4 py-3">Type</th><th className="px-4 py-3">Used</th><th className="px-4 py-3">Pending</th><th className="px-4 py-3 w-32">Allowance (days)</th></tr></thead>
+              <tbody className="divide-y divide-slate-50">
+                {rows.map(r => (
+                  <tr key={r.leave_type}>
+                    <td className="px-4 py-3 font-bold text-slate-700">{label(r.leave_type)}</td>
+                    <td className="px-4 py-3">{r.used_days}</td>
+                    <td className="px-4 py-3">{r.pending_days || 0}</td>
+                    <td className="px-4 py-2"><input type="number" min={r.used_days} max={366} step={1} aria-label={`${label(r.leave_type)} allowance`} className={`${inputCls} py-2`} value={totals[r.leave_type] ?? ''} onChange={e => setTotals({ ...totals, [r.leave_type]: e.target.value })} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <SubmitButton busy={busy} disabled={!employeeId || loading} icon="fa-check">Save allowances</SubmitButton>
       </form>
     </Modal>
   );

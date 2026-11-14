@@ -36,7 +36,6 @@ const DB_CLIENT_ERRORS = {
   1048: [400, 'A required field is missing']
 };
 
-// eslint-disable-next-line no-unused-vars
 const errorHandler = (err, req, res, _next) => {
   if (err && err.type === 'entity.too.large') return res.status(413).json({ error: 'Request is too large' });
   if (err && err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON body' });

@@ -3,6 +3,7 @@ import React from 'react';
 import toast from 'react-hot-toast';
 import { License, Supplier } from '../types.ts';
 import { apiService } from '../api.ts';
+import { formatDate } from '../lib/dates.ts';
 
 interface LicenseListProps {
   licenses: License[];
@@ -17,23 +18,11 @@ const LicenseList: React.FC<LicenseListProps> = ({ licenses, suppliers, onAdd, o
   const handleDelete = async (id: string | number) => {
     if (!window.confirm('Delete this license? This cannot be undone.')) return;
     try {
-      await apiService.deleteLicense(id);
+      await apiService.del('licenses', id);
       toast.success('License deleted');
       onUpdate?.();
     } catch (err: any) {
       toast.error(err.message || 'Delete failed');
-    }
-  };
-
-  const handleResetData = async () => {
-    if (!window.confirm('SECURITY ALERT: Permanently delete ALL software license data?')) return;
-    if (!window.confirm('Are you absolutely sure? This cannot be undone.')) return;
-    try {
-      await Promise.all(licenses.map(l => apiService.deleteLicense(l.id)));
-      toast.success('Software inventory has been reset.');
-      onUpdate?.();
-    } catch (err: any) {
-      toast.error('Error resetting data: ' + (err.message || err));
     }
   };
 
@@ -57,13 +46,6 @@ const LicenseList: React.FC<LicenseListProps> = ({ licenses, suppliers, onAdd, o
         <div className="p-6 border-b border-slate-100 flex items-center justify-between">
           <h3 className="font-bold text-slate-800 poppins">Software Assets & Seats</h3>
           <div className="flex gap-3">
-            <button
-              onClick={handleResetData}
-              disabled={licenses.length === 0}
-              className="px-4 py-2 bg-rose-50 text-rose-600 border border-rose-100 rounded-xl text-xs font-bold hover:bg-rose-100 transition disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <i className="fas fa-trash-alt mr-2"></i>Reset Software Data
-            </button>
             <button
               onClick={onAdd}
               className="px-4 py-2 bg-primary-600 text-white rounded-xl text-xs font-bold hover:bg-primary-700 transition shadow-md shadow-primary-100"
@@ -96,7 +78,7 @@ const LicenseList: React.FC<LicenseListProps> = ({ licenses, suppliers, onAdd, o
                       <p className="text-[9px] text-slate-400 font-mono">{keyMasked}</p>
                     </td>
                     <td className="px-6 py-4 text-xs text-slate-600">
-                      {license.expiryDate ? String(license.expiryDate).split('T')[0] : '-'}
+                      {formatDate(license.expiryDate, '-')}
                     </td>
                     <td className="px-6 py-4">
                       <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mb-1">

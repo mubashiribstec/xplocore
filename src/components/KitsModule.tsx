@@ -10,11 +10,11 @@ import { ymdLocal } from '../lib/dates.ts';
 interface Props {
   items: InventoryItem[];
   settings: SystemSettings;
-  themeColor?: string;
   onUpdate: () => void;
+  canManage?: boolean;
 }
 
-const KitsModule: React.FC<Props> = ({ items, settings, themeColor = 'indigo', onUpdate }) => {
+const KitsModule: React.FC<Props> = ({ items, settings, onUpdate, canManage = false }) => {
   const currency = settings.currency_symbol || 'Rs.';
   const [createOpen, setCreateOpen] = useState(false);
   const [addingTo, setAddingTo] = useState<InventoryItem | null>(null);
@@ -22,14 +22,11 @@ const KitsModule: React.FC<Props> = ({ items, settings, themeColor = 'indigo', o
   const [busy, setBusy] = useState(false);
 
   // Kits and their members.
-  const { kits, kitsById, looseItems } = useMemo(() => {
-    const kits = items.filter(i => i.is_kit);
-    const kitsById = new Map<string, InventoryItem>(kits.map(k => [k.id, k]));
-    const memberCount = new Map<string, number>();
+  const { kits, membersByKit, looseItems } = useMemo(() => {
+    const kits = items.filter(i => i.is_kit && i.status !== ItemStatus.SOLD && i.status !== ItemStatus.SCRAPPED);
+    const membersByKit = new Map<string, InventoryItem[]>();
     items.forEach(i => {
-      if (i.kit_parent_id && kitsById.has(i.kit_parent_id)) {
-        memberCount.set(i.kit_parent_id, (memberCount.get(i.kit_parent_id) || 0) + 1);
-      }
+      if (i.kit_parent_id) membersByKit.set(i.kit_parent_id, [...(membersByKit.get(i.kit_parent_id) || []), i]);
     });
     // Items eligible to be added to a kit: not a kit themselves, not already in
     // one, not sold or scrapped.
@@ -37,32 +34,20 @@ const KitsModule: React.FC<Props> = ({ items, settings, themeColor = 'indigo', o
       !i.is_kit && !i.kit_parent_id &&
       i.status !== ItemStatus.SOLD && i.status !== ItemStatus.SCRAPPED
     );
-    return { kits, kitsById, looseItems };
+    return { kits, membersByKit, looseItems };
   }, [items]);
 
-  const childrenOf = (kitId: string) =>
-    items.filter(i => i.kit_parent_id === kitId);
+  const childrenOf = (kitId: string) => membersByKit.get(kitId) || [];
 
   const handleCreateKit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim()) return;
     setBusy(true);
     try {
-      const id = `KIT-${Date.now()}`;
-      const today = ymdLocal();
-      await apiService.genericSave('items', {
-        id,
-        name: newName.trim(),
-        category: 'Kit',
-        serial: id,
-        status: ItemStatus.AVAILABLE,
-        location: '—',
-        assignedTo: '-',
-        department: '-',
-        purchaseDate: today,
-        warranty: today,
-        cost: 0,
-        is_kit: true
+      // The server assigns the kit's id; a kit has no cost or warranty of its own.
+      await apiService.create('items', {
+        name: newName.trim(), category: 'Kit', status: ItemStatus.AVAILABLE,
+        purchaseDate: ymdLocal(), cost: 0, is_kit: true
       });
       toast.success('Kit created');
       setNewName('');
@@ -76,7 +61,7 @@ const KitsModule: React.FC<Props> = ({ items, settings, themeColor = 'indigo', o
   const handleAddMember = async (kit: InventoryItem, member: InventoryItem) => {
     setBusy(true);
     try {
-      await apiService.genericSave('items', { ...member, kit_parent_id: kit.id });
+      await apiService.update('items', member.id, { kit_parent_id: kit.id });
       toast.success(`Added ${member.name} to ${kit.name}`);
       setAddingTo(null);
       onUpdate();
@@ -88,7 +73,7 @@ const KitsModule: React.FC<Props> = ({ items, settings, themeColor = 'indigo', o
   const handleRemoveMember = async (member: InventoryItem) => {
     if (!window.confirm(`Detach "${member.name}" from this kit?`)) return;
     try {
-      await apiService.genericSave('items', { ...member, kit_parent_id: null });
+      await apiService.update('items', member.id, { kit_parent_id: null });
       toast.success('Member detached');
       onUpdate();
     } catch (err: any) {
@@ -124,6 +109,8 @@ const KitsModule: React.FC<Props> = ({ items, settings, themeColor = 'indigo', o
           </div>
         </div>
         <button
+          type="button"
+          hidden={!canManage}
           onClick={() => setCreateOpen(true)}
           className={`px-6 py-3 bg-primary-600 text-white rounded-2xl font-bold text-sm hover:bg-primary-700 shadow-lg shadow-primary-100 transition`}
         >
@@ -179,12 +166,14 @@ const KitsModule: React.FC<Props> = ({ items, settings, themeColor = 'indigo', o
                         </div>
                         <div className="min-w-0">
                           <p className="text-xs font-bold text-slate-800 truncate">{m.name}</p>
-                          <p className="text-[10px] text-slate-400">{m.serial} · {String(m.status).replace('-', ' ')}</p>
+                          <p className="text-[10px] text-slate-400">{[m.serial, String(m.status || '').replace('-', ' ')].filter(Boolean).join(' · ')}</p>
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <span className="text-xs font-bold text-slate-600">{currency} {Number(m.cost || 0).toLocaleString()}</span>
                         <button
+                          type="button"
+                          hidden={!canManage}
                           onClick={() => handleRemoveMember(m)}
                           className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 text-xs"
                           title="Remove from kit"
@@ -195,14 +184,16 @@ const KitsModule: React.FC<Props> = ({ items, settings, themeColor = 'indigo', o
                     </div>
                   ))}
                 </div>
-                <div className="px-6 py-3 bg-slate-50 flex justify-end gap-2">
+                <div className="px-6 py-3 bg-slate-50 flex justify-end gap-2" hidden={!canManage}>
                   <button
+                    type="button"
                     onClick={() => setAddingTo(kit)}
                     className="px-3 py-1.5 bg-primary-50 text-primary-600 rounded-lg text-[10px] font-bold uppercase border border-primary-100 hover:bg-primary-100"
                   >
                     <i className="fas fa-plus mr-1"></i> Add member
                   </button>
                   <button
+                    type="button"
                     onClick={() => handleDeleteKit(kit)}
                     className="px-3 py-1.5 bg-rose-50 text-rose-600 rounded-lg text-[10px] font-bold uppercase border border-rose-100 hover:bg-rose-100"
                   >

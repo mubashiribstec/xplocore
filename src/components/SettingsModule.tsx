@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import toast from 'react-hot-toast';
 import { SystemSettings, THEME_COLORS } from '../types.ts';
 import { apiService } from '../api.ts';
+import { formatDate } from '../lib/dates.ts';
 import HolidayManager from './HolidayManager.tsx';
 import ShiftManager from './ShiftManager.tsx';
 import LookupManager from './LookupManager.tsx';
@@ -27,6 +28,14 @@ const COMMON_TIMEZONES = [
   'Australia/Sydney'
 ];
 
+const EDITABLE = [
+  'software_name', 'software_description', 'software_logo', 'primary_color', 'min_checkout_hours',
+  'working_hours_start', 'working_hours_end', 'currency_symbol', 'timezone', 'default_leave_days', 'id_prefix',
+  'smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_password', 'smtp_from', 'public_url',
+  'pf_amount', 'pf_percent_of_base', 'pf_eligible_after_months', 'annual_increment_percent', 'default_probation_months'
+];
+const NUMERIC = ['min_checkout_hours', 'default_leave_days', 'smtp_port', 'pf_amount', 'pf_percent_of_base', 'pf_eligible_after_months', 'annual_increment_percent', 'default_probation_months'];
+
 const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onNavigate }) => {
   const [formData, setFormData] = useState<SystemSettings>({ ...settings });
   const [newKey, setNewKey] = useState('');
@@ -41,14 +50,26 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
   const [lookupOpen, setLookupOpen] = useState(false);
   const [restoreBusy, setRestoreBusy] = useState(false);
 
-  const themeColor = formData.primary_color || 'indigo';
+
+  // Only real settings are sent (not computed fields such as the licence status),
+  // and empty numbers are left out so the server keeps its current value.
+  const payload = (): Partial<SystemSettings> => {
+    const out: Record<string, unknown> = {};
+    for (const k of EDITABLE) {
+      const v = (formData as any)[k];
+      if (v === undefined) continue;
+      if (NUMERIC.includes(k) && (v === null || v === '')) continue;
+      out[k] = v;
+    }
+    return out as Partial<SystemSettings>;
+  };
+  const apply = (fresh: SystemSettings) => { onUpdate(fresh); setFormData(prev => ({ ...prev, ...fresh })); };
 
   const handleTestSmtp = async () => {
     if (!smtpTestTo) { toast.error('Enter a recipient first'); return; }
     setSmtpTesting(true);
     try {
-      // Save current SMTP settings so the server uses what's in the form.
-      await apiService.updateSettings(formData);
+      apply(await apiService.updateSettings(payload()));      // test what is in the form
       await apiService.testSmtp(smtpTestTo);
       toast.success('Test email sent');
     } catch (err: any) {
@@ -60,26 +81,25 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
     setBackupBusy(true);
     try {
       await apiService.downloadBackup();
-      toast.success('Backup downloaded');
+      toast.success('Backup downloaded. It contains password hashes and the SMTP password — store it safely.', { duration: 7000 });
     } catch (err: any) {
       toast.error(err.message || 'Backup failed');
     } finally { setBackupBusy(false); }
   };
 
   const handleRestore = async (file: File) => {
-    if (!window.confirm('Restoring will replace ALL current data. Continue?')) return;
+    if (!window.confirm(`Restore "${file.name}"?\n\nThis replaces ALL current data with the backup. If anything in the file is invalid, nothing is changed.`)) return;
     setRestoreBusy(true);
     try {
-      const text = await file.text();
-      const backup = JSON.parse(text);
-      const result = await apiService.restoreBackup(backup, true);
-      toast.success(`Restored: ${Object.values(result.restored || {}).reduce((a: any, n: any) => a + n, 0)} rows`);
-      // Settings may have changed; reload them so UI reflects.
-      const fresh = await apiService.getSettings();
-      onUpdate(fresh);
-      setFormData(fresh);
+      let backup: any;
+      try { backup = JSON.parse(await file.text()); } catch { throw new Error('This file is not valid JSON'); }
+      const result = await apiService.restoreBackup(backup);
+      const total = Object.values(result.restored || {}).reduce((a: number, n: any) => a + Number(n), 0);
+      toast.success(`Restored ${total} rows. Reloading…`);
+      // Accounts and sessions come from the backup now, so start clean.
+      setTimeout(() => window.location.reload(), 1500);
     } catch (err: any) {
-      toast.error(err.message || 'Restore failed');
+      toast.error(err.message || 'Restore failed', { duration: 10000 });
     } finally { setRestoreBusy(false); }
   };
 
@@ -87,10 +107,7 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
     e.preventDefault();
     setSaving(true);
     try {
-      await apiService.updateSettings(formData);
-      const fresh = await apiService.getSettings();
-      onUpdate(fresh);
-      setFormData(fresh);
+      apply(await apiService.updateSettings(payload()));
       toast.success('Settings saved');
     } catch (err: any) {
       toast.error(err.message || 'Save failed');
@@ -98,13 +115,10 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
   };
 
   const handleApplyLicense = async () => {
-    if (!newKey) return;
+    if (!newKey.trim()) return;
     setActivating(true);
     try {
-      await apiService.updateSettings({ ...settings, license_key: newKey });
-      const fresh = await apiService.getSettings();
-      onUpdate(fresh);
-      setFormData(fresh);
+      apply(await apiService.activateLicense(newKey.trim()));
       setNewKey('');
       toast.success('License activated');
     } catch (err: any) {
@@ -112,22 +126,25 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
     } finally { setActivating(false); }
   };
 
+  // Deletes staff, assets, attendance, leave, payroll and every other account.
+  // Settings, the licence, roles, lists, shifts and holidays are kept.
   const handleWipeData = async () => {
-    if (!window.confirm('CRITICAL: This permanently deletes ALL records. Are you sure?')) return;
-    const conf = window.prompt("Type 'WIPE' to confirm full system purge:");
-    if (conf !== 'WIPE') {
-      toast.error('Wipe cancelled — input did not match.');
-      return;
-    }
+    if (!window.confirm('Factory reset deletes ALL staff, assets, attendance, leave, payroll and every account except yours.\n\nDownload a backup first. Continue?')) return;
+    if (window.prompt("Type RESET to confirm:") !== 'RESET') { toast.error('Reset cancelled'); return; }
+    const password = window.prompt('Enter your password to authorise the reset:');
+    if (!password) { toast.error('Reset cancelled'); return; }
     setWiping(true);
     try {
-      await apiService.initDatabase(true);
-      toast.success('System data purged.');
+      await apiService.factoryReset(password);
+      toast.success('All operational data was deleted. Reloading…');
       setTimeout(() => window.location.reload(), 1200);
     } catch (err: any) {
-      toast.error('Error during purge: ' + (err.message || err));
+      toast.error(err.message || 'Reset failed');
     } finally { setWiping(false); }
   };
+
+  const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zones = Array.from(new Set([formData.timezone || 'UTC', browserZone, ...COMMON_TIMEZONES]));
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 animate-fadeIn max-w-6xl mx-auto pb-20 poppins">
@@ -193,8 +210,13 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-slate-500">Timezone</label>
                   <select className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl" value={formData.timezone || 'UTC'} onChange={e => setFormData({ ...formData, timezone: e.target.value })}>
-                    {COMMON_TIMEZONES.map(tz => <option key={tz} value={tz}>{tz}</option>)}
+                    {zones.map(tz => <option key={tz} value={tz}>{tz}{tz === browserZone ? ' (this device)' : ''}</option>)}
                   </select>
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-500">Asset tag prefix</label>
+                  <input type="text" maxLength={10} pattern="[A-Za-z0-9]{1,10}" title="Letters and digits only" className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl font-bold uppercase" value={formData.id_prefix || ''} onChange={e => setFormData({ ...formData, id_prefix: e.target.value.toUpperCase() })} placeholder="IBS" />
+                  <p className="text-[10px] text-slate-400">New assets are numbered {(formData.id_prefix || 'IBS')}-AST-000001</p>
                 </div>
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-slate-500">Default Leave Days (per type / year)</label>
@@ -346,7 +368,7 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
                  </div>
                  <div>
                     <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Active Until</label>
-                    <p className="font-bold text-slate-700 bg-emerald-50 p-4 rounded-2xl border border-emerald-100 mt-2">{settings.license_expiry || 'Unknown'}</p>
+                    <p className="font-bold text-slate-700 bg-emerald-50 p-4 rounded-2xl border border-emerald-100 mt-2">{formatDate(settings.license_expiry, 'Unknown')}</p>
                  </div>
               </div>
 
@@ -553,7 +575,7 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
                 disabled={wiping}
                 className="w-full py-3 bg-white text-rose-600 rounded-2xl font-bold text-xs hover:bg-rose-500 hover:text-white transition border border-rose-200 shadow-sm disabled:opacity-50"
             >
-                {wiping ? <i className="fas fa-spinner animate-spin"></i> : 'Purge All System Data'}
+                {wiping ? <i className="fas fa-spinner animate-spin"></i> : 'Factory reset (delete all data)'}
             </button>
         </div>
       </div>

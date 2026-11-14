@@ -1,6 +1,6 @@
 
 import React, { useEffect, useState } from 'react';
-import { InventoryItem, MaintenanceLog } from '../types.ts';
+import { InventoryItem } from '../types.ts';
 import { apiService } from '../api.ts';
 import { SubmitButton } from './ui.tsx';
 
@@ -55,10 +55,12 @@ const MaintenanceForm: React.FC<MaintenanceFormProps> = ({ items, onSubmit, init
             value={formData.itemId}
             onChange={(e) => setFormData({ ...formData, itemId: e.target.value })}
             required
+            disabled={!!initialData?.id}
           >
             <option value="">Select Asset...</option>
+            {initialData?.itemId && !items.some(i => i.id === initialData.itemId) && <option value={initialData.itemId}>{initialData.itemId}</option>}
             {items.map(i => (
-              <option key={i.id} value={i.id}>{i.name} ({i.serial})</option>
+              <option key={i.id} value={i.id}>{i.name}{i.serial ? ` (${i.serial})` : ''}</option>
             ))}
           </select>
         </div>

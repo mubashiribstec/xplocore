@@ -5,7 +5,7 @@ import { User, UserRole, Employee, Department, Shift } from '../types.ts';
 import { apiService } from '../api.ts';
 import GenericListView from './GenericListView.tsx';
 import ResetLinkModal from './ResetLinkModal.tsx';
-import { ymdLocal } from '../dateUtils.ts';
+import { ymdLocal } from '../lib/dates.ts';
 
 /**
  * The MariaDB driver normalises DATE columns into JS Date objects (or full

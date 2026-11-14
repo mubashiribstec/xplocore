@@ -5,7 +5,7 @@ import { InventoryItem, ItemStatus, SystemSettings } from '../types.ts';
 import { apiService } from '../api.ts';
 import Modal from './Modal.tsx';
 import ItemImage from './ItemImage.tsx';
-import { ymdLocal } from '../dateUtils.ts';
+import { ymdLocal } from '../lib/dates.ts';
 
 interface Props {
   items: InventoryItem[];

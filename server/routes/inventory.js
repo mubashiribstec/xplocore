@@ -1,0 +1,82 @@
+'use strict';
+const express = require('express');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const multer = require('multer');
+const { query, withTx } = require('../db');
+const { logAudit } = require('../audit');
+const { h, bad, notFound, writeLimiter } = require('../http');
+const { can, requirePerm } = require('../authz/permissions');
+const inv = require('../services/inventory');
+
+const router = express.Router();
+const IMAGE_TYPES = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif' };
+
+const action = (name, fn, perm = 'inv.manage', audit = name.toUpperCase()) =>
+  router.post(`/items/:id/${name}`, writeLimiter, requirePerm(perm), h(async (req, res) => {
+    await withTx(conn => fn(conn, req.user, req.params.id, req.body || {}));
+    await logAudit(req.user.id, audit, 'items', req.params.id);
+    res.json({ success: true });
+  }));
+action('receive', inv.receive, ['inv.manage', 'inv.procure']);
+action('assign', inv.assign, ['inv.manage', 'inv.move']);
+action('return', inv.giveBack, ['inv.manage', 'inv.move']);
+action('dispose', inv.dispose);
+
+router.post('/gate_passes/:id/close', writeLimiter, requirePerm('inv.move'), h(async (req, res) => {
+  await withTx(conn => inv.closeGatePass(conn, req.user, req.params.id));
+  await logAudit(req.user.id, 'CLOSE', 'gate_passes', req.params.id);
+  res.json({ success: true });
+}));
+
+// ------------------------------------------------------------------ item images
+fs.mkdirSync(inv.ITEM_IMG_DIR, { recursive: true });
+const uploadImage = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, inv.ITEM_IMG_DIR),
+    filename: (req, file, cb) => cb(null, `${String(req.params.itemId).replace(/[^A-Za-z0-9_-]/g, '_')}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}${IMAGE_TYPES[file.mimetype]}`)
+  }),
+  limits: { fileSize: 4 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => cb(IMAGE_TYPES[file.mimetype] ? null : bad('Only PNG, JPEG, WebP or GIF images are allowed'), !!IMAGE_TYPES[file.mimetype])
+});
+const canSeeItems = (req) => can(req.user, ['inv.view', 'inv.procure', 'inv.maintenance', 'inv.move']);
+
+router.get('/items/:itemId/image', h(async (req, res) => {
+  if (!canSeeItems(req)) return res.status(403).end();
+  const rows = await query('SELECT image FROM items WHERE id = ?', [req.params.itemId]);
+  if (!rows.length || !rows[0].image) return res.status(404).end();
+  const filePath = path.join(inv.ITEM_IMG_DIR, path.basename(rows[0].image));
+  if (!fs.existsSync(filePath)) return res.status(410).end();
+  const ext = path.extname(filePath).toLowerCase();
+  res.setHeader('Content-Type', Object.keys(IMAGE_TYPES).find(k => IMAGE_TYPES[k] === ext) || 'image/jpeg');
+  res.setHeader('Cache-Control', 'private, max-age=300');
+  fs.createReadStream(filePath).pipe(res);
+}));
+
+router.post('/items/:itemId/image', writeLimiter, requirePerm('inv.manage'),
+  h(async (req, _res, next) => {
+    if (!(await query('SELECT 1 FROM items WHERE id = ?', [req.params.itemId])).length) throw notFound('Asset not found');
+    next();
+  }),
+  uploadImage.single('file'),
+  h(async (req, res) => {
+    if (!req.file) throw bad('No file uploaded');
+    const prev = (await query('SELECT image FROM items WHERE id = ?', [req.params.itemId]))[0]?.image;
+    await query('UPDATE items SET image = ? WHERE id = ?', [req.file.filename, req.params.itemId]);
+    if (prev && prev !== req.file.filename) fs.unlink(path.join(inv.ITEM_IMG_DIR, path.basename(prev)), () => {});
+    await logAudit(req.user.id, 'UPDATE', 'items', req.params.itemId, 'image');
+    res.json({ success: true, image: req.file.filename });
+  }));
+
+router.delete('/items/:itemId/image', writeLimiter, requirePerm('inv.manage'), h(async (req, res) => {
+  const prev = (await query('SELECT image FROM items WHERE id = ?', [req.params.itemId]))[0]?.image;
+  if (prev) {
+    await query('UPDATE items SET image = NULL WHERE id = ?', [req.params.itemId]);
+    fs.unlink(path.join(inv.ITEM_IMG_DIR, path.basename(prev)), () => {});
+    await logAudit(req.user.id, 'UPDATE', 'items', req.params.itemId, 'image removed');
+  }
+  res.json({ success: true });
+}));
+
+module.exports = { router };

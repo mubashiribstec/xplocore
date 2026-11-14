@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ItemStatus, InventoryItem, Supplier, LocationRecord, Department, PersonalBudget, LookupOption } from '../types.ts';
 import { apiService } from '../api.ts';
-import { ymdLocal } from '../dateUtils.ts';
+import { ymdLocal } from '../lib/dates.ts';
 
 const FALLBACK_CATEGORIES = ['Computers', 'Networking', 'Peripherals', 'Accessories'];
 

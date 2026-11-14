@@ -1,0 +1,202 @@
+'use strict';
+const settings = require('../settings');
+const { nextId } = require('../ids');
+const { cleanRow, insertSql } = require('../schema');
+const { bad, forbidden, notFound, conflict } = require('../http');
+const { can } = require('../authz/permissions');
+const { isSelf, assertPersonInScope, employeeScope } = require('../authz/scope');
+const { orgNow, orgToday, addDays, eachDay, naiveMinutes, monthRange } = require('../time');
+const { loadShifts, shiftOf, loadHolidays, isWorkingDay, resolvePerson, personWhere } = require('./people');
+const { notify } = require('./notify');
+const { UNPAID } = require('./leave');
+
+const STATUSES = ['PRESENT', 'LATE', 'HALF-DAY', 'ABSENT', 'ON-LEAVE'];
+const NAIVE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
+
+/**
+ * "Now" for a check-in / check-out. Once an administrator has confirmed the
+ * organisation time zone the server clock is authoritative. Until then the
+ * device's wall-clock time is accepted (as before the upgrade) so times do not
+ * jump by the zone offset on installs that never configured one.
+ */
+const stampNow = (clientTime) => {
+  if (!settings.get().timezone_confirmed && NAIVE.test(String(clientTime || ''))) return String(clientTime);
+  return orgNow();
+};
+
+const todOf = (naive) => Number(naive.slice(11, 13)) * 60 + Number(naive.slice(14, 16));
+
+/** Which shift day a moment belongs to, and whether it is late for that shift. */
+const classify = (now, shift) => {
+  let date = now.slice(0, 10);
+  let minutesIntoDay = todOf(now);
+  const overnight = shift.end <= shift.start;
+  // After midnight but before an overnight shift ends: it is still yesterday's shift.
+  if (overnight && minutesIntoDay < shift.end) { date = addDays(date, -1); minutesIntoDay += 1440; }
+  return { date, status: minutesIntoDay > shift.start + shift.grace ? 'LATE' : 'PRESENT' };
+};
+
+const checkIn = async (conn, user, body) => {
+  const person = await resolvePerson(conn, { user_id: user.id });
+  const now = stampNow(body.client_time);
+  const shift = shiftOf(await loadShifts(conn), person.shift_id);
+  const { date, status } = classify(now, shift);
+  const w = personWhere(person);
+  const existing = await conn.query(`SELECT id FROM attendance WHERE ${w.sql} AND date = ? FOR UPDATE`, [...w.params, date]);
+  if (existing.length) throw conflict('You have already checked in for this day');
+  const id = await nextId(conn, 'attendance');
+  const row = cleanRow('attendance', {
+    id, user_id: person.user_id, employee_id: person.employee_id, username: person.name,
+    date, check_in: now, status, location: String(body.location || 'Office').slice(0, 100), logged_by: user.id
+  });
+  const q = insertSql('attendance', row);
+  await conn.query(q.sql, q.params);
+  return { id, date, check_in: now, status };
+};
+
+const checkOut = async (conn, user, body) => {
+  const person = await resolvePerson(conn, { user_id: user.id });
+  const now = stampNow(body.client_time);
+  const w = personWhere(person);
+  // Only a session from today or last night can be closed by its owner; older
+  // ones are "missing check-out" and need a manager to correct them.
+  const open = await conn.query(
+    `SELECT id, check_in FROM attendance WHERE ${w.sql} AND check_out IS NULL AND check_in IS NOT NULL AND date >= ?
+      ORDER BY date DESC LIMIT 1 FOR UPDATE`, [...w.params, addDays(now.slice(0, 10), -1)]
+  );
+  if (!open.length) throw bad('There is no open check-in to close');
+  const worked = naiveMinutes(now) - naiveMinutes(open[0].check_in);
+  if (worked < 0) throw bad('Check-out cannot be earlier than check-in');
+  const minHours = Number(settings.get().min_checkout_hours || 0);
+  if (worked < minHours * 60) throw bad(`You can check out after at least ${minHours} hour(s) of work`);
+  await conn.query('UPDATE attendance SET check_out = ? WHERE id = ?', [now, open[0].id]);
+  return { id: open[0].id, check_out: now, minutes: Math.round(worked) };
+};
+
+/** Shared validation for manual entries made by someone with hr.attendance.manage. */
+const prepareManual = async (conn, user, data, currentRow) => {
+  const person = await resolvePerson(conn, {
+    user_id: data.user_id ?? currentRow?.user_id ?? null,
+    employee_id: data.employee_id ?? currentRow?.employee_id ?? null
+  });
+  await assertPersonInScope(conn, user, person);
+  const date = String(data.date ?? currentRow?.date ?? '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw bad('Date is required');
+  // One day of slack while the organisation time zone is still unconfirmed.
+  if (date > addDays(orgToday(), settings.get().timezone_confirmed ? 0 : 1)) throw bad('Attendance cannot be recorded for a future date');
+  const status = data.status ?? currentRow?.status ?? 'PRESENT';
+  if (!STATUSES.includes(status)) throw bad(`Status must be one of ${STATUSES.join(', ')}`);
+  const check_in = data.check_in !== undefined ? data.check_in : currentRow?.check_in;
+  const check_out = data.check_out !== undefined ? data.check_out : currentRow?.check_out;
+  if (check_in && check_out && naiveMinutes(String(check_out).replace('T', ' ')) < naiveMinutes(String(check_in).replace('T', ' '))) {
+    throw bad('Check-out cannot be earlier than check-in');
+  }
+  const w = personWhere(person);
+  const clash = await conn.query(`SELECT id FROM attendance WHERE ${w.sql} AND date = ? AND id <> ? LIMIT 1`, [...w.params, date, currentRow?.id || '']);
+  if (clash.length) throw conflict(`${person.name} already has an attendance record for ${date}`);
+  return {
+    ...data, user_id: person.user_id, employee_id: person.employee_id, username: person.name,
+    date, status, logged_by: user.id
+  };
+};
+
+// ---------------------------------------------------------------- delete requests
+const requestDelete = async (conn, user, body) => {
+  const att = (await conn.query('SELECT id, user_id, employee_id, date FROM attendance WHERE id = ?', [body.attendance_id]))[0];
+  if (!att) throw notFound('Attendance record not found');
+  if (!isSelf(user, att)) throw forbidden('You can only request removal of your own attendance');
+  const reason = String(body.reason || '').trim();
+  if (reason.length < 3) throw bad('Please give a reason');
+  const dupe = await conn.query("SELECT 1 FROM attendance_delete_requests WHERE attendance_id = ? AND status = 'PENDING'", [att.id]);
+  if (dupe.length) throw conflict('A removal request for this record is already pending');
+  const id = await nextId(conn, 'attendance_delete_requests');
+  await conn.query(
+    "INSERT INTO attendance_delete_requests (id, attendance_id, requested_by, user_id, reason, status, timestamp) VALUES (?, ?, ?, ?, ?, 'PENDING', UTC_TIMESTAMP())",
+    [id, att.id, user.full_name, user.id, reason.slice(0, 1000)]
+  );
+  return { id };
+};
+
+const decideDelete = async (conn, user, id, status) => {
+  if (!['APPROVED', 'REJECTED'].includes(status)) throw bad('Status must be APPROVED or REJECTED');
+  if (!can(user, 'hr.attendance.manage')) throw forbidden();
+  const r = (await conn.query('SELECT * FROM attendance_delete_requests WHERE id = ? FOR UPDATE', [id]))[0];
+  if (!r) throw notFound('Request not found');
+  if (r.status !== 'PENDING') return { id, status: r.status, unchanged: true };
+  if (r.user_id === user.id && !user.isAdmin) throw forbidden('You cannot decide your own request');
+  const att = (await conn.query('SELECT user_id, employee_id, date FROM attendance WHERE id = ?', [r.attendance_id]))[0];
+  if (att) await assertPersonInScope(conn, user, att);
+  if (status === 'APPROVED' && att) await conn.query('DELETE FROM attendance WHERE id = ?', [r.attendance_id]);
+  await conn.query('UPDATE attendance_delete_requests SET status = ?, decided_by = ? WHERE id = ?', [status, user.id, id]);
+  if (r.user_id && r.user_id !== user.id) {
+    await notify(conn, r.user_id, {
+      sender: user.full_name, type: 'ATTENDANCE',
+      message: `Your request to remove the attendance record${att ? ` for ${String(att.date).slice(0, 10)}` : ''} was ${status.toLowerCase()}.`
+    });
+  }
+  return { id, status };
+};
+
+// ---------------------------------------------------------------- monthly summary
+/**
+ * Per-person attendance figures for a month (YYYY-MM): working days so far,
+ * present / late / half-day / leave / absent and the unpaid-day count payroll uses.
+ * Absences respect the joining date, the person's shift days, holidays and
+ * approved leave; today only counts once there is a record for it.
+ */
+const monthlySummary = async (conn, ym, { scopeUser = null, employeeIds = null } = {}) => {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(ym))) throw bad('Month must be YYYY-MM');
+  const { from, to } = monthRange(ym);
+  const today = orgToday();
+  const where = ['1=1'], params = [];
+  const sc = scopeUser ? employeeScope(scopeUser, 'e') : null;
+  if (sc) { where.push(sc.sql); params.push(...sc.params); }
+  if (employeeIds) { where.push(`e.id IN (${employeeIds.map(() => '?').join(',') || "''"})`); params.push(...employeeIds); }
+  const people = await conn.query(
+    `SELECT e.id AS employee_id, e.user_id, e.name, e.department, e.joining_date, e.is_active, u.shift_id
+       FROM employees e LEFT JOIN users u ON u.id = e.user_id WHERE ${where.join(' AND ')} ORDER BY e.name`, params
+  );
+  const shifts = await loadShifts(conn);
+  const holidays = await loadHolidays(conn);
+  const att = await conn.query('SELECT user_id, employee_id, date, status FROM attendance WHERE date BETWEEN ? AND ?', [from, to]);
+  const leaves = await conn.query(
+    "SELECT user_id, employee_id, start_date, end_date, leave_type FROM leave_requests WHERE status = 'APPROVED' AND start_date <= ? AND end_date >= ?", [to, from]
+  );
+  const key = (r) => [r.employee_id && `e:${r.employee_id}`, r.user_id && `u:${r.user_id}`].filter(Boolean);
+  const attBy = new Map(), leaveBy = new Map();
+  for (const r of att) for (const k of key(r)) (attBy.get(k) || attBy.set(k, new Map()).get(k)).set(String(r.date).slice(0, 10), r.status);
+  for (const r of leaves) for (const k of key(r)) (leaveBy.get(k) || leaveBy.set(k, []).get(k)).push(r);
+
+  const days = eachDay(from, to);
+  return people.map(p => {
+    const shift = shiftOf(shifts, p.shift_id);
+    const records = new Map([...(attBy.get(`u:${p.user_id}`) || []), ...(attBy.get(`e:${p.employee_id}`) || [])]);
+    const myLeaves = [...(leaveBy.get(`e:${p.employee_id}`) || []), ...(p.user_id ? (leaveBy.get(`u:${p.user_id}`) || []) : [])];
+    const joined = p.joining_date ? String(p.joining_date).slice(0, 10) : null;
+    const s = { working_days: 0, month_working_days: 0, present: 0, late: 0, half_day: 0, on_leave: 0, unpaid_leave: 0, absent: 0 };
+    for (const d of days) {
+      const working = isWorkingDay(d, shift, holidays);
+      if (working) s.month_working_days++;
+      const status = records.get(d);
+      if (joined && d < joined) continue;
+      if (d > today) continue;
+      if (status === 'PRESENT' || status === 'LATE') { s.present++; if (status === 'LATE') s.late++; if (working) s.working_days++; continue; }
+      if (!working && !status) continue;
+      s.working_days++;
+      if (status === 'HALF-DAY') { s.half_day++; continue; }
+      const leave = myLeaves.find(l => String(l.start_date).slice(0, 10) <= d && String(l.end_date).slice(0, 10) >= d);
+      if (status === 'ON-LEAVE' || (!status && leave)) {
+        if (leave && leave.leave_type === UNPAID) s.unpaid_leave++; else s.on_leave++;
+        continue;
+      }
+      if (status === 'ABSENT' || (!status && d < today)) s.absent++;
+      else if (!status) s.working_days--;            // today, nothing recorded yet
+    }
+    return {
+      employee_id: p.employee_id, user_id: p.user_id, name: p.name, department: p.department, is_active: !!p.is_active,
+      ...s, unpaid_days: s.absent + s.unpaid_leave + s.half_day * 0.5
+    };
+  });
+};
+
+module.exports = { STATUSES, checkIn, checkOut, prepareManual, requestDelete, decideDelete, monthlySummary, classify };

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import toast from 'react-hot-toast';
 import { ItemStatus, InventoryItem, Department, Movement } from '../types.ts';
 import { apiService } from '../api.ts';
-import { ymdLocal } from '../dateUtils.ts';
+import { ymdLocal } from '../lib/dates.ts';
 
 interface AssignmentFormProps {
   items: InventoryItem[];

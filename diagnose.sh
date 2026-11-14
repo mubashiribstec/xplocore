@@ -1,136 +1,59 @@
 #!/bin/bash
+# SmartStock HR Enterprise — quick diagnosis for a deployment that will not load.
+# Works for Docker (docker compose) and native (node server/index.js) installs.
 
-# SmartStock Pro Enterprise - Universal System Diagnosis
-# This script identifies why the software stack might not be loading in both Docker and Native modes.
+GREEN='\033[0;32m'; RED='\033[0;31m'; YELLOW='\033[1;33m'; NC='\033[0m'
+ok()   { echo -e "  [${GREEN}OK${NC}]   $1"; }
+bad()  { echo -e "  [${RED}FAIL${NC}] $1"; }
+note() { echo -e "  [${YELLOW}INFO${NC}] $1"; }
 
-# Text Formatting
-BOLD='\033[1m'
-GREEN='\033[0;32m'
-RED='\033[0;31m'
-YELLOW='\033[1;33m'
-CYAN='\033[0;36m'
-NC='\033[0m' 
+PORT="${APP_PORT:-3000}"
+envval() { grep -E "^$1=" .env 2>/dev/null | head -1 | cut -d'=' -f2-; }
 
-echo -e "${BOLD}====================================================${NC}"
-echo -e "${BOLD}   SmartStock Pro Enterprise - Universal Diagnosis  ${NC}"
-echo -e "${BOLD}====================================================${NC}"
-
-# 1. Environment Variables Check
-echo -e "\n${BOLD}[1/6] Checking Environment Configuration${NC}"
+echo "1. Configuration (.env)"
 if [ -f .env ]; then
-    echo -e "  [${GREEN}OK${NC}] .env file exists."
-    # Use grep to safely extract variables without executing the whole file
-    ENV_API_KEY=$(grep "^API_KEY=" .env | cut -d'=' -f2-)
-    ENV_DB_HOST=$(grep "^DB_HOST=" .env | cut -d'=' -f2-)
-    ENV_DB_USER=$(grep "^DB_USER=" .env | cut -d'=' -f2-)
-    ENV_DB_PASS=$(grep "^DB_PASSWORD=" .env | cut -d'=' -f2-)
-
-    if [ -z "$ENV_API_KEY" ]; then
-        echo -e "  [${RED}FAIL${NC}] API_KEY is empty in .env."
-    else
-        echo -e "  [${GREEN}OK${NC}] API_KEY is present."
-    fi
-    
-    # Check for Docker vs Native settings
-    if [ "$ENV_DB_HOST" == "db" ]; then
-        echo -e "  [${CYAN}INFO${NC}] Configured for ${BOLD}Docker Mode${NC} (DB_HOST=db)."
-        RUN_MODE="DOCKER"
-    else
-        HOST_DISPLAY=${ENV_DB_HOST:-"localhost (default)"}
-        echo -e "  [${CYAN}INFO${NC}] Configured for ${BOLD}Native Mode${NC} (DB_HOST=$HOST_DISPLAY)."
-        RUN_MODE="NATIVE"
-        DB_HOST_ACTUAL=${ENV_DB_HOST:-"127.0.0.1"}
-    fi
+  ok ".env exists"
+  for key in JWT_SECRET LICENSE_SECRET DB_PASSWORD; do
+    val="$(envval "$key")"
+    if [ -z "$val" ]; then bad "$key is empty — the server refuses to start in production without it"
+    elif [ "${#val}" -lt 16 ] && [ "$key" != "DB_PASSWORD" ]; then bad "$key is shorter than 16 characters"
+    else ok "$key is set"; fi
+  done
+  [ -n "$(envval APP_PORT)" ] && PORT="$(envval APP_PORT)"
 else
-    echo -e "  [${RED}FAIL${NC}] .env file is missing."
-    exit 1
+  bad ".env is missing — copy .env.example to .env and fill it in"
 fi
 
-# 2. Service/Process Check
-echo -e "\n${BOLD}[2/6] Checking Core Services ($RUN_MODE)${NC}"
-if [ "$RUN_MODE" == "DOCKER" ]; then
-    if ! command -v docker &> /dev/null; then
-        echo -e "  [${RED}FAIL${NC}] Docker is not installed but DB_HOST is set to 'db'."
-    else
-        APP_STATUS=$(docker ps -a --filter "name=smartstock-app" --format "{{.Status}}")
-        DB_STATUS=$(docker ps -a --filter "name=smartstock-db" --format "{{.Status}}")
-        [[ $APP_STATUS == Up* ]] && echo -e "  [${GREEN}OK${NC}] App Container: $APP_STATUS" || echo -e "  [${RED}FAIL${NC}] App Container DOWN."
-        [[ $DB_STATUS == Up* ]] && echo -e "  [${GREEN}OK${NC}] DB Container: $DB_STATUS" || echo -e "  [${RED}FAIL${NC}] DB Container DOWN."
-    fi
+echo "2. Runtime"
+if command -v docker >/dev/null 2>&1 && docker compose ps >/dev/null 2>&1; then
+  note "Docker mode"
+  for c in smartstock-db smartstock-app; do
+    state="$(docker inspect -f '{{.State.Status}} / {{if .State.Health}}{{.State.Health.Status}}{{else}}no healthcheck{{end}}' "$c" 2>/dev/null)"
+    if [ -z "$state" ]; then bad "$c is not created (run: docker compose up -d --build)"
+    elif echo "$state" | grep -q "running / healthy"; then ok "$c: $state"
+    else bad "$c: $state  (see: docker compose logs --tail=50 ${c#smartstock-})"; fi
+  done
 else
-    # Native checks
-    if pgrep -x "node" > /dev/null; then
-        echo -e "  [${GREEN}OK${NC}] Node.js process is running."
-    else
-        echo -e "  [${RED}FAIL${NC}] No Node.js process found. Run 'npm start' or 'node server.js'."
-    fi
-    
-    if pgrep -x "mariadbd" > /dev/null || pgrep -x "mysqld" > /dev/null; then
-        echo -e "  [${GREEN}OK${NC}] MariaDB/MySQL service is running locally."
-    else
-        echo -e "  [${RED}FAIL${NC}] MariaDB service not found. Try 'sudo systemctl start mariadb'."
-    fi
+  note "Native mode (no running compose project found)"
+  if command -v node >/dev/null 2>&1; then
+    major="$(node -p 'process.versions.node.split(".")[0]')"
+    [ "$major" -ge 22 ] && ok "Node $(node -v)" || bad "Node $(node -v) is too old — version 22 or newer is required"
+  else bad "node is not installed"; fi
+  [ -d node_modules ] && ok "dependencies installed" || bad "run: npm ci"
+  [ -f dist/index.html ] && ok "frontend built" || bad "run: npm run build"
 fi
 
-# 3. Port Availability
-echo -e "\n${BOLD}[3/6] Checking Network Ports${NC}"
-if command -v ss &> /dev/null; then
-    ss -tunlp | grep ":3000" > /dev/null && echo -e "  [${GREEN}OK${NC}] Port 3000 (API) is active." || echo -e "  [${RED}FAIL${NC}] Port 3000 is unreachable."
-    ss -tunlp | grep ":3306" > /dev/null && echo -e "  [${GREEN}OK${NC}] Port 3306 (DB) is active." || echo -e "  [${RED}FAIL${NC}] Port 3306 is unreachable."
-else
-    echo -e "  [${YELLOW}SKIP${NC}] 'ss' command not found, skipping port check."
-fi
+echo "3. Application (http://127.0.0.1:${PORT})"
+health="$(curl -s -m 5 "http://127.0.0.1:${PORT}/health")"
+if echo "$health" | grep -q '"status":"ok"'; then ok "health: $health"
+elif [ -n "$health" ]; then bad "health: $health  (the app is up but the database is not ready)"
+else bad "no answer on port ${PORT} — is the server running? is the port right?"; fi
 
-# 4. Database Credentials & Client
-echo -e "\n${BOLD}[4/6] Testing Database Login${NC}"
-DB_CLIENT=""
-if command -v mariadb &> /dev/null; then
-    DB_CLIENT="mariadb"
-elif command -v mysql &> /dev/null; then
-    DB_CLIENT="mysql"
-fi
+code="$(curl -s -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}/")"
+[ "$code" = "200" ] && ok "web page is served" || bad "web page returned HTTP ${code:-000}"
 
-if [ -z "$DB_CLIENT" ]; then
-    echo -e "  [${RED}FAIL${NC}] No DB client found (mariadb or mysql command missing)."
-    echo -e "         ${YELLOW}HINT: Install with 'sudo apt install mariadb-client'${NC}"
-else
-    echo -e "  [${GREEN}OK${NC}] Found DB client: $DB_CLIENT"
-    if [ "$RUN_MODE" == "DOCKER" ]; then
-        DB_TEST=$(docker exec smartstock-db $DB_CLIENT -u "$ENV_DB_USER" -p"$ENV_DB_PASS" -e "SELECT 1;" 2>&1)
-    else
-        DB_TEST=$($DB_CLIENT -h "$DB_HOST_ACTUAL" -u "$ENV_DB_USER" -p"$ENV_DB_PASS" -e "SELECT 1;" 2>&1)
-    fi
+lic="$(curl -s -m 5 "http://127.0.0.1:${PORT}/api/settings")"
+if echo "$lic" | grep -q '"license_valid":true'; then ok "licence is active"
+elif [ -n "$lic" ]; then note "licence is not active — sign in as an administrator to see the System ID and activate"; fi
 
-    if [ $? -eq 0 ]; then
-        echo -e "  [${GREEN}OK${NC}] Database credentials verified."
-    else
-        echo -e "  [${RED}FAIL${NC}] DB Connection Error: $DB_TEST"
-    fi
-fi
-
-# 5. Connectivity & DNS
-echo -e "\n${BOLD}[5/6] Testing Internet & CDN Reachability${NC}"
-if ping -c 1 8.8.8.8 &> /dev/null; then
-    echo -e "  [${GREEN}OK${NC}] Global Internet reachability (8.8.8.8)."
-else
-    echo -e "  [${RED}FAIL${NC}] Cannot ping 8.8.8.8. Network interface might be down."
-fi
-
-ESM_STATUS=$(curl -s -o /dev/null -w "%{http_code}" https://esm.sh/react)
-if [ "$ESM_STATUS" == "200" ]; then
-    echo -e "  [${GREEN}OK${NC}] esm.sh (Frontend Modules) is reachable."
-else
-    echo -e "  [${RED}FAIL${NC}] esm.sh is unreachable (HTTP $ESM_STATUS)."
-fi
-
-# 6. Recent Logs
-echo -e "\n${BOLD}[6/6] Inspecting Recent Errors${NC}"
-if [ "$RUN_MODE" == "DOCKER" ]; then
-    docker compose logs --tail=10 app
-else
-    echo -e "  [${CYAN}INFO${NC}] Native mode detected. Reviewing last 10 lines of standard output..."
-fi
-
-echo -e "\n${BOLD}====================================================${NC}"
-echo -e "${BOLD}             Diagnosis Complete                     ${NC}"
-echo -e "${BOLD}====================================================${NC}"
+echo "Done. For details: docker compose logs --tail=100 app   (or the terminal running node server/index.js)"

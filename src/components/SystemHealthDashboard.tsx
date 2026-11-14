@@ -37,7 +37,7 @@ const SystemHealthDashboard: React.FC = () => {
     } finally { setLoading(false); }
   };
 
-  useEffect(() => { refresh(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  useEffect(() => { refresh(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- load once on mount
 
   if (!isAdmin) {
     return (

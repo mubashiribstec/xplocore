@@ -4,9 +4,15 @@ import { beforeAll, afterAll, describe, it, expect } from 'vitest';
 import request from 'supertest';
 import { createRequire } from 'node:module';
 
+// The suite needs a throw-away MariaDB database. It runs only when TEST_DB_HOST
+// is set (CI sets it; locally: TEST_DB_HOST=127.0.0.1 TEST_DB_PORT=3306 npm test).
+// WARNING: every table in TEST_DB_NAME is dropped first.
+const HAS_DB = !!process.env.TEST_DB_HOST;
+const describeDb = HAS_DB ? describe : describe.skip;
+
 process.env.NODE_ENV = 'test';
 process.env.DB_HOST = process.env.TEST_DB_HOST || '127.0.0.1';
-process.env.DB_PORT = process.env.TEST_DB_PORT || '3307';
+process.env.DB_PORT = process.env.TEST_DB_PORT || '3306';
 process.env.DB_NAME = process.env.TEST_DB_NAME || 'smartstock_test';
 process.env.DB_USER = process.env.TEST_DB_USER || 'inventory_user';
 process.env.DB_PASSWORD = process.env.TEST_DB_PASSWORD || 'inventory_password';
@@ -37,15 +43,16 @@ const login = async (name, username, password) => {
 const nextMonday = () => { let d = addDays(orgToday(), 1); while (dayOfWeek(d) !== 1) d = addDays(d, 1); return d; };
 
 beforeAll(async () => {
+  if (!HAS_DB) return;
   const tables = await query("SELECT TABLE_NAME AS t FROM information_schema.tables WHERE table_schema = DATABASE()");
   for (const { t } of tables) await query(`DROP TABLE \`${t}\``);
   await init();
   app = buildApp();
 }, 120000);
 
-afterAll(async () => { await pool.end(); });
+afterAll(async () => { await pool.end().catch(() => {}); });
 
-describe('public surface', () => {
+describeDb('public surface', () => {
   it('health reports ready', async () => {
     const r = await request(app).get('/health');
     expect(r.status).toBe(200);
@@ -74,7 +81,7 @@ describe('public surface', () => {
   });
 });
 
-describe('first run: forced password change and licence', () => {
+describeDb('first run: forced password change and licence', () => {
   it('login never returns hashes or tokens', async () => {
     const body = await login('admin', 'admin', 'admin');
     expect(body.user.force_password_change).toBe(true);
@@ -114,7 +121,7 @@ describe('first run: forced password change and licence', () => {
   });
 });
 
-describe('users, roles and scope', () => {
+describeDb('users, roles and scope', () => {
   it('creates departments, a custom role and accounts', async () => {
     for (const name of ['IT', 'Sales']) {
       const r = await api('post', '/departments', 'admin').send({ name });
@@ -183,7 +190,7 @@ describe('users, roles and scope', () => {
   });
 });
 
-describe('generic data rules', () => {
+describeDb('generic data rules', () => {
   it('S3: unknown / malicious column names never reach SQL', async () => {
     const r = await api('post', '/suppliers', 'admin').send({ name: 'Acme', 'id`) VALUES (1); DROP TABLE users; -- ': 'x', 'evil`col': 1 });
     expect(r.status).toBe(201);
@@ -226,7 +233,7 @@ describe('generic data rules', () => {
   });
 });
 
-describe('inventory life cycle (H1)', () => {
+describeDb('inventory life cycle (H1)', () => {
   const status = async () => (await api('get', '/items', 'admin')).body.find(i => i.id === ids.item);
   const budget = async () => (await api('get', '/budgets', 'admin')).body.find(b => b.id === ids.budget);
   it('purchases charge the budget', async () => {
@@ -285,7 +292,7 @@ describe('inventory life cycle (H1)', () => {
   });
 });
 
-describe('leave (H2, S5)', () => {
+describeDb('leave (H2, S5)', () => {
   const balance = async (who, id) => (await api('get', `/leave-balances/${id}`, who)).body.find(b => b.leave_type === 'VACATION');
   let mon;
   it('counts working days only', async () => {
@@ -341,7 +348,7 @@ describe('leave (H2, S5)', () => {
   });
 });
 
-describe('attendance (H5, S5)', () => {
+describeDb('attendance (H5, S5)', () => {
   it('check-in is stamped by the server, once per day', async () => {
     const r = await api('post', '/attendance/check-in', 'sara').send({ client_time: '1999-01-01 03:00:00', status: 'PRESENT' });
     expect(r.status, JSON.stringify(r.body)).toBe(201);
@@ -383,7 +390,7 @@ describe('attendance (H5, S5)', () => {
   });
 });
 
-describe('payroll (H4)', () => {
+describeDb('payroll (H4)', () => {
   const ym = () => orgToday().slice(0, 7);
   it('preview is computed on the server', async () => {
     const r = await api('get', `/payroll/preview?month=${ym()}`, 'hr');
@@ -410,7 +417,7 @@ describe('payroll (H4)', () => {
   });
 });
 
-describe('notifications, documents and admin tools', () => {
+describeDb('notifications, documents and admin tools', () => {
   it('S7: notifications cannot be forged or read for others', async () => {
     expect((await api('post', '/notifications', 'sara').send({ recipient_id: ids.bob, message: 'hi', sender_name: 'CEO' })).status).toBe(403);
     const sent = await api('post', '/notifications', 'hr').send({ recipient_id: ids.bob, message: '<b>hello</b>', sender_name: 'CEO' });

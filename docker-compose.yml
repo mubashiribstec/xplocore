@@ -1,59 +1,66 @@
+# SmartStock HR Enterprise — production stack.
+# Copy .env.example to .env and fill in the secrets first; compose refuses to
+# start without them.
 services:
   db:
-    # Tracks the current MariaDB LTS line. Pin to a specific minor (e.g. 11.4.5)
-    # if you need fully reproducible builds.
     image: mariadb:lts
     container_name: smartstock-db
-    restart: always
+    restart: unless-stopped
     environment:
-      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root_password}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set DB_ROOT_PASSWORD in .env}
       MARIADB_DATABASE: ${DB_NAME:-smartstock}
       MARIADB_USER: ${DB_USER:-inventory_user}
-      MARIADB_PASSWORD: ${DB_PASSWORD:-inventory_password}
+      MARIADB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      # Lets a newer MariaDB image upgrade the system tables of an existing volume.
+      MARIADB_AUTO_UPGRADE: "1"
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 10s
       timeout: 5s
-      retries: 6
-    ports:
-      - "3306:3306"
+      retries: 10
+      start_period: 30s
+    # The database is only reachable from the app container. To connect from the
+    # host for maintenance, add:  ports: ["127.0.0.1:3306:3306"]
     volumes:
       - mariadb_data:/var/lib/mysql
-      - ./init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
 
   app:
     build: .
     container_name: smartstock-app
-    restart: always
+    restart: unless-stopped
+    init: true
     ports:
-      - "3000:3000"
+      - "${APP_PORT:-3000}:3000"
     environment:
-      - DB_HOST=db
-      - DB_USER=${DB_USER:-inventory_user}
-      - DB_PASSWORD=${DB_PASSWORD:-inventory_password}
-      - DB_NAME=${DB_NAME:-smartstock}
-      - JWT_SECRET=${JWT_SECRET}
-      - LICENSE_SECRET=${LICENSE_SECRET}
-      - CORS_ORIGIN=${CORS_ORIGIN}
-      - API_KEY=${API_KEY}
-      - UPLOAD_DIR=/app/uploads
-      - NODE_ENV=production
+      NODE_ENV: production
+      DB_HOST: db
+      DB_NAME: ${DB_NAME:-smartstock}
+      DB_USER: ${DB_USER:-inventory_user}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      LICENSE_SECRET: ${LICENSE_SECRET:?Set LICENSE_SECRET in .env}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      CORS_ORIGIN: ${CORS_ORIGIN:-}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      UPLOAD_DIR: /app/uploads
     volumes:
       - uploads_data:/app/uploads
     depends_on:
       db:
         condition: service_healthy
 
+  # Optional database browser. Not started by default:
+  #   docker compose --profile tools up -d phpmyadmin
+  # Listens on this machine only (http://127.0.0.1:8080) and asks for a login.
   phpmyadmin:
     image: phpmyadmin:latest
     container_name: smartstock-phpmyadmin
-    restart: always
+    profiles: ["tools"]
+    restart: unless-stopped
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:80"
     environment:
-      - PMA_HOST=db
-      - PMA_USER=root
-      - PMA_PASSWORD=${DB_ROOT_PASSWORD:-root_password}
+      PMA_HOST: db
     depends_on:
       db:
         condition: service_healthy

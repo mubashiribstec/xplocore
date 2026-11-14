@@ -197,8 +197,10 @@ const monthlySummary = async (conn, ym, { scopeUser = null, employeeIds = null }
         if (leave && leave.leave_type === UNPAID) { s.unpaid_leave++; codes[n] = 'U'; } else { s.on_leave++; codes[n] = 'V'; }
         continue;
       }
-      if (status === 'ABSENT' || (!status && d < today)) { s.absent++; codes[n] = 'A'; }
-      else { s.working_days--; codes[n] = ''; }      // today, nothing recorded yet
+      // Without a joining date we cannot know the person was employed that day,
+      // so only an explicit ABSENT record counts.
+      if (status === 'ABSENT' || (!status && d < today && joined)) { s.absent++; codes[n] = 'A'; }
+      else { s.working_days--; codes[n] = ''; }      // today (nothing recorded yet) or joining date unknown
     }
     return {
       employee_id: p.employee_id, user_id: p.user_id, name: p.name, department: p.department, is_active: !!p.is_active,

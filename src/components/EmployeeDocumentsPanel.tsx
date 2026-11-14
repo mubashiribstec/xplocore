@@ -41,7 +41,7 @@ const EmployeeDocumentsPanel: React.FC<Props> = ({ employeeId }) => {
     catch (err: any) { toast.error(err.message || 'Failed to load documents'); }
   };
 
-  useEffect(() => { load(); }, [employeeId]);
+  useEffect(() => { load(); }, [employeeId]); // eslint-disable-line react-hooks/exhaustive-deps -- reload when the employee changes
 
   const handleUpload = async (file: File) => {
     setBusy(true);

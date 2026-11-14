@@ -192,10 +192,10 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ currentUser, settings, onRe
                         {a.present}/{a.working_days} days{a.late ? ` · ${a.late} late` : ''}
                         {r.unpaid_days > 0 && <span className="block font-bold text-rose-600">{r.unpaid_days} unpaid day(s){a.absent ? ` (${a.absent} absent)` : ''}</span>}
                       </td>
-                      <td className="px-6 py-4 text-sm font-bold text-right">
+                      <td className="px-6 py-4 text-sm font-bold text-right whitespace-nowrap">
                         {r.salary_missing ? <span className="text-rose-600 text-xs">Not set</span> : <span className="text-slate-600">{fmt(r.base_salary)}</span>}
                       </td>
-                      <td className="px-6 py-4 text-sm font-bold text-rose-500 text-right">{(r.paid ? Number(r.paid.pf_deduction) : r.pf_deduction) > 0 ? `- ${fmt(r.paid ? r.paid.pf_deduction : r.pf_deduction)}` : '—'}</td>
+                      <td className="px-6 py-4 text-sm font-bold text-rose-500 text-right whitespace-nowrap">{(r.paid ? Number(r.paid.pf_deduction) : r.pf_deduction) > 0 ? `- ${fmt(r.paid ? r.paid.pf_deduction : r.pf_deduction)}` : '—'}</td>
                       <td className="px-6 py-3">
                         {r.paid ? (
                           <p className="text-[11px] text-center text-slate-500">+{fmt(r.paid.bonus)} / -{fmt(r.paid.deduction || 0)}</p>
@@ -206,7 +206,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ currentUser, settings, onRe
                           </div>
                         )}
                       </td>
-                      <td className={`px-6 py-4 text-sm font-black text-right ${net < 0 ? 'text-rose-600' : 'text-primary-600'}`}>{r.salary_missing && !r.paid ? '—' : fmt(net)}</td>
+                      <td className={`px-6 py-4 text-sm font-black text-right whitespace-nowrap ${net < 0 ? 'text-rose-600' : 'text-primary-600'}`}>{r.salary_missing && !r.paid ? '—' : fmt(net)}</td>
                       <td className="px-6 py-4">
                         <div className="flex justify-center gap-2">
                           {r.paid ? (

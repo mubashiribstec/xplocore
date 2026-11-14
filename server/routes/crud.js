@@ -11,7 +11,7 @@ const { h, bad, forbidden, notFound, conflict, writeLimiter } = require('../http
 const { MODULES, NATURAL_KEY_TABLES, ALL_PERMISSIONS, SCOPES, can } = require('../authz/permissions');
 const { personScope, employeeScope, assertPersonInScope } = require('../authz/scope');
 const { bumpRoleCache, bumpUserCache } = require('../auth/middleware');
-const { orgNow, utcNow } = require('../time');
+const { orgNow, orgToday, utcNow } = require('../time');
 const { THEME_COLORS } = require('../constants');
 const attendance = require('../services/attendance');
 const inventory = require('../services/inventory');
@@ -60,6 +60,7 @@ const HOOKS = {
       if (!String(data.name || '').trim()) throw bad('Name is required');
       this.strip(req, data);
       if (!('base_salary' in data)) data.base_salary = 0;
+      if (!data.joining_date) data.joining_date = orgToday();
       if (req.user.scope === 'DEPARTMENT' && !req.user.isAdmin && data.department !== req.user.department) {
         throw forbidden('You can only add staff to your own department');
       }

@@ -72,6 +72,17 @@ try {
   await page.getByText('Signed in as').waitFor({ timeout: 10000 });
   check(true, 'signed in, password changed, licence active');
 
+  step('theme colour is applied');
+  const accent = await page.evaluate(() => {
+    const probe = document.createElement('div');
+    probe.className = 'bg-primary-600';
+    document.body.appendChild(probe);
+    const c = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return c;
+  });
+  check(accent !== 'rgba(0, 0, 0, 0)' && accent !== 'transparent', `accent colour resolves (${accent})`);
+
   step('confirm time zone');
   await page.getByRole('button', { name: 'Use this zone' }).click();
   await toast(page, 'Time zone set');

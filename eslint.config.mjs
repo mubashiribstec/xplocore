@@ -14,7 +14,8 @@ export default tseslint.config(
   },
   {
     files: ['tests/**/*.{js,mjs}', '*.config.{js,mjs,ts}'],
-    languageOptions: { sourceType: 'module', globals: { ...globals.node } }
+    // The e2e script also contains functions that run inside the browser page.
+    languageOptions: { sourceType: 'module', globals: { ...globals.node, ...globals.browser } }
   },
   {
     // Frontend: TypeScript + React.

@@ -5,6 +5,7 @@ const { query, withTx } = require('../db');
 const settings = require('../settings');
 const { cleanRow, rowsOut, insertSql, updateSql } = require('../schema');
 const { nextId } = require('../ids');
+const { orgToday } = require('../time');
 const { sendMail, isConfigured } = require('../mailer');
 const { logAudit } = require('../audit');
 const { h, bad, forbidden, notFound, conflict, writeLimiter, escapeHtml } = require('../http');
@@ -93,6 +94,7 @@ router.post('/users', writeLimiter, requirePerm('hr.users'), h(async (req, res) 
       ...pickFields(body, USER_FIELDS), id, username, role,
       password: await bcrypt.hash(String(body.password), 10),
       is_active: 'is_active' in body ? body.is_active : true,
+      joining_date: body.joining_date || orgToday(),
       force_password_change: 'force_password_change' in body ? body.force_password_change : true
     });
     const q = insertSql('users', row);

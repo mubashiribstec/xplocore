@@ -1,94 +1,112 @@
+# Administrator handbook
 
-# SmartStock HR Enterprise - Comprehensive User & Technical Guide
+How the modules fit together and what to set up first. For installation see
+[`INSTALL_LINUX.md`](./INSTALL_LINUX.md).
 
-SmartStock HR Enterprise is a high-performance, AI-driven Human Resources Management System (HRMS) designed to automate personnel tracking, payroll calculations, and access control. It leverages a modern full-stack architecture with real-time analytics and Google Gemini AI intelligence.
+## First-time setup (in this order)
 
----
+1. **Sign in** as `admin` / `admin`, set a new password, activate the licence.
+2. **Settings**
+   - Confirm the organisation **time zone** (check-in times are then stamped by
+     the server, not by each person's device).
+   - Company name, logo icon, theme colour, currency.
+   - Working hours, default leave days per type, payroll rules (provident fund,
+     probation, yearly increment), asset tag prefix.
+   - Public URL + SMTP if you want e-mail notifications and password resets.
+3. **Lists** (Settings → manage lists): leave types, asset categories, issue
+   types, document types, holiday types. An `UNPAID` leave type is included.
+4. **Shifts and holidays** (Settings): working days and start time per shift
+   decide "late" and which days count as absences; holidays are never absences.
+5. **Departments**, then **Roles & Permissions** (see below), then **Accounts**.
 
-## 🚀 1. Quick Start (The 60-Second Setup)
+## People: accounts and staff records
 
-The fastest way to deploy the entire stack (Database + API + Frontend) is using Docker.
+- Every **account** (login) has a **staff record**. Creating an account creates
+  the record; name, department and reporting line stay in step between the two.
+- People who never log in (drivers, office assistants…) are added in the
+  **Staff Directory** only. HR can log their attendance and leave for them, and
+  they appear in payroll. You can give them a login later from Accounts
+  ("Existing staff record").
+- Deleting an account removes the login only: the staff record and all history
+  stay, marked **inactive** (out of payroll and absence counts). Reactivate or
+  delete it from the Staff Directory.
+- Salary and probation live on the staff record and are visible only to roles
+  with the *Payroll* permission.
 
-### Prerequisites
-- **Docker Desktop** installed and running.
-- A **Google Gemini API Key** (Get one at [ai.google.dev](https://aistudio.google.com/)).
+## Roles
 
-### Steps
-1. **Prepare Environment**: Create a `.env` file in the root directory:
-   ```bash
-   API_KEY=your_gemini_api_key_here
-   JWT_SECRET=change_me_in_production
-   LICENSE_SECRET=change_me_in_production
-   DB_HOST=db
-   DB_USER=inventory_user
-   DB_PASSWORD=inventory_password
-   DB_NAME=smartstock
-   ```
-2. **Launch Stack**:
-   ```bash
-   docker compose up --build
-   ```
-3. **Access**: Open [http://localhost:3000](http://localhost:3000) in your browser.
-   phpMyAdmin is available at [http://localhost:8080](http://localhost:8080).
-4. **First login**: `admin / admin` — change the password immediately.
+A role = a list of permissions + a data scope.
 
----
+| Built-in role | Scope          | In short                                              |
+| ------------- | -------------- | ----------------------------------------------------- |
+| Administrator | Everyone       | Everything, always                                    |
+| HR            | Everyone       | Staff, attendance, leave approval, payroll, accounts  |
+| Manager       | Own department | Approves leave and records attendance for the department; manages assets |
+| Team Lead     | Own team       | Approves leave for people who report to them          |
+| Employee      | Self only      | Own check-in/out, leave requests, profile             |
 
-## 🛠 2. Architecture & Tech Stack
+Create your own roles freely. A user who manages accounts can only hand out
+roles that contain no more permissions than they hold themselves.
 
-SmartStock HR uses a **3-Tier Enterprise Architecture**:
+## Attendance
 
-| Layer | Technology | Purpose |
-| :--- | :--- | :--- |
-| **Frontend** | React 19, Vite 8, Tailwind CSS | High-fidelity UI, real-time HR workflows. |
-| **Middleware** | Node 22 LTS, Express 5 | API gateway, authentication, business logic. |
-| **Mail** | nodemailer 8 | Password resets, leave-approval notifications. |
-| **Storage (Primary)** | MariaDB 11 LTS (Docker) | Relational persistence for personnel data. |
-| **Storage (Edge)** | IndexedDB (Browser) | Offline capabilities and local caching. |
+- Staff press **Check In / Check Out**. One record per day; "late" is measured
+  against their shift start plus the grace period. Night shifts are supported.
+- A forgotten check-out from an earlier day does not block today; people with
+  *Manage attendance* see it under "check-ins without a check-out" and fix it.
+- Staff cannot edit records. They can **request removal**; the request appears
+  in a review box for people who manage attendance.
+- The calendar is computed on the server: absences consider the joining date,
+  the shift's working days, holidays and approved leave.
 
----
+## Leave
 
-## 📂 3. Feature Modules
+- A request counts **working days only** and is checked against the balance for
+  that leave type and year (pending requests are reserved). Overlapping requests
+  are refused. `UNPAID` leave has no balance limit.
+- Approving deducts the days, cancelling an approved leave gives them back, and
+  repeating a click changes nothing. Allowances are set under
+  **Leave allowances** and never alter days already used.
+- The requester's team lead and manager are notified of a new request; the
+  requester is notified of the decision.
 
-### 📊 Dashboard
-- **Real-time Metrics**: Tracks total staff, active sessions, and upcoming leaves.
-- **Smart Audit**: Powered by **Gemini 3 Flash**, it analyzes personnel distributions.
+## Payroll
 
-### 👥 Staff Directory
-- **Personnel Records**: Manage employee profiles, designations, and joining milestones.
-- **Hierarchy Mapping**: Define reporting lines (Team Leads and Managers).
+- Choose the month. For each active staff member the server shows base salary,
+  provident fund, attendance, **unpaid days** (absences + unpaid leave + half
+  days × 0.5) and a **suggested deduction** = salary ÷ working days × unpaid
+  days. Change or clear it, add a bonus, then **Pay**.
+- One payslip per person per month. Staff without a base salary are flagged
+  "Not set" and cannot be paid until one is entered.
+- During probation no provident fund is deducted. "Increment due" appears 12
+  months after joining or the last increment and can be applied once a year.
 
-### 🕒 Attendance & Leaves
-- **Shift Tracking**: Digital check-in/out with automated status (Present/Late).
-- **Leave Workflow**: Employee application and manager approval/rejection cycle.
+## Assets
 
-### 💰 Payroll Module
-- **Auto-Increments**: Automatic 10% yearly salary increases applied post-probation.
-- **Deductions**: Standardized Provident Fund (PF) management.
+Life cycle: **On order** → *Receive* → **Available** → *Assign* → **Assigned**
+→ *Return* → **Available** … → *Sell / Scrap*.
 
-### 🔐 Access Control
-- **User Accounts**: Granular login management.
-- **Role Matrix**: Define module-level permissions for different access tiers.
+- **Procurement**: record a purchase (optionally charged to a budget; the
+  budget's "spent" updates automatically and warns when it is exceeded). When
+  the goods arrive press **Receive**.
+- **Asset Registry**: add existing items directly, assign to a staff member,
+  return to stock, sell or scrap. Asset tags are numbered by the server
+  (`PREFIX-AST-000123`).
+- **Maintenance**: opening a ticket marks the asset *Faulty*; *Fixed* returns it
+  to stock; *Scrapped* retires it.
+- **Gate passes**: an OUT pass stays open until it is closed or an IN pass is
+  recorded for the same asset; overdue passes are highlighted.
+- **Kits** group assets; assigning or returning a kit moves its contents too.
+- Every step is written to **Movements** (the ledger) with who did it.
 
----
+## Data tools
 
-## 🛡 4. Troubleshooting
-
-- **"Live Database Inactive"**: Ensure the Docker container `smartstock-db` is healthy.
-- **Email not sending**: SMTP host / port / credentials are blank, or the
-  remote server rejected auth. The *Send test email* button on the Settings
-  page surfaces the real error.
-- **License keeps rejecting**: `LICENSE_SECRET` must be the *same value* in
-  the server environment and when running `generate_license.js`. The default
-  is `smartstock_enterprise_master_key_2025` — change it in production.
-- **Server refuses to start in production**: it requires `JWT_SECRET`,
-  `LICENSE_SECRET`, and `DB_PASSWORD` to be set to non-default values when
-  `NODE_ENV=production`.
-- **Sync Errors**: The system is standalone; ensure your local network or firewall
-  is not blocking requests to the Node.js API on port 3000.
-- **Local dev (no Docker)**: Vite serves the UI on `:5173` and proxies `/api`
-  to `:3000` where `node server.js` runs. Production single-port mode
-  (`:3000`) requires `npm run build` first so the bundle exists in `dist/`.
-
----
-*SmartStock HR Enterprise v1.1.0 — Node 22 LTS · React 19 · Express 5 · MariaDB 11 LTS.*
+- **Import** (Staff, Departments, Assets, Suppliers… — administrators): CSV or
+  `.xlsx` with a header row named like the export. Rows with an `id` update the
+  existing record, rows without one are created; unknown columns are ignored
+  and reported.
+- **Export**: CSV per list, limited to what the role may see.
+- **Audit Log**: who created, changed, approved, paid or deleted what.
+- **Backup / Restore / Factory reset**: Settings. Factory reset asks for your
+  password and deletes all operational data but keeps settings, licence, roles
+  and lists.

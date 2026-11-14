@@ -56,7 +56,7 @@ const AuditLogViewer: React.FC<AuditLogViewerProps> = ({ onJump }) => {
     }
   };
 
-  useEffect(() => { fetchEntries(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  useEffect(() => { fetchEntries(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- load once on mount
 
   const exportCsv = async () => {
     try { await apiService.exportCsv('audit_logs'); toast.success('Audit log exported'); }

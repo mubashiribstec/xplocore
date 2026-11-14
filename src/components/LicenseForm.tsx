@@ -38,7 +38,7 @@ const LicenseForm: React.FC<LicenseFormProps> = ({ suppliers, onSubmit, initialD
         <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Software Package</label>
         <input
           type="text"
-          className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500"
+          className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
           value={formData.softwareName}
           onChange={(e) => setFormData({ ...formData, softwareName: e.target.value })}
           placeholder="e.g. Adobe Creative Cloud"
@@ -50,7 +50,7 @@ const LicenseForm: React.FC<LicenseFormProps> = ({ suppliers, onSubmit, initialD
         <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">License / Product Key</label>
         <input
           type="text"
-          className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 font-mono"
+          className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500 font-mono"
           value={formData.keyString}
           onChange={(e) => setFormData({ ...formData, keyString: e.target.value })}
           placeholder="XXXXX-XXXXX-XXXXX-XXXXX"
@@ -63,7 +63,7 @@ const LicenseForm: React.FC<LicenseFormProps> = ({ suppliers, onSubmit, initialD
           <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Total Seats</label>
           <input
             type="number"
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500"
+            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
             value={formData.seatsTotal}
             onChange={(e) => setFormData({ ...formData, seatsTotal: Number(e.target.value) })}
             min={1}
@@ -74,7 +74,7 @@ const LicenseForm: React.FC<LicenseFormProps> = ({ suppliers, onSubmit, initialD
           <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Seats Assigned</label>
           <input
             type="number"
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500"
+            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
             value={formData.seatsUsed}
             onChange={(e) => setFormData({ ...formData, seatsUsed: Number(e.target.value) })}
             min={0}
@@ -88,7 +88,7 @@ const LicenseForm: React.FC<LicenseFormProps> = ({ suppliers, onSubmit, initialD
           <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Expiration Date</label>
           <input
             type="date"
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500"
+            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
             value={formData.expiryDate}
             onChange={(e) => setFormData({ ...formData, expiryDate: e.target.value })}
             required
@@ -97,7 +97,7 @@ const LicenseForm: React.FC<LicenseFormProps> = ({ suppliers, onSubmit, initialD
         <div className="space-y-2">
           <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Vendor / Supplier</label>
           <select
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500"
+            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
             value={formData.supplier}
             onChange={(e) => setFormData({ ...formData, supplier: e.target.value })}
           >
@@ -114,7 +114,7 @@ const LicenseForm: React.FC<LicenseFormProps> = ({ suppliers, onSubmit, initialD
         <input
           type="number"
           step="0.01"
-          className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500"
+          className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
           value={formData.cost}
           onChange={(e) => setFormData({ ...formData, cost: Number(e.target.value) })}
           min={0}
@@ -122,7 +122,7 @@ const LicenseForm: React.FC<LicenseFormProps> = ({ suppliers, onSubmit, initialD
       </div>
 
       <div className="pt-6 border-t border-slate-50">
-        <button type="submit" className="w-full py-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl font-bold transition shadow-lg shadow-indigo-100 flex items-center justify-center gap-2">
+        <button type="submit" className="w-full py-4 bg-primary-600 hover:bg-primary-700 text-white rounded-2xl font-bold transition shadow-lg shadow-primary-100 flex items-center justify-center gap-2">
           <i className="fas fa-key"></i>
           <span>Save License</span>
         </button>

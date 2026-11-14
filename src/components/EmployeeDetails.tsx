@@ -49,7 +49,7 @@ const EmployeeDetails: React.FC<EmployeeDetailsProps> = ({ employee, items, link
     <div className="space-y-8">
       {/* Employee Header */}
       <div className="flex items-start gap-6">
-        <div className="w-24 h-24 bg-indigo-600 rounded-3xl flex items-center justify-center text-white text-4xl shadow-lg shadow-indigo-100">
+        <div className="w-24 h-24 bg-primary-600 rounded-3xl flex items-center justify-center text-white text-4xl shadow-lg shadow-primary-100">
           <i className="fas fa-user"></i>
         </div>
         <div className="flex-1">
@@ -66,7 +66,7 @@ const EmployeeDetails: React.FC<EmployeeDetailsProps> = ({ employee, items, link
             <span className="px-3 py-1 bg-slate-100 text-slate-600 rounded-lg text-[10px] font-bold uppercase tracking-wider border border-slate-200">
               {employee.department}
             </span>
-            <span className="px-3 py-1 bg-indigo-50 text-indigo-600 rounded-lg text-[10px] font-bold uppercase tracking-wider border border-indigo-100">
+            <span className="px-3 py-1 bg-primary-50 text-primary-600 rounded-lg text-[10px] font-bold uppercase tracking-wider border border-primary-100">
               {employee.role}
             </span>
           </div>
@@ -92,8 +92,8 @@ const EmployeeDetails: React.FC<EmployeeDetailsProps> = ({ employee, items, link
 
       {/* Reporting Hierarchy */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="p-5 bg-white rounded-2xl border border-indigo-50 shadow-sm flex items-center gap-4">
-           <div className="w-12 h-12 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center text-xl">
+        <div className="p-5 bg-white rounded-2xl border border-primary-50 shadow-sm flex items-center gap-4">
+           <div className="w-12 h-12 bg-primary-50 text-primary-600 rounded-xl flex items-center justify-center text-xl">
               <i className="fas fa-user-tie"></i>
            </div>
            <div>
@@ -116,7 +116,7 @@ const EmployeeDetails: React.FC<EmployeeDetailsProps> = ({ employee, items, link
       <div className="border-t border-slate-100 pt-8">
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center">
+            <div className="w-10 h-10 bg-primary-50 text-primary-600 rounded-xl flex items-center justify-center">
               <i className="fas fa-laptop"></i>
             </div>
             <h3 className="text-lg font-bold text-slate-800 poppins">Assigned Assets</h3>
@@ -131,7 +131,7 @@ const EmployeeDetails: React.FC<EmployeeDetailsProps> = ({ employee, items, link
             {assignedItems.map(item => (
               <div key={item.id} className="p-4 bg-white border border-slate-100 rounded-2xl shadow-sm hover:shadow-md transition group">
                 <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 bg-slate-50 text-slate-400 rounded-xl flex items-center justify-center group-hover:bg-indigo-600 group-hover:text-white transition">
+                  <div className="w-10 h-10 bg-slate-50 text-slate-400 rounded-xl flex items-center justify-center group-hover:bg-primary-600 group-hover:text-white transition">
                     <i className={`fas ${item.category === 'Computers' ? 'fa-laptop' : 'fa-box'}`}></i>
                   </div>
                   <div className="flex-1">

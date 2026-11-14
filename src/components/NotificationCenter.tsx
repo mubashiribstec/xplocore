@@ -1,14 +1,10 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import toast from 'react-hot-toast';
-import { Notification, User } from '../types.ts';
+import { Notification } from '../types.ts';
 import { apiService } from '../api.ts';
 
-interface NotificationCenterProps {
-  currentUser: User;
-}
-
-const NotificationCenter: React.FC<NotificationCenterProps> = ({ currentUser }) => {
+const NotificationCenter: React.FC = () => {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [busy, setBusy] = useState(false);
   const knownIds = useRef<Set<number>>(new Set());
@@ -16,7 +12,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({ currentUser }) 
   const fetchNotifications = async (silent = false) => {
     if (!silent) setBusy(true);
     try {
-      const data = await apiService.getNotifications(currentUser.id);
+      const data = await apiService.getNotifications();
       setNotifications(data);
       // Toast for newly-arrived notifications (only after first load).
       if (knownIds.current.size > 0) {
@@ -41,7 +37,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({ currentUser }) 
     const id = setInterval(() => fetchNotifications(true), 60_000);
     return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentUser.id]);
+  }, []);
 
   const unread = notifications.filter(n => !n.is_read);
 
@@ -60,7 +56,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({ currentUser }) 
     try {
       await apiService.markNotificationsAsRead([id]);
       fetchNotifications();
-    } catch (_) {}
+    } catch (e: any) { toast.error(e.message || 'Could not mark as read'); }
   };
 
   const clearRead = async () => {
@@ -78,7 +74,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({ currentUser }) 
 
   const getIcon = (type: string) => {
     switch (type) {
-      case 'ATTENDANCE': return 'fa-clock text-indigo-500';
+      case 'ATTENDANCE': return 'fa-clock text-primary-500';
       case 'LEAVE':      return 'fa-calendar-alt text-emerald-500';
       case 'REQUEST':    return 'fa-clipboard-list text-amber-500';
       default:           return 'fa-info-circle text-slate-400';
@@ -110,7 +106,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({ currentUser }) 
           <button
             onClick={markAllRead}
             disabled={unread.length === 0}
-            className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 transition disabled:opacity-40"
+            className="px-4 py-2 bg-primary-600 text-white rounded-xl text-xs font-bold hover:bg-primary-700 transition disabled:opacity-40"
           >
             <i className="fas fa-check-double mr-2"></i> Mark all read
           </button>
@@ -130,7 +126,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({ currentUser }) 
         <div className="divide-y divide-slate-50">
           {notifications.length > 0 ? (
             notifications.map(notif => (
-              <div key={notif.id} className={`p-6 flex items-start gap-4 transition hover:bg-slate-50 ${!notif.is_read ? 'bg-indigo-50/20' : ''}`}>
+              <div key={notif.id} className={`p-6 flex items-start gap-4 transition hover:bg-slate-50 ${!notif.is_read ? 'bg-primary-50/20' : ''}`}>
                 <div className="w-10 h-10 rounded-xl bg-white border border-slate-100 shadow-sm flex items-center justify-center text-sm">
                   <i className={`fas ${getIcon(notif.type)}`}></i>
                 </div>
@@ -143,7 +139,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({ currentUser }) 
                   <div className="mt-2 flex items-center gap-2">
                     <span className="px-2 py-0.5 bg-slate-100 rounded text-[9px] font-bold text-slate-400 uppercase">{notif.type}</span>
                     {!notif.is_read && (
-                      <button onClick={() => markOneRead(notif.id)} className="text-[9px] font-bold text-indigo-600 hover:underline uppercase tracking-tighter">
+                      <button onClick={() => markOneRead(notif.id)} className="text-[9px] font-bold text-primary-600 hover:underline uppercase tracking-tighter">
                         Mark read
                       </button>
                     )}

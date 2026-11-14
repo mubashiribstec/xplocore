@@ -1,147 +1,70 @@
-import React, { useState } from 'react';
-import toast from 'react-hot-toast';
-import { ItemStatus, InventoryItem, Department, Movement } from '../types.ts';
-import { apiService } from '../api.ts';
-import { ymdLocal } from '../lib/dates.ts';
+import React, { useMemo, useState } from 'react';
+import { InventoryItem, Department, Employee } from '../types.ts';
+import { isInStock } from '../lib/stock.ts';
+import { useAsyncAction } from '../lib/useAsyncAction.ts';
+import { Field, SubmitButton, inputCls } from './ui.tsx';
 
 interface AssignmentFormProps {
   items: InventoryItem[];
+  employees: Employee[];
   departments?: Department[];
   initialItem?: InventoryItem;
-  onSubmit: () => void;  // signal parent to refresh; component handles both writes.
+  /** Performs the assignment on the server (item status + ledger entry in one step). */
+  onSubmit: (itemId: string, body: { employee_id?: string; assignedTo?: string; department?: string; location?: string; note?: string }) => Promise<unknown>;
   onCancel?: () => void;
 }
 
-const AssignmentForm: React.FC<AssignmentFormProps> = ({ items, departments = [], initialItem, onSubmit, onCancel }) => {
-  const availableItems = items.filter(
-    i => i.status === ItemStatus.AVAILABLE || i.status === ItemStatus.BACKUP || i.id === initialItem?.id
-  );
+const AssignmentForm: React.FC<AssignmentFormProps> = ({ items, employees, departments = [], initialItem, onSubmit, onCancel }) => {
+  const available = useMemo(() => items.filter(i => isInStock(i) && !i.kit_parent_id), [items]);
+  const staff = useMemo(() => employees.filter(e => e.is_active !== false).sort((a, b) => a.name.localeCompare(b.name)), [employees]);
 
-  const [selectedItemId, setSelectedItemId] = useState(initialItem?.id || '');
-  const [employee, setEmployee] = useState('');
-  const [department, setDepartment] = useState(departments[0]?.name || '');
-  const [markInUse, setMarkInUse] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
+  const [itemId, setItemId] = useState(initialItem?.id || '');
+  const [employeeId, setEmployeeId] = useState('');
+  const [otherName, setOtherName] = useState('');
+  const [department, setDepartment] = useState('');
+  const [note, setNote] = useState('');
 
-  const fmt = (d: any) => {
-    if (!d) return ymdLocal();
-    try { return new Date(d).toISOString().split('T')[0]; }
-    catch { return ymdLocal(); }
-  };
+  const person = staff.find(e => e.id === employeeId);
+  const item = available.find(i => i.id === itemId);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const [submit, busy] = useAsyncAction(async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedItemId || !employee || submitting) return;
-
-    const originalItem = items.find(i => i.id === selectedItemId);
-    if (!originalItem) return;
-
-    const newStatus = markInUse ? ItemStatus.IN_USE : ItemStatus.ASSIGNED;
-    const updatedItem: InventoryItem = {
-      ...originalItem,
-      status: newStatus,
-      assignedTo: employee,
-      department,
-      location: department ? `${department} Area` : originalItem.location,
-      assignmentDate: ymdLocal(),
-      purchaseDate: fmt(originalItem.purchaseDate),
-      warranty: fmt(originalItem.warranty)
-    };
-
-    const movement: Movement = {
-      id: `MOV-${Date.now()}-${originalItem.id}`,
-      date: new Date().toISOString().slice(0, 19).replace('T', ' '),
-      item: originalItem.name,
-      from: originalItem.location || originalItem.department || '-',
-      to: department || employee,
-      employee,
-      department,
-      status: newStatus
-    };
-
-    setSubmitting(true);
-    try {
-      await apiService.genericSave('items', updatedItem);
-      await apiService.genericSave('movements', movement);
-      toast.success(`Assigned ${originalItem.name} to ${employee}`);
-      onSubmit();
-    } catch (err: any) {
-      toast.error(err.message || 'Assignment failed');
-    } finally {
-      setSubmitting(false);
-    }
-  };
+    if (!itemId || (!employeeId && !otherName.trim())) return;
+    await onSubmit(itemId, employeeId
+      ? { employee_id: employeeId, department: department || undefined, note }
+      : { assignedTo: otherName.trim(), department: department || undefined, note });
+  });
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
-      <div className="space-y-4">
-        <div className="space-y-2">
-          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Select Item</label>
-          <select
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition"
-            value={selectedItemId}
-            onChange={e => setSelectedItemId(e.target.value)}
-            required
-          >
-            <option value="">Select an available asset...</option>
-            {availableItems.map(item => (
-              <option key={item.id} value={item.id}>{item.name} ({item.serial})</option>
-            ))}
-          </select>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="space-y-2">
-            <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Employee Name</label>
-            <input
-              type="text"
-              placeholder="e.g. John Smith"
-              className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition"
-              value={employee}
-              onChange={e => setEmployee(e.target.value)}
-              required
-            />
-          </div>
-          <div className="space-y-2">
-            <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Department</label>
-            <select
-              className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition"
-              value={department}
-              onChange={e => setDepartment(e.target.value)}
-            >
-              <option value="">Unassigned</option>
-              {departments.map(d => <option key={d.id} value={d.name}>{d.name}</option>)}
-            </select>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3 p-4 bg-indigo-50 rounded-2xl border border-indigo-100">
-          <input
-            type="checkbox"
-            id="markInUse"
-            className="w-5 h-5 accent-indigo-600 cursor-pointer"
-            checked={markInUse}
-            onChange={e => setMarkInUse(e.target.checked)}
-          />
-          <label htmlFor="markInUse" className="text-sm font-bold text-indigo-900 cursor-pointer">
-            Mark as "In Use" immediately
-          </label>
-        </div>
-      </div>
-
-      <div className="pt-6 border-t border-slate-50 flex gap-3">
-        {onCancel && (
-          <button type="button" onClick={onCancel} className="flex-1 py-4 bg-slate-100 text-slate-600 rounded-2xl font-bold">
-            Cancel
-          </button>
-        )}
-        <button
-          type="submit"
-          disabled={!selectedItemId || !employee || submitting}
-          className="flex-[2] py-4 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-2xl font-bold transition shadow-lg shadow-indigo-100 flex items-center justify-center gap-2"
-        >
-          {submitting ? <i className="fas fa-spinner animate-spin"></i> : <><i className="fas fa-user-plus"></i><span>Complete Assignment</span></>}
-        </button>
+    <form onSubmit={submit} className="space-y-5">
+      <Field label="Asset">
+        <select required className={inputCls} value={itemId} onChange={e => setItemId(e.target.value)}>
+          <option value="">— Choose an asset in stock —</option>
+          {available.map(i => <option key={i.id} value={i.id}>{i.name}{i.serial ? ` · ${i.serial}` : ''} ({i.id}){i.is_kit ? ' · KIT' : ''}</option>)}
+        </select>
+      </Field>
+      {item?.is_kit && <p className="text-[11px] text-violet-600 font-bold bg-violet-50 border border-violet-100 rounded-xl p-3">This is a kit: every item inside it is assigned together.</p>}
+      <Field label="Assign to">
+        <select className={inputCls} value={employeeId} onChange={e => { setEmployeeId(e.target.value); setDepartment(''); }}>
+          <option value="">— Someone not in the staff list —</option>
+          {staff.map(e => <option key={e.id} value={e.id}>{e.name}{e.department ? ` · ${e.department}` : ''}</option>)}
+        </select>
+      </Field>
+      {!employeeId && (
+        <Field label="Name" hint="For contractors or shared locations, e.g. “Meeting Room 2”">
+          <input required maxLength={100} className={inputCls} value={otherName} onChange={e => setOtherName(e.target.value)} />
+        </Field>
+      )}
+      <Field label="Department">
+        <select className={inputCls} value={department || person?.department || ''} onChange={e => setDepartment(e.target.value)}>
+          <option value="">— None —</option>
+          {departments.map(d => <option key={d.id} value={d.name}>{d.name}</option>)}
+        </select>
+      </Field>
+      <Field label="Note (optional)"><input maxLength={255} className={inputCls} value={note} onChange={e => setNote(e.target.value)} /></Field>
+      <div className="flex gap-3 pt-2">
+        {onCancel && <button type="button" onClick={onCancel} className="px-6 py-4 rounded-2xl bg-slate-100 text-slate-600 font-bold text-sm hover:bg-slate-200">Cancel</button>}
+        <SubmitButton busy={busy} icon="fa-user-plus">Assign asset</SubmitButton>
       </div>
     </form>
   );

@@ -72,7 +72,7 @@ const EmployeeDocumentsPanel: React.FC<Props> = ({ employeeId, currentUser }) =>
       <div className="flex items-center justify-between">
         <h4 className="text-xs font-bold text-slate-500 uppercase tracking-widest">Documents</h4>
         {canEdit && (
-          <label className="px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-[10px] font-bold cursor-pointer hover:bg-indigo-700 transition">
+          <label className="px-3 py-1.5 bg-primary-600 text-white rounded-lg text-[10px] font-bold cursor-pointer hover:bg-primary-700 transition">
             {busy ? <i className="fas fa-spinner animate-spin"></i> : <><i className="fas fa-upload mr-1"></i> Upload</>}
             <input
               type="file"
@@ -108,7 +108,7 @@ const EmployeeDocumentsPanel: React.FC<Props> = ({ employeeId, currentUser }) =>
               </div>
             </div>
             <div className="flex gap-1 ml-2 shrink-0">
-              <button onClick={() => handleDownload(d)} className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 hover:bg-indigo-100" title="Download">
+              <button onClick={() => handleDownload(d)} className="w-8 h-8 rounded-lg bg-primary-50 text-primary-600 hover:bg-primary-100" title="Download">
                 <i className="fas fa-download text-xs"></i>
               </button>
               {canEdit && (

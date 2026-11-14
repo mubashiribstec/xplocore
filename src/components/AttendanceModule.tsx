@@ -462,7 +462,7 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
       {/* Shift Control Deck */}
       <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm flex flex-col md:flex-row items-center justify-between gap-6">
         <div className="flex items-center gap-6">
-          <div className="w-16 h-16 bg-indigo-50 rounded-3xl flex items-center justify-center text-indigo-600 text-3xl border border-indigo-100">
+          <div className="w-16 h-16 bg-primary-50 rounded-3xl flex items-center justify-center text-primary-600 text-3xl border border-primary-100">
             <i className="fas fa-clock-rotate-left"></i>
           </div>
           <div>
@@ -472,7 +472,7 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
         </div>
         <div className="flex gap-3">
           {!activeSession ? (
-            <button onClick={handleCheckIn} className="px-8 py-4 bg-indigo-600 text-white rounded-2xl font-bold hover:bg-indigo-700 transition flex items-center gap-2 shadow-lg shadow-indigo-100">
+            <button onClick={handleCheckIn} className="px-8 py-4 bg-primary-600 text-white rounded-2xl font-bold hover:bg-primary-700 transition flex items-center gap-2 shadow-lg shadow-primary-100">
               <i className="fas fa-sign-in-alt"></i> Check In
             </button>
           ) : (
@@ -534,8 +534,8 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
            </div>
            <div className="flex items-center gap-2">
              <div className="flex bg-slate-50 p-1 rounded-xl border border-slate-200">
-                <button onClick={() => setViewMode('matrix')} className={`px-4 py-2 rounded-lg text-xs font-bold transition ${viewMode === 'matrix' ? 'bg-indigo-600 text-white' : 'text-slate-400'}`}>Grid View</button>
-                <button onClick={() => setViewMode('list')} className={`px-4 py-2 rounded-lg text-xs font-bold transition ${viewMode === 'list' ? 'bg-indigo-600 text-white' : 'text-slate-400'}`}>Full Ledger</button>
+                <button onClick={() => setViewMode('matrix')} className={`px-4 py-2 rounded-lg text-xs font-bold transition ${viewMode === 'matrix' ? 'bg-primary-600 text-white' : 'text-slate-400'}`}>Grid View</button>
+                <button onClick={() => setViewMode('list')} className={`px-4 py-2 rounded-lg text-xs font-bold transition ${viewMode === 'list' ? 'bg-primary-600 text-white' : 'text-slate-400'}`}>Full Ledger</button>
              </div>
              {isManagement && (
                <>
@@ -559,11 +559,11 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
         </div>
         <div className="bg-white px-6 py-4 rounded-[2rem] border border-slate-100 shadow-sm flex flex-col justify-center">
             <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">My Weekly Hrs</span>
-            <span className="text-2xl font-black text-indigo-600">{personalStats.weekly}</span>
+            <span className="text-2xl font-black text-primary-600">{personalStats.weekly}</span>
         </div>
         <div className="bg-white px-6 py-4 rounded-[2rem] border border-slate-100 shadow-sm flex flex-col justify-center">
             <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">My Monthly Hrs</span>
-            <span className="text-2xl font-black text-indigo-600">{personalStats.monthly}</span>
+            <span className="text-2xl font-black text-primary-600">{personalStats.monthly}</span>
         </div>
       </div>
 
@@ -577,8 +577,8 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
                   {daysArray.map(d => (
                     <th key={d} className="px-1 py-4 text-center min-w-[28px]">{d}</th>
                   ))}
-                  <th className="px-4 py-4 text-center text-indigo-500 min-w-[80px]">Weekly Hrs</th>
-                  <th className="px-4 py-4 text-center text-indigo-600 min-w-[80px]">Monthly Hrs</th>
+                  <th className="px-4 py-4 text-center text-primary-500 min-w-[80px]">Weekly Hrs</th>
+                  <th className="px-4 py-4 text-center text-primary-600 min-w-[80px]">Monthly Hrs</th>
                   <th className="px-4 py-4 text-right min-w-[80px]">P/A</th>
                 </tr>
               </thead>
@@ -622,8 +622,8 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
                         </td>
                       );
                     })}
-                    <td className="px-4 py-4 text-center text-xs font-black text-indigo-500">{row.stats.weeklyHrs.toFixed(1)}</td>
-                    <td className="px-4 py-4 text-center text-xs font-black text-indigo-600">{row.stats.monthlyHrs.toFixed(1)}</td>
+                    <td className="px-4 py-4 text-center text-xs font-black text-primary-500">{row.stats.weeklyHrs.toFixed(1)}</td>
+                    <td className="px-4 py-4 text-center text-xs font-black text-primary-600">{row.stats.monthlyHrs.toFixed(1)}</td>
                     <td className="px-4 py-4 text-right">
                        <div className="flex justify-end gap-1">
                           <span className="px-1.5 py-0.5 bg-emerald-50 text-emerald-600 rounded text-[9px] font-bold">{row.stats.present}P</span>
@@ -655,7 +655,7 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, allUse
                 return (
                   <tr key={record.id} className="hover:bg-slate-50/50">
                     <td className="px-8 py-4 text-xs font-bold">{sanitizeDateForSQL(record.date)}</td>
-                    {isManagement && <td className="px-8 py-4 text-xs text-indigo-600 font-bold">{record.username}</td>}
+                    {isManagement && <td className="px-8 py-4 text-xs text-primary-600 font-bold">{record.username}</td>}
                     <td className="px-8 py-4 text-xs text-slate-500">
                       {displayTime(record.check_in)} <i className="fas fa-arrow-right mx-1 opacity-20"></i> {displayTime(record.check_out)}
                     </td>
@@ -803,7 +803,7 @@ const ProxyAttendanceModal: React.FC<ProxyAttendanceModalProps> = ({
         </div>
         <div className="flex gap-3 pt-2">
           <button type="button" onClick={onCancel} className="flex-1 py-3 bg-slate-100 text-slate-600 rounded-2xl font-bold">Cancel</button>
-          <button type="submit" className="flex-1 py-3 bg-indigo-600 text-white rounded-2xl font-bold">Save record</button>
+          <button type="submit" className="flex-1 py-3 bg-primary-600 text-white rounded-2xl font-bold">Save record</button>
         </div>
       </form>
     </Modal>

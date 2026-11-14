@@ -135,7 +135,7 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
         {/* Branding & identity */}
         <form onSubmit={handleSubmit} className="bg-white rounded-[32px] border border-slate-100 shadow-sm overflow-hidden">
           <div className="p-8 border-b border-slate-50 flex items-center gap-4">
-             <div className={`w-12 h-12 bg-${themeColor}-50 rounded-2xl flex items-center justify-center text-${themeColor}-600 border border-${themeColor}-100`}>
+             <div className={`w-12 h-12 bg-primary-50 rounded-2xl flex items-center justify-center text-primary-600 border border-primary-100`}>
                 <i className="fas fa-paint-brush"></i>
              </div>
              <div>
@@ -176,7 +176,7 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
                   {LOGO_ICONS.map(icon => (
                     <button key={icon} type="button"
                       onClick={() => setFormData({ ...formData, software_logo: icon })}
-                      className={`h-12 rounded-xl border flex items-center justify-center text-lg transition ${formData.software_logo === icon ? `bg-${themeColor}-600 text-white border-transparent shadow-lg shadow-${themeColor}-100` : 'bg-slate-50 border-slate-100 text-slate-500 hover:bg-slate-100'}`}
+                      className={`h-12 rounded-xl border flex items-center justify-center text-lg transition ${formData.software_logo === icon ? `bg-primary-600 text-white border-transparent shadow-lg shadow-primary-100` : 'bg-slate-50 border-slate-100 text-slate-500 hover:bg-slate-100'}`}
                       title={icon}
                     >
                       <i className={`fas ${icon}`}></i>
@@ -247,7 +247,7 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
               </div>
           </div>
           <div className="p-8 border-t border-slate-50 flex justify-end">
-            <button type="submit" disabled={saving} className={`px-10 py-4 bg-${themeColor}-600 text-white rounded-2xl font-bold shadow-lg shadow-${themeColor}-100 transition disabled:opacity-50`}>
+            <button type="submit" disabled={saving} className={`px-10 py-4 bg-primary-600 text-white rounded-2xl font-bold shadow-lg shadow-primary-100 transition disabled:opacity-50`}>
               {saving ? <i className="fas fa-spinner animate-spin"></i> : 'Save Settings'}
             </button>
           </div>
@@ -316,8 +316,8 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
 
         {/* License */}
         <div className="bg-white rounded-[32px] border border-slate-100 shadow-sm overflow-hidden">
-           <div className="p-8 border-b border-slate-100 flex items-center gap-4 bg-indigo-50/20">
-              <div className="w-12 h-12 bg-white rounded-2xl flex items-center justify-center text-indigo-600 shadow-sm border border-indigo-100">
+           <div className="p-8 border-b border-slate-100 flex items-center gap-4 bg-primary-50/20">
+              <div className="w-12 h-12 bg-white rounded-2xl flex items-center justify-center text-primary-600 shadow-sm border border-primary-100">
                  <i className="fas fa-fingerprint"></i>
               </div>
               <div>
@@ -337,7 +337,7 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
                           try { await navigator.clipboard.writeText(settings.system_id || ''); toast.success('System ID copied'); }
                           catch { toast.error('Copy failed'); }
                         }}
-                        className="ml-3 text-slate-400 hover:text-indigo-600"
+                        className="ml-3 text-slate-400 hover:text-primary-600"
                         title="Copy"
                       >
                         <i className="fas fa-copy"></i>
@@ -354,7 +354,7 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
                  <label className="text-xs font-bold text-slate-500">Apply New Signed License Key</label>
                  <textarea
                    rows={4}
-                   className="w-full p-4 bg-slate-50 border border-slate-200 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-mono text-xs"
+                   className="w-full p-4 bg-slate-50 border border-slate-200 rounded-2xl outline-none focus:ring-2 focus:ring-primary-500 font-mono text-xs"
                    placeholder="Paste new signed key here..."
                    value={newKey}
                    onChange={e => setNewKey(e.target.value)}
@@ -362,7 +362,7 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
                  <button
                    onClick={handleApplyLicense}
                    disabled={activating || !newKey}
-                   className="w-full py-4 bg-indigo-600 text-white rounded-2xl font-bold hover:bg-indigo-700 transition disabled:opacity-50"
+                   className="w-full py-4 bg-primary-600 text-white rounded-2xl font-bold hover:bg-primary-700 transition disabled:opacity-50"
                  >
                    {activating ? <i className="fas fa-spinner animate-spin"></i> : 'Verify & Activate Key'}
                  </button>
@@ -374,7 +374,7 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
       <div className="space-y-8">
         <div className="bg-white p-8 rounded-[32px] border border-slate-100 shadow-sm">
             <div className="flex items-center gap-4 mb-6">
-                <div className={`w-10 h-10 bg-${themeColor}-50 text-${themeColor}-600 rounded-xl flex items-center justify-center`}>
+                <div className={`w-10 h-10 bg-primary-50 text-primary-600 rounded-xl flex items-center justify-center`}>
                     <i className="fas fa-user-tag"></i>
                 </div>
                 <div>
@@ -387,7 +387,7 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
             </p>
             <button
                 onClick={() => onNavigate?.('roles')}
-                className="w-full py-3 bg-slate-50 text-indigo-600 rounded-2xl font-bold text-xs hover:bg-indigo-50 transition border border-indigo-100"
+                className="w-full py-3 bg-slate-50 text-primary-600 rounded-2xl font-bold text-xs hover:bg-primary-50 transition border border-primary-100"
             >
                 Configure Global Roles
             </button>

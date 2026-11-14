@@ -1,11 +1,11 @@
 
 import React, { useState } from 'react';
 import { apiService } from '../api.ts';
-import { User } from '../types.ts';
+import type { Session } from '../lib/permissions.ts';
 import ForgotPasswordModal from './ForgotPasswordModal.tsx';
 
 interface LoginProps {
-  onLogin: (user: User) => void;
+  onLogin: (session: Session) => void;
   softwareName: string;
   themeColor?: string;
   logoIcon?: string;
@@ -24,8 +24,7 @@ const Login: React.FC<LoginProps> = ({ onLogin, softwareName, themeColor = 'indi
     setError('');
     setLoading(true);
     try {
-      const user = await apiService.login(username, password);
-      onLogin(user);
+      onLogin(await apiService.login(username.trim(), password));
     } catch (err: any) {
       setError(err.message || 'Authentication failed.');
     } finally {
@@ -36,14 +35,14 @@ const Login: React.FC<LoginProps> = ({ onLogin, softwareName, themeColor = 'indi
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
       <div className="max-w-md w-full bg-white rounded-3xl shadow-xl shadow-slate-200 overflow-hidden animate-fadeIn border border-slate-100">
-        <div className={`bg-${themeColor}-600 p-10 text-white text-center relative overflow-hidden`}>
+        <div className={`bg-primary-600 p-10 text-white text-center relative overflow-hidden`}>
           <div className="absolute top-0 left-0 w-full h-full bg-[radial-gradient(circle_at_top_right,_var(--tw-gradient-stops))] from-white/10 to-transparent"></div>
           <div className="relative z-10">
             <div className="w-16 h-16 bg-white/20 rounded-2xl flex items-center justify-center mx-auto mb-4 backdrop-blur-md border border-white/20">
               <i className={`fas ${logoIcon} text-3xl`}></i>
             </div>
             <h2 className="text-2xl font-bold poppins">{softwareName}</h2>
-            <p className={`text-${themeColor}-100 text-sm mt-1 opacity-80`}>{description}</p>
+            <p className={`text-primary-100 text-sm mt-1 opacity-80`}>{description}</p>
           </div>
         </div>
         
@@ -66,7 +65,7 @@ const Login: React.FC<LoginProps> = ({ onLogin, softwareName, themeColor = 'indi
                 <input 
                   type="text" 
                   required
-                  className={`w-full pl-12 pr-4 py-3.5 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-${themeColor}-500 outline-none transition font-medium`}
+                  className={`w-full pl-12 pr-4 py-3.5 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none transition font-medium`}
                   placeholder="admin"
                   value={username}
                   onChange={e => setUsername(e.target.value)}
@@ -81,7 +80,7 @@ const Login: React.FC<LoginProps> = ({ onLogin, softwareName, themeColor = 'indi
                 <input 
                   type="password" 
                   required
-                  className={`w-full pl-12 pr-4 py-3.5 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-${themeColor}-500 outline-none transition font-medium`}
+                  className={`w-full pl-12 pr-4 py-3.5 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none transition font-medium`}
                   placeholder="••••••••"
                   value={password}
                   onChange={e => setPassword(e.target.value)}
@@ -92,7 +91,7 @@ const Login: React.FC<LoginProps> = ({ onLogin, softwareName, themeColor = 'indi
             <button 
               type="submit" 
               disabled={loading}
-              className={`w-full py-4 bg-${themeColor}-600 hover:bg-${themeColor}-700 text-white rounded-2xl font-bold transition shadow-lg shadow-${themeColor}-100 flex items-center justify-center gap-3 disabled:opacity-50`}
+              className={`w-full py-4 bg-primary-600 hover:bg-primary-700 text-white rounded-2xl font-bold transition shadow-lg shadow-primary-100 flex items-center justify-center gap-3 disabled:opacity-50`}
             >
               {loading ? <i className="fas fa-spinner animate-spin"></i> : <><i className="fas fa-sign-in-alt"></i> <span>Sign In to Dashboard</span></>}
             </button>
@@ -102,7 +101,7 @@ const Login: React.FC<LoginProps> = ({ onLogin, softwareName, themeColor = 'indi
             <button
               type="button"
               onClick={() => setShowForgot(true)}
-              className={`text-xs font-bold text-${themeColor}-600 hover:underline`}
+              className={`text-xs font-bold text-primary-600 hover:underline`}
             >
               Forgot password?
             </button>

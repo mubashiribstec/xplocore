@@ -155,7 +155,7 @@ const RoleManagement: React.FC = () => {
       {/* Page Header */}
       <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-center justify-between gap-6">
         <div className="flex items-center gap-6 text-center md:text-left">
-          <div className="w-16 h-16 bg-indigo-50 rounded-2xl flex items-center justify-center text-indigo-600 text-3xl border border-indigo-100">
+          <div className="w-16 h-16 bg-primary-50 rounded-2xl flex items-center justify-center text-primary-600 text-3xl border border-primary-100">
             <i className="fas fa-user-tag"></i>
           </div>
           <div>
@@ -165,7 +165,7 @@ const RoleManagement: React.FC = () => {
         </div>
         <button 
           onClick={handleCreate}
-          className="px-6 py-3 bg-indigo-600 text-white rounded-2xl font-bold text-sm hover:bg-indigo-700 shadow-lg shadow-indigo-100 transition flex items-center gap-2"
+          className="px-6 py-3 bg-primary-600 text-white rounded-2xl font-bold text-sm hover:bg-primary-700 shadow-lg shadow-primary-100 transition flex items-center gap-2"
         >
           <i className="fas fa-plus"></i> Define Custom Role
         </button>
@@ -214,7 +214,7 @@ const RoleManagement: React.FC = () => {
               <div className="grid grid-cols-2 gap-3 mt-6">
                 <button 
                   onClick={() => handleEdit(role)}
-                  className="py-3 bg-indigo-50 text-indigo-600 rounded-xl text-xs font-bold hover:bg-indigo-100 transition flex items-center justify-center gap-2"
+                  className="py-3 bg-primary-50 text-primary-600 rounded-xl text-xs font-bold hover:bg-primary-100 transition flex items-center justify-center gap-2"
                 >
                   <i className="fas fa-sliders-h"></i> Configure
                 </button>
@@ -255,13 +255,13 @@ const RoleManagement: React.FC = () => {
                 {/* Identity Column */}
                 <div className="space-y-6 lg:col-span-1">
                   <div className="space-y-4">
-                    <h4 className="text-[10px] font-bold text-indigo-500 uppercase tracking-[0.2em] mb-4">Identity & Visuals</h4>
+                    <h4 className="text-[10px] font-bold text-primary-500 uppercase tracking-[0.2em] mb-4">Identity & Visuals</h4>
                     <div className="space-y-1">
                       <label className="text-xs font-bold text-slate-500 ml-1">Display Label</label>
                       <input 
                         required 
                         type="text" 
-                        className="w-full px-5 py-4 bg-slate-50 border border-slate-100 rounded-2xl focus:ring-2 focus:ring-indigo-500 outline-none font-bold" 
+                        className="w-full px-5 py-4 bg-slate-50 border border-slate-100 rounded-2xl focus:ring-2 focus:ring-primary-500 outline-none font-bold" 
                         value={formData.label} 
                         onChange={e => setFormData({...formData, label: e.target.value})} 
                         placeholder="e.g. Regional Manager"
@@ -299,7 +299,7 @@ const RoleManagement: React.FC = () => {
                 {/* Permissions Column */}
                 <div className="lg:col-span-2 space-y-8">
                   <div className="flex items-center justify-between">
-                    <h4 className="text-[10px] font-bold text-indigo-500 uppercase tracking-[0.2em]">Module Permission Matrix</h4>
+                    <h4 className="text-[10px] font-bold text-primary-500 uppercase tracking-[0.2em]">Module Permission Matrix</h4>
                     <p className="text-[10px] font-bold text-slate-400">
                       <span className="text-slate-700">{formData.permissions.length}</span> selected
                     </p>
@@ -324,7 +324,7 @@ const RoleManagement: React.FC = () => {
                       <div key={group} className="space-y-4">
                         <div className="flex items-center justify-between pb-2 border-b border-slate-50">
                           <div className="flex items-center gap-2">
-                            <span className="w-1.5 h-4 bg-indigo-500 rounded-full"></span>
+                            <span className="w-1.5 h-4 bg-primary-500 rounded-full"></span>
                             <h5 className="text-[11px] font-black text-slate-800 tracking-wider uppercase">{group}</h5>
                             <span className="text-[9px] font-bold text-slate-400">
                               {groupKeys.filter(k => formData.permissions.includes(k)).length}/{groupKeys.length}
@@ -333,7 +333,7 @@ const RoleManagement: React.FC = () => {
                           <button
                             type="button"
                             onClick={toggleAll}
-                            className="text-[9px] font-black uppercase tracking-widest text-indigo-500 hover:text-indigo-700"
+                            className="text-[9px] font-black uppercase tracking-widest text-primary-500 hover:text-primary-700"
                           >
                             {allChecked ? 'Clear all' : (noneChecked ? 'Select all' : 'Select rest')}
                           </button>
@@ -342,8 +342,8 @@ const RoleManagement: React.FC = () => {
                           {perms.map((p: any) => {
                             const isChecked = formData.permissions.includes(p.key);
                             return (
-                              <label key={p.key} className={`flex items-start gap-3 p-3 rounded-2xl border transition cursor-pointer group ${isChecked ? 'bg-indigo-50/30 border-indigo-100' : 'bg-white border-transparent hover:bg-slate-50'}`}>
-                                <div className={`mt-0.5 w-5 h-5 rounded-md border-2 flex items-center justify-center transition ${isChecked ? 'bg-indigo-600 border-indigo-600' : 'bg-white border-slate-200 group-hover:border-indigo-300'}`}>
+                              <label key={p.key} className={`flex items-start gap-3 p-3 rounded-2xl border transition cursor-pointer group ${isChecked ? 'bg-primary-50/30 border-primary-100' : 'bg-white border-transparent hover:bg-slate-50'}`}>
+                                <div className={`mt-0.5 w-5 h-5 rounded-md border-2 flex items-center justify-center transition ${isChecked ? 'bg-primary-600 border-primary-600' : 'bg-white border-slate-200 group-hover:border-primary-300'}`}>
                                   <input 
                                     type="checkbox" 
                                     className="hidden" 
@@ -353,7 +353,7 @@ const RoleManagement: React.FC = () => {
                                   {isChecked && <i className="fas fa-check text-[10px] text-white"></i>}
                                 </div>
                                 <div>
-                                  <p className={`text-xs font-bold transition ${isChecked ? 'text-indigo-900' : 'text-slate-700'}`}>{p.label}</p>
+                                  <p className={`text-xs font-bold transition ${isChecked ? 'text-primary-900' : 'text-slate-700'}`}>{p.label}</p>
                                   <p className="text-[10px] text-slate-400 mt-0.5 leading-tight">{p.desc}</p>
                                 </div>
                               </label>
@@ -377,7 +377,7 @@ const RoleManagement: React.FC = () => {
                 </button>
                 <button 
                   type="submit" 
-                  className="flex-[2] py-4 bg-indigo-600 text-white rounded-3xl font-bold shadow-xl shadow-indigo-200 hover:bg-indigo-700 transition transform active:scale-95"
+                  className="flex-[2] py-4 bg-primary-600 text-white rounded-3xl font-bold shadow-xl shadow-primary-200 hover:bg-primary-700 transition transform active:scale-95"
                 >
                   Commit Role Configuration
                 </button>

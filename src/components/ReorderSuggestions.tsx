@@ -91,7 +91,7 @@ const ReorderSuggestions: React.FC<Props> = ({ items, suppliers, settings, theme
     <div className="space-y-6 animate-fadeIn">
       <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div className="flex items-center gap-6">
-          <div className={`w-16 h-16 bg-${themeColor}-50 text-${themeColor}-600 rounded-2xl flex items-center justify-center text-3xl border border-${themeColor}-100`}>
+          <div className={`w-16 h-16 bg-primary-50 text-primary-600 rounded-2xl flex items-center justify-center text-3xl border border-primary-100`}>
             <i className="fas fa-cart-plus"></i>
           </div>
           <div>
@@ -144,7 +144,7 @@ const ReorderSuggestions: React.FC<Props> = ({ items, suppliers, settings, theme
                     <span className="text-slate-300"> / {s.threshold}</span>
                   </td>
                   <td className="px-6 py-4 text-right text-xs font-bold text-rose-600">{s.shortBy}</td>
-                  <td className="px-6 py-4 text-right text-xs font-bold text-indigo-600">{s.suggestedQty}</td>
+                  <td className="px-6 py-4 text-right text-xs font-bold text-primary-600">{s.suggestedQty}</td>
                   <td className="px-6 py-4 text-xs font-medium text-slate-600">
                     {s.topSupplier
                       ? (suppliers.find(sup => sup.name === s.topSupplier)?.name || s.topSupplier)
@@ -159,7 +159,7 @@ const ReorderSuggestions: React.FC<Props> = ({ items, suppliers, settings, theme
                   <td className="px-6 py-4 text-center">
                     <button
                       onClick={() => handleCreate(s)}
-                      className={`px-3 py-1.5 bg-${themeColor}-600 text-white rounded-lg text-[10px] font-bold uppercase tracking-wider hover:bg-${themeColor}-700 transition`}
+                      className={`px-3 py-1.5 bg-primary-600 text-white rounded-lg text-[10px] font-bold uppercase tracking-wider hover:bg-primary-700 transition`}
                     >
                       <i className="fas fa-plus mr-1"></i> Create PO
                     </button>

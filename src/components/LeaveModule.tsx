@@ -300,7 +300,7 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, allUsers = [], e
           )}
           <button
             onClick={() => handleOpenModal()}
-            className="px-8 py-4 bg-indigo-600 text-white rounded-2xl font-bold hover:bg-indigo-700 shadow-lg shadow-indigo-100 transition"
+            className="px-8 py-4 bg-primary-600 text-white rounded-2xl font-bold hover:bg-primary-700 shadow-lg shadow-primary-100 transition"
           >
             Apply for Leave
           </button>
@@ -335,8 +335,8 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, allUsers = [], e
           <p className="text-[10px] text-slate-400 font-bold uppercase">Decision tracking & history</p>
         </div>
         {isManagement && selected.size > 0 && (
-          <div className="px-6 py-3 bg-indigo-50/40 border-b border-indigo-100 flex items-center justify-between">
-            <p className="text-xs font-bold text-indigo-700">
+          <div className="px-6 py-3 bg-primary-50/40 border-b border-primary-100 flex items-center justify-between">
+            <p className="text-xs font-bold text-primary-700">
               <i className="fas fa-check-circle mr-2"></i>{selected.size} selected
             </p>
             <div className="flex gap-2">
@@ -375,13 +375,13 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, allUsers = [], e
                 const d = daysBetween(sanitizeDate(leave.start_date), sanitizeDate(leave.end_date));
 
                 return (
-                  <tr key={leave.id} className={`hover:bg-slate-50 transition ${selected.has(leave.id) ? 'bg-indigo-50/30' : ''}`}>
+                  <tr key={leave.id} className={`hover:bg-slate-50 transition ${selected.has(leave.id) ? 'bg-primary-50/30' : ''}`}>
                     {isManagement && (
                       <td className="pl-6 pr-2 py-4">
                         {canApprove ? (
                           <input
                             type="checkbox"
-                            className="accent-indigo-600"
+                            className="accent-primary-600"
                             checked={selected.has(leave.id)}
                             onChange={() => toggleSelect(leave.id)}
                           />
@@ -471,7 +471,7 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, allUsers = [], e
               </div>
               {!editingLeave && (
                 <div className="text-[10px] text-slate-500 font-bold">
-                  {days > 0 ? <>Requesting <span className="text-indigo-600">{days}</span> day(s) — <span className="text-emerald-600">{currentBalance.remaining}</span> {formData.leave_type.toLowerCase()} day(s) remaining.</> : 'Pick start & end dates.'}
+                  {days > 0 ? <>Requesting <span className="text-primary-600">{days}</span> day(s) — <span className="text-emerald-600">{currentBalance.remaining}</span> {formData.leave_type.toLowerCase()} day(s) remaining.</> : 'Pick start & end dates.'}
                 </div>
               )}
               <div className="space-y-1">
@@ -480,7 +480,7 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, allUsers = [], e
               </div>
               <div className="flex gap-4 pt-4">
                 <button type="button" onClick={() => setIsModalOpen(false)} className="flex-1 py-4 bg-slate-100 text-slate-600 rounded-2xl font-bold">Cancel</button>
-                <button type="submit" disabled={submitting} className="flex-1 py-4 bg-indigo-600 text-white rounded-2xl font-bold shadow-lg shadow-indigo-100 transition disabled:opacity-50">
+                <button type="submit" disabled={submitting} className="flex-1 py-4 bg-primary-600 text-white rounded-2xl font-bold shadow-lg shadow-primary-100 transition disabled:opacity-50">
                   {submitting ? <i className="fas fa-spinner animate-spin"></i> : (editingLeave ? 'Update Record' : 'Submit Application')}
                 </button>
               </div>
@@ -623,7 +623,7 @@ const AllocateLeavesModal: React.FC<AllocateLeavesModalProps> = ({
 
         <div className="flex gap-3 pt-2">
           <button type="button" onClick={onClose} className="flex-1 py-3 bg-slate-100 text-slate-600 rounded-2xl font-bold">Cancel</button>
-          <button type="submit" disabled={busy} className="flex-1 py-3 bg-indigo-600 text-white rounded-2xl font-bold disabled:opacity-50">
+          <button type="submit" disabled={busy} className="flex-1 py-3 bg-primary-600 text-white rounded-2xl font-bold disabled:opacity-50">
             {busy ? <i className="fas fa-spinner animate-spin"></i> : 'Save allotments'}
           </button>
         </div>

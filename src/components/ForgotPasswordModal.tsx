@@ -41,7 +41,7 @@ const ForgotPasswordModal: React.FC<Props> = ({ onClose }) => {
             Check your inbox. The link is valid for 1 hour. If you don't receive an email,
             ask an administrator to reset your password manually.
           </p>
-          <button onClick={onClose} className="w-full py-3 bg-indigo-600 text-white rounded-2xl font-bold">
+          <button onClick={onClose} className="w-full py-3 bg-primary-600 text-white rounded-2xl font-bold">
             Done
           </button>
         </div>
@@ -61,7 +61,7 @@ const ForgotPasswordModal: React.FC<Props> = ({ onClose }) => {
           </div>
           <div className="flex gap-3">
             <button type="button" onClick={onClose} className="flex-1 py-3 bg-slate-100 text-slate-600 rounded-2xl font-bold">Cancel</button>
-            <button type="submit" disabled={busy} className="flex-1 py-3 bg-indigo-600 text-white rounded-2xl font-bold disabled:opacity-50">
+            <button type="submit" disabled={busy} className="flex-1 py-3 bg-primary-600 text-white rounded-2xl font-bold disabled:opacity-50">
               {busy ? <i className="fas fa-spinner animate-spin"></i> : 'Send reset link'}
             </button>
           </div>

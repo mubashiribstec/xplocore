@@ -1,385 +1,270 @@
-
 import {
-  User, Role, Department, SystemSettings, PersonalBudget, Employee,
-  AttendanceRecord, LeaveRequest, Notification, AuditLogEntry, LeaveBalance,
-  SystemInfo
+  User, Role, Department, SystemSettings, PersonalBudget, AttendanceRecord, LeaveRequest,
+  Notification, AuditLogEntry, LeaveBalance, SystemInfo, Holiday, Shift, Announcement,
+  LookupOption, EmployeeDocument, PayrollPreview, AttendanceSummary
 } from './types.ts';
-import { dbService } from './db.ts';
+import type { Session } from './lib/permissions.ts';
+import { datetimeLocal } from './lib/dates.ts';
 
 const API_BASE = '/api';
+const TOKEN_KEY = 'smartstock_token';
+// Tables whose id is a meaningful key typed by an admin (see server NATURAL_KEY_TABLES).
+const NATURAL_KEY = new Set(['roles', 'holidays', 'shifts', 'lookup_options']);
 
-const getToken = () => localStorage.getItem('smartstock_token');
+const getToken = () => localStorage.getItem(TOKEN_KEY);
+export const hasToken = () => !!getToken();
 
-const getHeaders = (): Record<string, string> => {
-  const token = getToken();
-  const userStr = localStorage.getItem('smartstock_user');
-  const user = userStr ? JSON.parse(userStr) : null;
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'x-user-id': user?.id || 'SYSTEM'
-  };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  return headers;
-};
+export class ApiError extends Error {
+  constructor(message: string, public status: number, public code?: string) { super(message); }
+}
 
-// Track whether we've already dispatched a forced-logout to avoid loops.
 let unauthorizedHandled = false;
-
 const handleUnauthorized = () => {
   if (unauthorizedHandled) return;
   unauthorizedHandled = true;
-  localStorage.removeItem('smartstock_token');
-  localStorage.removeItem('smartstock_user');
-  // Notify the app to drop to the login screen without a hard reload.
+  localStorage.removeItem(TOKEN_KEY);
   window.dispatchEvent(new CustomEvent('smartstock:session-expired'));
 };
 
-const parseResponse = async (res: Response) => {
-  if (res.status === 401 && getToken()) {
-    handleUnauthorized();
-    throw new Error('Session expired. Please log in again.');
+interface RequestOptions { body?: unknown; form?: FormData; auth?: boolean; blob?: boolean }
+
+/** Single entry point for every call: adds the token, parses errors, handles expiry. */
+async function request<T = any>(method: string, path: string, opts: RequestOptions = {}): Promise<T> {
+  const headers: Record<string, string> = {};
+  const token = getToken();
+  if (token && opts.auth !== false) headers.Authorization = `Bearer ${token}`;
+  let body: BodyInit | undefined;
+  if (opts.form) body = opts.form;
+  else if (opts.body !== undefined) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(opts.body); }
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/${path}`, { method, headers, body });
+  } catch {
+    throw new ApiError('Cannot reach the server. Check your connection and try again.', 0);
   }
   if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `Request failed (${res.status})`);
+    const err = await res.json().catch(() => ({} as any));
+    if (res.status === 401 && token && opts.auth !== false) {
+      handleUnauthorized();
+      throw new ApiError(err.error || 'Session expired. Please log in again.', 401);
+    }
+    if (err.code === 'PASSWORD_CHANGE_REQUIRED') window.dispatchEvent(new CustomEvent('smartstock:password-change-required'));
+    throw new ApiError(err.error || `Request failed (${res.status})`, res.status, err.code);
   }
+  if (opts.blob) return (await res.blob()) as unknown as T;
   return res.json();
+}
+
+const saveBlob = (blob: Blob, filename: string) => {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 };
 
+const enc = encodeURIComponent;
+const qs = (params: Record<string, unknown>) => {
+  const p = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== '') p.set(k, String(v)); });
+  const s = p.toString();
+  return s ? `?${s}` : '';
+};
+
+// Lookups change rarely; cache them so every form does not refetch the table.
+let lookupCache: Promise<LookupOption[]> | null = null;
+
 export const apiService = {
-  // --- Auth ---
-  async login(username: string, password: string): Promise<User> {
-    const response = await fetch(`${API_BASE}/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password })
-    });
-    if (!response.ok) {
-      const err = await response.json().catch(() => ({}));
-      throw new Error(err.error || 'Login failed');
-    }
-    const { token, user } = await response.json();
-    localStorage.setItem('smartstock_token', token);
-    localStorage.setItem('smartstock_user', JSON.stringify(user));
+  // ------------------------------------------------------------------ session
+  async login(username: string, password: string): Promise<Session> {
+    const { token } = await request('POST', 'login', { body: { username, password }, auth: false });
+    localStorage.setItem(TOKEN_KEY, token);
     unauthorizedHandled = false;
-    await dbService.saveUser(user).catch(() => {});
-    return user;
+    return this.getSession();
   },
-
   async logout() {
-    // Best-effort: ask the server to bump our token_version so anyone
-    // holding a stolen copy of this JWT can't keep using it. We still
-    // clear local state even if the call fails (offline, server down).
-    const token = getToken();
-    if (token) {
-      try {
-        await fetch(`${API_BASE}/logout`, { method: 'POST', headers: getHeaders() });
-      } catch (_) { /* swallow */ }
-    }
-    localStorage.removeItem('smartstock_token');
-    localStorage.removeItem('smartstock_user');
+    if (getToken()) { try { await request('POST', 'logout'); } catch { /* offline: clear locally anyway */ } }
+    localStorage.removeItem(TOKEN_KEY);
     unauthorizedHandled = false;
+    lookupCache = null;
+  },
+  getSession(): Promise<Session> { return request('GET', 'me'); },
+  updateMe(patch: Partial<Pick<User, 'full_name' | 'email'>>): Promise<Session> { return request('POST', 'me', { body: patch }); },
+  async refreshToken() {
+    const { token } = await request('POST', 'refresh');
+    localStorage.setItem(TOKEN_KEY, token);
+  },
+  async changePassword(currentPassword: string, newPassword: string) {
+    const r = await request('POST', 'users/change-password', { body: { currentPassword, newPassword } });
+    if (r?.token) localStorage.setItem(TOKEN_KEY, r.token);
+  },
+  forgotPassword(username: string, email: string) {
+    return request('POST', 'forgot-password', { body: { username, email }, auth: false }).catch(() => ({}));
+  },
+  resetPassword(token: string, newPassword: string) {
+    return request('POST', 'reset-password', { body: { token, newPassword }, auth: false });
   },
 
-  async getMe(): Promise<User> {
-    const res = await fetch(`${API_BASE}/me`, { headers: getHeaders() });
-    const { user } = await parseResponse(res);
-    localStorage.setItem('smartstock_user', JSON.stringify(user));
-    return user;
+  // ------------------------------------------------------------------ settings
+  getSettings(): Promise<SystemSettings> { return request('GET', 'settings'); },
+  async updateSettings(s: Partial<SystemSettings>): Promise<SystemSettings> {
+    return (await request('POST', 'settings', { body: s })).settings;
   },
-  async updateMe(patch: Partial<Pick<User, 'full_name' | 'email'>>) {
-    return this.post('me', patch);
+  async activateLicense(license_key: string): Promise<SystemSettings> {
+    return (await request('POST', 'license/activate', { body: { license_key } })).settings;
   },
+  getSystemInfo(): Promise<SystemInfo> { return request('GET', 'system-info'); },
+  testSmtp(to: string) { return request('POST', 'smtp/test', { body: { to } }); },
+  factoryReset(password: string) { return request('POST', 'admin/factory-reset', { body: { password, confirm: 'RESET' } }); },
 
-  async refreshToken(): Promise<string> {
-    const res = await fetch(`${API_BASE}/refresh`, {
-      method: 'POST',
-      headers: getHeaders()
-    });
-    const { token } = await parseResponse(res);
-    localStorage.setItem('smartstock_token', token);
-    return token;
-  },
-
-  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
-    // Server bumps token_version after a successful change and hands back a
-    // fresh token so the current tab doesn't immediately get logged out by
-    // its own invalidation.
-    const r = await this.post('users/change-password', { currentPassword, newPassword });
-    if (r?.token) localStorage.setItem('smartstock_token', r.token);
-  },
-
-  async initDatabase(force: boolean = false): Promise<{ success: boolean }> {
-    await dbService.init();
-    if (force) {
-      await dbService.clearAllData();
-      const res = await fetch(`${API_BASE}/init-db`, { method: 'POST', headers: getHeaders() });
-      if (!res.ok) throw new Error('Cloud wipe failed');
-    }
-    return { success: true };
-  },
-
-  async getSettings(): Promise<SystemSettings> {
-    try {
-      const res = await fetch(`${API_BASE}/settings`);
-      if (!res.ok) return dbService.getSettings();
-      const settings = await res.json();
-      dbService.saveSettings(settings).catch(() => {});
-      return settings;
-    } catch (e) {
-      return dbService.getSettings();
-    }
-  },
-
-  async updateSettings(s: Partial<SystemSettings>) {
-    const res = await fetch(`${API_BASE}/settings`, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(s)
-    });
-    return parseResponse(res);
-  },
-
-  async get<T>(path: string): Promise<T[]> {
-    const res = await fetch(`${API_BASE}/${path}`, { headers: getHeaders() });
-    if (res.status === 401 && getToken()) { handleUnauthorized(); throw new Error('Session expired'); }
-    if (!res.ok) throw new Error(`Communication failure: ${path}`);
-    const result = await res.json();
+  // ------------------------------------------------------------------ generic data
+  async get<T>(path: string, params: Record<string, unknown> = {}): Promise<T[]> {
+    const result = await request('GET', `${path}${qs(params)}`);
     return Array.isArray(result) ? result : (result.data || []);
   },
-
-  async getPaginated<T>(path: string, page = 1, limit = 50, search = '', status = ''): Promise<{ data: T[]; total: number; page: number; limit: number }> {
-    const params = new URLSearchParams({ page: String(page), limit: String(limit) });
-    if (search) params.set('search', search);
-    if (status) params.set('status', status);
-    const res = await fetch(`${API_BASE}/${path}?${params}`, { headers: getHeaders() });
-    if (res.status === 401 && getToken()) { handleUnauthorized(); throw new Error('Session expired'); }
-    if (!res.ok) throw new Error(`Communication failure: ${path}`);
-    return res.json();
+  getPaginated<T>(path: string, page = 1, limit = 50, params: Record<string, unknown> = {}): Promise<{ data: T[]; total: number; page: number; limit: number }> {
+    return request('GET', `${path}${qs({ page, limit, ...params })}`);
   },
-
-  async post(path: string, data: any): Promise<any> {
-    const res = await fetch(`${API_BASE}/${path}`, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(data)
-    });
-    return parseResponse(res);
+  /** Create a record. The server assigns the id (except for admin-keyed tables). */
+  create(path: string, data: any): Promise<{ id: string; warning?: string }> { return request('POST', path, { body: data }); },
+  /** Change only the fields given; everything else on the record is kept. */
+  update(path: string, id: string | number, data: any): Promise<{ id: string; warning?: string }> {
+    return request('PUT', `${path}/${enc(String(id))}`, { body: data });
   },
-
-  async del(path: string, id: string | number): Promise<any> {
-    const res = await fetch(`${API_BASE}/${path}/${id}`, {
-      method: 'DELETE',
-      headers: getHeaders()
-    });
-    return parseResponse(res);
-  },
-
-  async exportCsv(module: string): Promise<void> {
-    const res = await fetch(`${API_BASE}/${module}/export`, { headers: getHeaders() });
-    if (!res.ok) throw new Error(`Export failed for ${module}`);
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${module}_export.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  },
-
-  // --- HR & Accounts ---
-  async getRoles(): Promise<Role[]> { return this.get('roles'); },
-  async getNotifications(_uid: string): Promise<Notification[]> { return this.get('notifications'); },
-  async createNotification(n: any) { return this.post('notifications', n); },
-  async markNotificationsAsRead(ids: number[]) { return this.post('notifications/read', { ids }); },
-  async getAttendance(): Promise<AttendanceRecord[]> { return this.get('attendance'); },
-  async saveAttendance(r: AttendanceRecord) { return this.post('attendance', r); },
-  async getLeaveRequests(): Promise<LeaveRequest[]> { return this.get('leave_requests'); },
-  async saveLeaveRequest(l: LeaveRequest) { return this.post('leave_requests', l); },
-  async deleteLeaveRequest(id: string) { return this.del('leave_requests', id); },
-  async getUsers(): Promise<User[]> { return this.get('users'); },
-  async saveUser(user: User) { return this.post('users', user); },
-  async deleteUser(id: string) { return this.del('users', id); },
-  async saveEmployee(emp: Employee) { return this.post('employees', emp); },
-
-  // --- Audit + leave balances ---
-  async getAuditLogs(filters: { table?: string; user?: string; action?: string; from?: string; to?: string; limit?: number } = {}): Promise<AuditLogEntry[]> {
-    const params = new URLSearchParams();
-    Object.entries(filters).forEach(([k, v]) => {
-      if (v !== undefined && v !== null && v !== '') params.set(k, String(v));
-    });
-    const qs = params.toString();
-    return this.get(`audit-logs${qs ? `?${qs}` : ''}`);
-  },
-  async getLeaveBalances(identityId: string, year?: number, kind: 'user' | 'employee' = 'user'): Promise<LeaveBalance[]> {
-    const y = year || new Date().getFullYear();
-    const qs = new URLSearchParams({ year: String(y) });
-    if (kind === 'employee') qs.set('kind', 'employee');
-    return this.get(`leave-balances/${encodeURIComponent(identityId)}?${qs}`);
-  },
-  async saveLeaveBalance(b: Omit<LeaveBalance, 'id'>) { return this.post('leave-balances', b); },
-  async getHolidays(): Promise<import('./types.ts').Holiday[]> { return this.get('holidays'); },
-  async getShifts(): Promise<import('./types.ts').Shift[]> { return this.get('shifts'); },
-  async getAnnouncements(): Promise<import('./types.ts').Announcement[]> { return this.get('announcements'); },
-  async getLookups(category?: string): Promise<import('./types.ts').LookupOption[]> {
-    const all = await this.get<import('./types.ts').LookupOption>('lookup_options');
-    const list = (all || []).filter(o => !!o.active || o.active === undefined as any);
-    const filtered = category ? list.filter(o => o.category === category) : list;
-    return filtered.sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
-  },
-
-  // --- Employee documents ---
-  async getEmployeeDocuments(empId: string): Promise<import('./types.ts').EmployeeDocument[]> {
-    return this.get(`employees/${encodeURIComponent(empId)}/documents`);
-  },
-  async uploadEmployeeDocument(empId: string, file: File, type = 'OTHER') {
-    const form = new FormData();
-    form.append('file', file);
-    form.append('type', type);
-    const token = getToken();
-    const res = await fetch(`${API_BASE}/employees/${encodeURIComponent(empId)}/documents`, {
-      method: 'POST',
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-      body: form
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || `Upload failed (${res.status})`);
+  del(path: string, id: string | number) { return request('DELETE', `${path}/${enc(String(id))}`); },
+  /** Save a form: update when it has an id (and is not flagged new), otherwise create. */
+  genericSave(endpoint: string, data: any, opts: { isNew?: boolean } = {}) {
+    const isNew = opts.isNew ?? !data?.id;
+    if (isNew) {
+      if (NATURAL_KEY.has(endpoint)) return this.create(endpoint, data);
+      const { id: _ignored, ...rest } = data || {};
+      return this.create(endpoint, rest);
     }
-    return res.json();
+    return this.update(endpoint, data.id, data);
   },
-  async downloadEmployeeDocument(docId: string, filename: string) {
-    const token = getToken();
-    const res = await fetch(`${API_BASE}/employee-documents/${encodeURIComponent(docId)}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined
-    });
-    if (!res.ok) throw new Error('Download failed');
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = filename;
-    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  },
-  async deleteEmployeeDocument(docId: string) {
-    return this.del('employee-documents', docId);
-  },
+  genericDelete(endpoint: string, id: any) { return this.del(endpoint, id); },
+  post(path: string, data: any) { return request('POST', path, { body: data }); },
 
-  // --- Item images ---
-  itemImageUrl(itemId: string, bust?: string | number) {
-    const v = bust ? `?v=${encodeURIComponent(bust)}` : '';
-    return `${API_BASE}/items/${encodeURIComponent(itemId)}/image${v}`;
-  },
-  async uploadItemImage(itemId: string, file: File): Promise<{ image: string }> {
-    const form = new FormData();
-    form.append('file', file);
-    const token = getToken();
-    const res = await fetch(`${API_BASE}/items/${encodeURIComponent(itemId)}/image`, {
-      method: 'POST',
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-      body: form
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || `Upload failed (${res.status})`);
-    }
-    return res.json();
-  },
-  async deleteItemImage(itemId: string) {
-    const res = await fetch(`${API_BASE}/items/${encodeURIComponent(itemId)}/image`, {
-      method: 'DELETE',
-      headers: getHeaders()
-    });
-    return parseResponse(res);
-  },
-
-  // --- Inventory & Infrastructure ---
-  async deleteItem(id: string) { return this.del('items', id); },
-  async deleteLicense(id: string | number) { return this.del('licenses', id); },
-  async getDepartments(): Promise<Department[]> { return this.get('departments'); },
-  async getBudgets(): Promise<PersonalBudget[]> { return this.get('budgets'); },
-  async saveBudget(budget: PersonalBudget) { return this.post('budgets', budget); },
-  async getGatePasses(): Promise<any[]> { return this.get('gate_passes'); },
-
-  async genericSave(endpoint: string, data: any) { return this.post(endpoint, data); },
-  async genericDelete(endpoint: string, id: any) { return this.del(endpoint, id); },
-
-  // --- Password reset (public) ---
-  async forgotPassword(username: string, email: string) {
-    const res = await fetch(`${API_BASE}/forgot-password`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, email })
-    });
-    return res.json().catch(() => ({}));
-  },
-  async resetPassword(token: string, newPassword: string) {
-    const res = await fetch(`${API_BASE}/reset-password`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token, newPassword })
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || 'Reset failed');
-    }
-    return res.json();
-  },
-
-  // --- Bulk import (admin) ---
-  // Accepts either raw CSV text (small JSON payload) or a File (CSV / Excel).
-  async importSpreadsheet(module: string, source: string | File): Promise<{ inserted: number; failed: number; errors: string[] }> {
-    if (typeof source === 'string') {
-      return this.post(`${module}/import`, { csv: source });
-    }
+  async exportCsv(module: string) { saveBlob(await request<Blob>('GET', `${module}/export`, { blob: true }), `${module}_export.csv`); },
+  importSpreadsheet(module: string, source: string | File): Promise<{ inserted: number; created: number; updated: number; failed: number; errors: string[]; ignored_columns: string[] }> {
+    if (typeof source === 'string') return request('POST', `${enc(module)}/import`, { body: { csv: source } });
     const form = new FormData();
     form.append('file', source);
-    const token = getToken();
-    const res = await fetch(`${API_BASE}/${encodeURIComponent(module)}/import`, {
-      method: 'POST',
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-      body: form
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || `Import failed (${res.status})`);
-    }
-    return res.json();
+    return request('POST', `${enc(module)}/import`, { form });
   },
-  // Back-compat alias.
-  async importCsv(module: string, csv: string) { return this.importSpreadsheet(module, csv); },
-
-  // --- JSON backup / restore ---
-  async downloadBackup(): Promise<void> {
-    const res = await fetch(`${API_BASE}/backup`, { headers: getHeaders() });
-    if (!res.ok) throw new Error('Backup failed');
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `smartstock-backup-${new Date().toISOString().split('T')[0]}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+  async downloadBackup() {
+    saveBlob(await request<Blob>('GET', 'backup', { blob: true }), `smartstock-backup-${new Date().toISOString().slice(0, 10)}.json`);
   },
-  async restoreBackup(backup: any, wipe = true) {
-    return this.post('restore', { backup, wipe });
+  restoreBackup(backup: any) { return request('POST', 'restore', { body: { backup } }); },
+
+  // ------------------------------------------------------------------ people
+  getUsers(): Promise<User[]> { return this.get('users'); },
+  /** Names and reporting lines of all accounts (no e-mail, no credentials). */
+  getDirectory(): Promise<User[]> { return this.get('directory'); },
+  createUser(user: Partial<User> & { password: string; base_salary?: number; employee_id?: string }): Promise<{ id: string; employee_id: string }> {
+    return request('POST', 'users', { body: user });
+  },
+  updateUser(id: string, patch: Partial<User> & { password?: string }) { return request('PUT', `users/${enc(id)}`, { body: patch }); },
+  deleteUser(id: string) { return this.del('users', id); },
+  adminResetUserPassword(userId: string): Promise<{ link: string; emailed: boolean; email: string | null; username: string }> {
+    return request('POST', `users/${enc(userId)}/reset-link`, { body: {} });
+  },
+  getRoles(): Promise<Role[]> { return this.get('roles'); },
+  getDepartments(): Promise<Department[]> { return this.get('departments'); },
+  getHolidays(): Promise<Holiday[]> { return this.get('holidays'); },
+  getShifts(): Promise<Shift[]> { return this.get('shifts'); },
+  getAnnouncements(): Promise<Announcement[]> { return this.get('announcements'); },
+  async getLookups(category?: string): Promise<LookupOption[]> {
+    if (!lookupCache) lookupCache = this.get<LookupOption>('lookup_options').catch(e => { lookupCache = null; throw e; });
+    const all = await lookupCache;
+    return all.filter(o => o.active !== false && (!category || o.category === category))
+      .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+  },
+  invalidateLookups() { lookupCache = null; },
+
+  // ------------------------------------------------------------------ attendance
+  getAttendance(params: { from?: string; to?: string } = {}): Promise<AttendanceRecord[]> { return this.get('attendance', params); },
+  checkIn(): Promise<{ id: string; date: string; check_in: string; status: string }> {
+    return request('POST', 'attendance/check-in', { body: { client_time: datetimeLocal() } });
+  },
+  checkOut(): Promise<{ id: string; check_out: string; minutes: number }> {
+    return request('POST', 'attendance/check-out', { body: { client_time: datetimeLocal() } });
+  },
+  getAttendanceSummary(month: string): Promise<AttendanceSummary> { return request('GET', `attendance/summary${qs({ month })}`); },
+  requestAttendanceDelete(attendance_id: string, reason: string) { return request('POST', 'attendance_delete_requests', { body: { attendance_id, reason } }); },
+  decideAttendanceDelete(id: string, status: 'APPROVED' | 'REJECTED') {
+    return request('POST', `attendance_delete_requests/${enc(id)}/decision`, { body: { status } });
   },
 
-  // --- System info + SMTP test (admin) ---
-  async getSystemInfo(): Promise<SystemInfo> {
-    const res = await fetch(`${API_BASE}/system-info`, { headers: getHeaders() });
-    return parseResponse(res);
+  // ------------------------------------------------------------------ leave
+  getLeaveRequests(): Promise<LeaveRequest[]> { return this.get('leave_requests'); },
+  createLeave(l: Partial<LeaveRequest>): Promise<{ id: string; days: number }> { return request('POST', 'leave_requests', { body: l }); },
+  updateLeave(id: string, l: Partial<LeaveRequest>): Promise<{ id: string; days: number }> { return request('PUT', `leave_requests/${enc(id)}`, { body: l }); },
+  decideLeave(id: string, status: 'APPROVED' | 'REJECTED' | 'CANCELLED') {
+    return request('POST', `leave_requests/${enc(id)}/decision`, { body: { status } });
   },
-  async testSmtp(to: string) { return this.post('smtp/test', { to }); },
+  deleteLeaveRequest(id: string) { return this.del('leave_requests', id); },
+  getLeaveBalances(identityId: string, year?: number, kind: 'user' | 'employee' = 'user'): Promise<LeaveBalance[]> {
+    return request('GET', `leave-balances/${enc(identityId)}${qs({ year, kind: kind === 'employee' ? 'employee' : undefined })}`);
+  },
+  allocateLeave(b: { user_id?: string | null; employee_id?: string | null; leave_type: string; year: number; total_days: number }) {
+    return request('POST', 'leave-balances', { body: b });
+  },
 
-  async clearReadNotifications() { return this.post('notifications/clear-read', {}); },
+  // ------------------------------------------------------------------ payroll
+  getPayrollPreview(month: string): Promise<PayrollPreview> { return request('GET', `payroll/preview${qs({ month })}`); },
+  paySalary(p: { employee_id: string; month: string; bonus?: number; deduction?: number; unpaid_days?: number; notes?: string }): Promise<{ id: string; amount_paid: number; pf_deduction: number; month_year: string }> {
+    return request('POST', 'salary_history', { body: p });
+  },
+  applyIncrement(employeeId: string, percent?: number): Promise<{ base_salary: number; previous: number; percent: number }> {
+    return request('POST', `employees/${enc(employeeId)}/increment`, { body: { percent } });
+  },
 
-  // --- Admin-initiated password reset (no SMTP required) ---
-  async adminResetUserPassword(userId: string): Promise<{ link: string; emailed: boolean; email: string | null; username: string }> {
-    return this.post(`users/${encodeURIComponent(userId)}/reset-link`, {});
+  // ------------------------------------------------------------------ inventory
+  getBudgets(): Promise<PersonalBudget[]> { return this.get('budgets'); },
+  receiveItem(id: string, body: { location?: string; serial?: string } = {}) { return request('POST', `items/${enc(id)}/receive`, { body }); },
+  assignItem(id: string, body: { employee_id?: string; assignedTo?: string; department?: string; location?: string; note?: string }) {
+    return request('POST', `items/${enc(id)}/assign`, { body });
+  },
+  returnItem(id: string, body: { status?: 'AVAILABLE' | 'BACKUP' | 'FAULTY'; note?: string } = {}) { return request('POST', `items/${enc(id)}/return`, { body }); },
+  disposeItem(id: string, body: { mode?: 'SOLD' | 'SCRAPPED'; salePrice?: number; buyerName?: string; buyerContact?: string; saleDate?: string; note?: string }) {
+    return request('POST', `items/${enc(id)}/dispose`, { body });
+  },
+  closeGatePass(id: string) { return request('POST', `gate_passes/${enc(id)}/close`, { body: {} }); },
+  itemImageUrl(itemId: string, bust?: string | number) {
+    return `${API_BASE}/items/${enc(itemId)}/image${bust ? `?v=${enc(String(bust))}` : ''}`;
+  },
+  fetchItemImage(itemId: string, bust?: string | number): Promise<Blob> {
+    return request<Blob>('GET', `items/${enc(itemId)}/image${bust ? `?v=${enc(String(bust))}` : ''}`, { blob: true });
+  },
+  uploadItemImage(itemId: string, file: File): Promise<{ image: string }> {
+    const form = new FormData();
+    form.append('file', file);
+    return request('POST', `items/${enc(itemId)}/image`, { form });
+  },
+  deleteItemImage(itemId: string) { return request('DELETE', `items/${enc(itemId)}/image`); },
+
+  // ------------------------------------------------------------------ documents
+  getEmployeeDocuments(empId: string): Promise<EmployeeDocument[]> { return this.get(`employees/${enc(empId)}/documents`); },
+  uploadEmployeeDocument(empId: string, file: File, type = 'OTHER') {
+    const form = new FormData();
+    form.append('type', type);
+    form.append('file', file);
+    return request('POST', `employees/${enc(empId)}/documents`, { form });
+  },
+  async downloadEmployeeDocument(docId: string, filename: string) {
+    saveBlob(await request<Blob>('GET', `employee-documents/${enc(docId)}`, { blob: true }), filename);
+  },
+  deleteEmployeeDocument(docId: string) { return this.del('employee-documents', docId); },
+
+  // ------------------------------------------------------------------ notifications / audit
+  getNotifications(): Promise<Notification[]> { return this.get('notifications'); },
+  async getUnreadCount(): Promise<number> { return (await request('GET', 'notifications/unread-count')).count; },
+  createNotification(n: { recipient_id: string; message: string; type?: string }) { return request('POST', 'notifications', { body: n }); },
+  markNotificationsAsRead(ids: number[]) { return request('POST', 'notifications/read', { body: { ids } }); },
+  clearReadNotifications() { return request('POST', 'notifications/clear-read', { body: {} }); },
+  getAuditLogs(filters: { table?: string; user?: string; action?: string; from?: string; to?: string; limit?: number; offset?: number } = {}): Promise<AuditLogEntry[]> {
+    return this.get('audit-logs', filters);
   }
 };

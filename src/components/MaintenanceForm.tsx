@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { InventoryItem, MaintenanceLog } from '../types.ts';
 import { apiService } from '../api.ts';
+import { SubmitButton } from './ui.tsx';
 
 const FALLBACK_ISSUE_TYPES = [
   'Hardware Failure', 'Physical Damage', 'Software Corruption', 'Screen Damage', 'Battery Issue'
@@ -12,9 +13,10 @@ interface MaintenanceFormProps {
   onSubmit: (log: any) => void;
   initialData?: any;
   currencySymbol?: string;
+  busy?: boolean;
 }
 
-const MaintenanceForm: React.FC<MaintenanceFormProps> = ({ items, onSubmit, initialData, currencySymbol = 'Rs.' }) => {
+const MaintenanceForm: React.FC<MaintenanceFormProps> = ({ items, onSubmit, initialData, currencySymbol = 'Rs.', busy }) => {
   const [issueTypes, setIssueTypes] = useState<string[]>(FALLBACK_ISSUE_TYPES);
   useEffect(() => {
     apiService.getLookups('ISSUE_TYPE').then(rows => {
@@ -33,12 +35,13 @@ const MaintenanceForm: React.FC<MaintenanceFormProps> = ({ items, onSubmit, init
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const { itemId, ...rest } = formData;
+    // The asset of an existing ticket is fixed; the server sets the id and start date.
     onSubmit({
-      ...formData,
+      ...rest,
+      ...(initialData?.id ? {} : { itemId }),
       cost: Number(formData.cost) || 0,
-      isRepairable: !!formData.isRepairable,
-      id: initialData?.id || `MNT-${Date.now()}`,
-      startDate: initialData?.startDate || new Date().toISOString().split('T')[0]
+      isRepairable: !!formData.isRepairable
     });
   };
 
@@ -48,7 +51,7 @@ const MaintenanceForm: React.FC<MaintenanceFormProps> = ({ items, onSubmit, init
         <div className="space-y-2">
           <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Asset Reference</label>
           <select
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500"
+            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
             value={formData.itemId}
             onChange={(e) => setFormData({ ...formData, itemId: e.target.value })}
             required
@@ -62,7 +65,7 @@ const MaintenanceForm: React.FC<MaintenanceFormProps> = ({ items, onSubmit, init
         <div className="space-y-2">
           <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Issue Category</label>
           <select
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500"
+            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
             value={formData.issueType}
             onChange={(e) => setFormData({ ...formData, issueType: e.target.value })}
           >
@@ -81,7 +84,7 @@ const MaintenanceForm: React.FC<MaintenanceFormProps> = ({ items, onSubmit, init
                <button
                   type="button"
                   onClick={() => setFormData({ ...formData, isRepairable: true, status: formData.status === 'SCRAPPED' ? 'OPEN' : formData.status })}
-                  className={`px-4 py-2 rounded-lg text-[10px] font-bold uppercase transition ${formData.isRepairable ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-600'}`}
+                  className={`px-4 py-2 rounded-lg text-[10px] font-bold uppercase transition ${formData.isRepairable ? 'bg-primary-600 text-white' : 'text-slate-400 hover:text-slate-600'}`}
                >
                   Repairable
                </button>
@@ -99,7 +102,7 @@ const MaintenanceForm: React.FC<MaintenanceFormProps> = ({ items, onSubmit, init
       <div className="space-y-2">
         <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Issue Description</label>
         <textarea
-          className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 min-h-[100px]"
+          className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500 min-h-[100px]"
           value={formData.description}
           onChange={(e) => setFormData({ ...formData, description: e.target.value })}
           placeholder="Describe the damage or fault..."
@@ -112,7 +115,7 @@ const MaintenanceForm: React.FC<MaintenanceFormProps> = ({ items, onSubmit, init
           <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Estimated Cost ({currencySymbol})</label>
           <input
             type="number"
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500"
+            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
             value={formData.cost}
             onChange={(e) => setFormData({ ...formData, cost: Number(e.target.value) })}
             min={0}
@@ -121,7 +124,7 @@ const MaintenanceForm: React.FC<MaintenanceFormProps> = ({ items, onSubmit, init
         <div className="space-y-2">
           <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Ticket Status</label>
           <select
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500"
+            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
             value={formData.status}
             onChange={(e) => setFormData({ ...formData, status: e.target.value as any })}
           >
@@ -134,10 +137,7 @@ const MaintenanceForm: React.FC<MaintenanceFormProps> = ({ items, onSubmit, init
       </div>
 
       <div className="pt-6 border-t border-slate-50">
-        <button type="submit" className={`w-full py-4 text-white rounded-2xl font-bold transition shadow-lg flex items-center justify-center gap-2 ${formData.isRepairable ? 'bg-indigo-600 hover:bg-indigo-700 shadow-indigo-100' : 'bg-rose-600 hover:bg-rose-700 shadow-rose-100'}`}>
-          <i className="fas fa-tools"></i>
-          <span>Save Log Entry</span>
-        </button>
+        <SubmitButton busy={busy} tone={formData.isRepairable ? 'primary' : 'danger'} icon="fa-tools">{initialData?.id ? 'Save ticket' : 'Open ticket'}</SubmitButton>
       </div>
     </form>
   );

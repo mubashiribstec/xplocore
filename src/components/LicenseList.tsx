@@ -66,7 +66,7 @@ const LicenseList: React.FC<LicenseListProps> = ({ licenses, suppliers, onAdd, o
             </button>
             <button
               onClick={onAdd}
-              className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 transition shadow-md shadow-indigo-100"
+              className="px-4 py-2 bg-primary-600 text-white rounded-xl text-xs font-bold hover:bg-primary-700 transition shadow-md shadow-primary-100"
             >
               <i className="fas fa-plus mr-2"></i>Add License
             </button>
@@ -101,7 +101,7 @@ const LicenseList: React.FC<LicenseListProps> = ({ licenses, suppliers, onAdd, o
                     <td className="px-6 py-4">
                       <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mb-1">
                         <div
-                          className={`h-full rounded-full ${pct > 90 ? 'bg-rose-500' : 'bg-indigo-500'}`}
+                          className={`h-full rounded-full ${pct > 90 ? 'bg-rose-500' : 'bg-primary-500'}`}
                           style={{ width: `${Math.min(100, pct)}%` }}
                         ></div>
                       </div>

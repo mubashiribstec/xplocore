@@ -19,7 +19,7 @@ const TYPES = [
 
 const TYPE_BADGE: Record<string, string> = {
   GENERAL: 'bg-slate-100 text-slate-600',
-  UPDATE:  'bg-indigo-50 text-indigo-600 border-indigo-100',
+  UPDATE:  'bg-primary-50 text-primary-600 border-primary-100',
   POLICY:  'bg-rose-50 text-rose-600 border-rose-100',
   EVENT:   'bg-emerald-50 text-emerald-600 border-emerald-100'
 };
@@ -150,7 +150,7 @@ const AnnouncementsBoard: React.FC<Props> = ({ currentUser, themeColor = 'indigo
     <div className="space-y-6 animate-fadeIn">
       <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div className="flex items-center gap-6">
-          <div className={`w-16 h-16 bg-${themeColor}-50 text-${themeColor}-600 rounded-2xl flex items-center justify-center text-3xl border border-${themeColor}-100`}>
+          <div className={`w-16 h-16 bg-primary-50 text-primary-600 rounded-2xl flex items-center justify-center text-3xl border border-primary-100`}>
             <i className="fas fa-bullhorn"></i>
           </div>
           <div>
@@ -170,7 +170,7 @@ const AnnouncementsBoard: React.FC<Props> = ({ currentUser, themeColor = 'indigo
           {canWrite && (
             <button
               onClick={() => setEditing(emptyForm())}
-              className={`px-5 py-2.5 bg-${themeColor}-600 text-white rounded-xl text-xs font-bold hover:bg-${themeColor}-700 transition`}
+              className={`px-5 py-2.5 bg-primary-600 text-white rounded-xl text-xs font-bold hover:bg-primary-700 transition`}
             >
               <i className="fas fa-plus mr-2"></i> New announcement
             </button>
@@ -220,7 +220,7 @@ const AnnouncementsBoard: React.FC<Props> = ({ currentUser, themeColor = 'indigo
                       <button onClick={() => togglePin(a)} className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-100" title={a.pinned ? 'Unpin' : 'Pin to top'}>
                         <i className="fas fa-thumbtack text-xs"></i>
                       </button>
-                      <button onClick={() => setEditing({ ...a, expires_at: a.expires_at ? String(a.expires_at).slice(0, 10) : '' })} className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 hover:bg-indigo-100" title="Edit">
+                      <button onClick={() => setEditing({ ...a, expires_at: a.expires_at ? String(a.expires_at).slice(0, 10) : '' })} className="w-8 h-8 rounded-lg bg-primary-50 text-primary-600 hover:bg-primary-100" title="Edit">
                         <i className="fas fa-edit text-xs"></i>
                       </button>
                       <button onClick={() => handleDelete(a)} className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100" title="Delete">
@@ -312,7 +312,7 @@ const AnnouncementsBoard: React.FC<Props> = ({ currentUser, themeColor = 'indigo
             </label>
             <div className="flex gap-3 pt-2">
               <button type="button" onClick={() => setEditing(null)} className="flex-1 py-3 bg-slate-100 text-slate-600 rounded-2xl font-bold">Cancel</button>
-              <button type="submit" disabled={busy} className="flex-1 py-3 bg-indigo-600 text-white rounded-2xl font-bold disabled:opacity-50">
+              <button type="submit" disabled={busy} className="flex-1 py-3 bg-primary-600 text-white rounded-2xl font-bold disabled:opacity-50">
                 {busy ? <i className="fas fa-spinner animate-spin"></i> : (editing.id ? 'Update' : 'Post announcement')}
               </button>
             </div>

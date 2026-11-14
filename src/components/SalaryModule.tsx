@@ -298,10 +298,10 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ employees, currentUser, set
     <div className="space-y-8 animate-fadeIn">
       <div className="flex justify-center mb-6">
         <div className="bg-white p-1 rounded-2xl border border-slate-200 shadow-sm flex">
-          <button onClick={() => setActiveTab('payouts')} className={`px-8 py-3 rounded-xl font-bold text-sm transition ${activeTab === 'payouts' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-100' : 'text-slate-400 hover:text-slate-600'}`}>
+          <button onClick={() => setActiveTab('payouts')} className={`px-8 py-3 rounded-xl font-bold text-sm transition ${activeTab === 'payouts' ? 'bg-primary-600 text-white shadow-lg shadow-primary-100' : 'text-slate-400 hover:text-slate-600'}`}>
             <i className="fas fa-hand-holding-usd mr-2"></i> Monthly Payouts
           </button>
-          <button onClick={() => setActiveTab('history')} className={`px-8 py-3 rounded-xl font-bold text-sm transition ${activeTab === 'history' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-100' : 'text-slate-400 hover:text-slate-600'}`}>
+          <button onClick={() => setActiveTab('history')} className={`px-8 py-3 rounded-xl font-bold text-sm transition ${activeTab === 'history' ? 'bg-primary-600 text-white shadow-lg shadow-primary-100' : 'text-slate-400 hover:text-slate-600'}`}>
             <i className="fas fa-history mr-2"></i> Salary History
           </button>
         </div>
@@ -345,7 +345,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ employees, currentUser, set
                     <tr key={emp.id} className="hover:bg-slate-50/50 transition">
                       <td className="px-8 py-4">
                         <div className="flex items-center gap-3">
-                          <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-white shadow-sm ${info.isAnniversaryAlert ? 'bg-amber-500' : 'bg-indigo-500'}`}>
+                          <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-white shadow-sm ${info.isAnniversaryAlert ? 'bg-amber-500' : 'bg-primary-500'}`}>
                              {info.isAnniversaryAlert ? <i className="fas fa-gift"></i> : emp.name.charAt(0)}
                           </div>
                           <div>
@@ -380,7 +380,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ employees, currentUser, set
                           />
                         </div>
                       </td>
-                      <td className="px-8 py-4 text-sm font-black text-indigo-600 text-right">
+                      <td className="px-8 py-4 text-sm font-black text-primary-600 text-right">
                         {fmt(info.net + (Number(getAdj(emp.id).bonus) || 0) - (Number(getAdj(emp.id).deduction) || 0))}
                       </td>
                       <td className="px-8 py-4 text-sm font-bold text-emerald-600 text-right">{fmt(info.totalPF)}</td>
@@ -389,7 +389,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ employees, currentUser, set
                           <button
                             onClick={() => handleProcessPayout(emp)}
                             disabled={processing === emp.id || info.alreadyPaidThisMonth}
-                            className="px-3 py-1.5 bg-indigo-50 text-indigo-600 rounded-lg text-[10px] font-bold border border-indigo-100 hover:bg-indigo-600 hover:text-white transition disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="px-3 py-1.5 bg-primary-50 text-primary-600 rounded-lg text-[10px] font-bold border border-primary-100 hover:bg-primary-600 hover:text-white transition disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             {processing === emp.id ? <i className="fas fa-spinner animate-spin"></i> : 'Process Payout'}
                           </button>
@@ -442,7 +442,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ employees, currentUser, set
                   <td className="px-8 py-4 text-center">
                     <button
                       onClick={() => { setSlipFor(h); printSlip(h); }}
-                      className="text-indigo-600 hover:underline font-bold"
+                      className="text-primary-600 hover:underline font-bold"
                     >
                       <i className="fas fa-print mr-1"></i> Print
                     </button>
@@ -466,7 +466,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ employees, currentUser, set
                   name="base"
                   type="number"
                   step="1000"
-                  className="w-full px-5 py-4 bg-slate-50 border border-slate-100 rounded-2xl font-bold text-2xl text-indigo-600"
+                  className="w-full px-5 py-4 bg-slate-50 border border-slate-100 rounded-2xl font-bold text-2xl text-primary-600"
                   defaultValue={adjustingEmp.base_salary}
                   required
                  />
@@ -475,7 +475,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ employees, currentUser, set
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-4 bg-indigo-600 text-white rounded-2xl font-bold shadow-lg shadow-indigo-100 transition disabled:opacity-50"
+                className="w-full py-4 bg-primary-600 text-white rounded-2xl font-bold shadow-lg shadow-primary-100 transition disabled:opacity-50"
               >
                 {loading ? <i className="fas fa-spinner animate-spin"></i> : 'Apply Increment'}
               </button>

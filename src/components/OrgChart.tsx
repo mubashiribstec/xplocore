@@ -141,7 +141,7 @@ const OrgChart: React.FC<OrgChartProps> = ({ employees, allUsers, themeColor = '
     <div className="space-y-6 animate-fadeIn">
       <div className="flex items-center justify-between bg-white p-8 rounded-3xl border border-slate-100 shadow-sm gap-4">
         <div className="flex items-center gap-6">
-          <div className={`w-16 h-16 bg-${themeColor}-50 rounded-2xl flex items-center justify-center text-${themeColor}-600 text-3xl border border-${themeColor}-100`}>
+          <div className={`w-16 h-16 bg-primary-50 rounded-2xl flex items-center justify-center text-primary-600 text-3xl border border-primary-100`}>
             <i className="fas fa-sitemap"></i>
           </div>
           <div>
@@ -207,13 +207,13 @@ const Branch: React.FC<{ node: Node; depth: number; themeColor: string; alwaysEx
         ) : (
           <span className="w-6" />
         )}
-        <div className={`w-9 h-9 rounded-xl bg-${themeColor}-50 text-${themeColor}-600 border border-${themeColor}-100 flex items-center justify-center font-bold text-xs`}>
+        <div className={`w-9 h-9 rounded-xl bg-primary-50 text-primary-600 border border-primary-100 flex items-center justify-center font-bold text-xs`}>
           {initials(node.name)}
         </div>
         <div className="flex-1">
           <div className="flex items-center gap-2">
             <p className="text-sm font-bold text-slate-800">{node.name}</p>
-            <span className={`text-[9px] font-bold uppercase tracking-widest px-1.5 py-0.5 rounded bg-${themeColor}-50 text-${themeColor}-600 border border-${themeColor}-100`}>{node.role}</span>
+            <span className={`text-[9px] font-bold uppercase tracking-widest px-1.5 py-0.5 rounded bg-primary-50 text-primary-600 border border-primary-100`}>{node.role}</span>
             {!node.isAccount && (
               <span className="text-[9px] font-bold uppercase tracking-widest px-1.5 py-0.5 rounded bg-amber-50 text-amber-600 border border-amber-100">No account</span>
             )}

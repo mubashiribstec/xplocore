@@ -79,7 +79,7 @@ const AuditLogViewer: React.FC<AuditLogViewerProps> = ({ currentUser, onJump }) 
           <input type="date" value={filters.from} onChange={e => setFilters({ ...filters, from: e.target.value })} className="px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl text-sm" />
           <input type="date" value={filters.to} onChange={e => setFilters({ ...filters, to: e.target.value })} className="px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl text-sm" />
           <div className="flex gap-2">
-            <button onClick={fetchEntries} disabled={loading} className="flex-1 px-4 py-3 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 disabled:opacity-50">
+            <button onClick={fetchEntries} disabled={loading} className="flex-1 px-4 py-3 bg-primary-600 text-white rounded-xl text-xs font-bold hover:bg-primary-700 disabled:opacity-50">
               {loading ? <i className="fas fa-spinner animate-spin"></i> : 'Apply'}
             </button>
             <button onClick={exportCsv} className="px-4 py-3 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold hover:bg-emerald-600 hover:text-white transition" title="Export CSV">
@@ -119,7 +119,7 @@ const AuditLogViewer: React.FC<AuditLogViewerProps> = ({ currentUser, onJump }) 
                     {canJump ? (
                       <button
                         onClick={() => onJump!(targetTab)}
-                        className="text-indigo-600 hover:underline font-bold"
+                        className="text-primary-600 hover:underline font-bold"
                         title={`Open ${e.table_name}`}
                       >
                         {e.table_name}

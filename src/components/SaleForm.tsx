@@ -1,109 +1,61 @@
-
 import React, { useState } from 'react';
-import { InventoryItem, ItemStatus } from '../types.ts';
+import { InventoryItem } from '../types.ts';
+import { todayYmd } from '../lib/dates.ts';
+import { useAsyncAction } from '../lib/useAsyncAction.ts';
+import { Field, SubmitButton, inputCls, money } from './ui.tsx';
+
+export interface DisposeBody { mode: 'SOLD' | 'SCRAPPED'; salePrice?: number; buyerName?: string; buyerContact?: string; saleDate?: string; note?: string }
 
 interface SaleFormProps {
-    item?: InventoryItem; // The item being sold
-    onSubmit: (data: any) => void;
-    currencySymbol?: string;
+  item?: InventoryItem;
+  onSubmit: (body: DisposeBody) => Promise<unknown>;
+  currencySymbol?: string;
 }
 
+/** Sell or scrap an asset. Both are final: the asset leaves the register. */
 const SaleForm: React.FC<SaleFormProps> = ({ item, onSubmit, currencySymbol = 'Rs.' }) => {
-    const [formData, setFormData] = useState({
-        salePrice: '',
-        buyerName: '',
-        buyerContact: '',
-        notes: '',
-        saleDate: new Date().toISOString().split('T')[0]
-    });
+  const [mode, setMode] = useState<'SOLD' | 'SCRAPPED'>('SOLD');
+  const [f, setF] = useState({ salePrice: '', buyerName: '', buyerContact: '', note: '', saleDate: todayYmd() });
 
-    const handleSubmit = (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!item) return;
+  const [submit, busy] = useAsyncAction(async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!item) return;
+    const what = mode === 'SOLD' ? `Sell "${item.name}" to ${f.buyerName} for ${money(f.salePrice, currencySymbol)}?` : `Scrap "${item.name}"?`;
+    if (!window.confirm(`${what}\n\nThis removes it from the asset register and cannot be undone.`)) return;
+    await onSubmit(mode === 'SOLD'
+      ? { mode, salePrice: Number(f.salePrice) || 0, buyerName: f.buyerName.trim(), buyerContact: f.buyerContact.trim(), saleDate: f.saleDate, note: f.note }
+      : { mode, note: f.note });
+  });
 
-        // Construct the data to pass back
-        const saleData = {
-            ...item,
-            status: ItemStatus.SOLD,
-            salePrice: parseFloat(formData.salePrice),
-            buyerName: formData.buyerName,
-            buyerContact: formData.buyerContact,
-            saleDate: formData.saleDate,
-            notes: formData.notes
-        };
-        onSubmit(saleData);
-    };
+  if (!item) return <p className="text-sm text-slate-500">No asset selected.</p>;
 
-    if (!item) return <div>No item selected for sale.</div>;
-
-    return (
-        <form onSubmit={handleSubmit} className="space-y-6">
-            <div className="p-4 bg-amber-50 rounded-2xl border border-amber-100 mb-6">
-                <h4 className="font-bold text-amber-800 text-sm mb-1">Selling Asset: {item.name}</h4>
-                <p className="text-xs text-amber-600">Serial: {item.serial} | Current Status: {item.status}</p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-6">
-                <div className="space-y-2">
-                    <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Sale Price ({currencySymbol})</label>
-                    <input
-                        type="number"
-                        required
-                        className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-amber-500 font-black text-xl text-amber-600"
-                        value={formData.salePrice}
-                        onChange={e => setFormData({ ...formData, salePrice: e.target.value })}
-                        placeholder="0.00"
-                    />
-                </div>
-                <div className="space-y-2">
-                    <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Sale Date</label>
-                    <input
-                        type="date"
-                        required
-                        className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-amber-500 font-bold"
-                        value={formData.saleDate}
-                        onChange={e => setFormData({ ...formData, saleDate: e.target.value })}
-                    />
-                </div>
-            </div>
-
-            <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Buyer Name</label>
-                <input
-                    required
-                    className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-amber-500 font-bold"
-                    value={formData.buyerName}
-                    onChange={e => setFormData({ ...formData, buyerName: e.target.value })}
-                    placeholder="Company or Person Name"
-                />
-            </div>
-
-            <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Buyer Contact / Details</label>
-                <input
-                    className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-amber-500 font-bold"
-                    value={formData.buyerContact}
-                    onChange={e => setFormData({ ...formData, buyerContact: e.target.value })}
-                    placeholder="Phone, Address, etc."
-                />
-            </div>
-
-            <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Notes</label>
-                <textarea
-                    className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-amber-500 font-bold min-h-[100px]"
-                    value={formData.notes}
-                    onChange={e => setFormData({ ...formData, notes: e.target.value })}
-                    placeholder="Reason for sale, conditions..."
-                />
-            </div>
-
-            <button type="submit" className="w-full py-5 bg-amber-600 text-white rounded-[2rem] font-bold shadow-xl shadow-amber-100 hover:bg-amber-700 transition flex items-center justify-center gap-2 text-lg">
-                <i className="fas fa-hand-holding-usd"></i>
-                Confirm Sale
-            </button>
-        </form>
-    );
+  return (
+    <form onSubmit={submit} className="space-y-5">
+      <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 text-sm">
+        <p className="font-bold text-slate-800">{item.name}</p>
+        <p className="text-xs text-slate-500">{item.id}{item.serial ? ` · ${item.serial}` : ''} · bought for {money(item.cost, currencySymbol)}{item.assignedTo ? ` · currently with ${item.assignedTo}` : ''}</p>
+      </div>
+      <div className="flex gap-2 bg-slate-100 p-1 rounded-xl w-fit">
+        {(['SOLD', 'SCRAPPED'] as const).map(m => (
+          <button key={m} type="button" onClick={() => setMode(m)} className={`px-5 py-2 rounded-lg text-xs font-bold uppercase transition ${mode === m ? (m === 'SOLD' ? 'bg-primary-600 text-white' : 'bg-rose-600 text-white') : 'text-slate-500'}`}>
+            {m === 'SOLD' ? 'Sell' : 'Scrap'}
+          </button>
+        ))}
+      </div>
+      {mode === 'SOLD' && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <Field label={`Sale price (${currencySymbol})`}><input required type="number" min={0} step="0.01" className={inputCls} value={f.salePrice} onChange={e => setF({ ...f, salePrice: e.target.value })} /></Field>
+          <Field label="Sale date"><input required type="date" max={todayYmd()} className={inputCls} value={f.saleDate} onChange={e => setF({ ...f, saleDate: e.target.value })} /></Field>
+          <Field label="Buyer name"><input required maxLength={255} className={inputCls} value={f.buyerName} onChange={e => setF({ ...f, buyerName: e.target.value })} /></Field>
+          <Field label="Buyer contact"><input maxLength={255} className={inputCls} value={f.buyerContact} onChange={e => setF({ ...f, buyerContact: e.target.value })} /></Field>
+        </div>
+      )}
+      <Field label="Note (optional)"><input maxLength={255} className={inputCls} value={f.note} onChange={e => setF({ ...f, note: e.target.value })} /></Field>
+      <SubmitButton busy={busy} tone={mode === 'SCRAPPED' ? 'danger' : 'primary'} icon={mode === 'SOLD' ? 'fa-tag' : 'fa-trash'}>
+        {mode === 'SOLD' ? 'Record sale' : 'Scrap asset'}
+      </SubmitButton>
+    </form>
+  );
 };
 
 export default SaleForm;

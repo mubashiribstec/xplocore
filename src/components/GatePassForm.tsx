@@ -1,140 +1,68 @@
-
 import React, { useState } from 'react';
-import { InventoryItem, GatePassRecord, GatePassType } from '../types';
+import { InventoryItem, GatePassRecord } from '../types.ts';
+import { todayYmd, toYmd } from '../lib/dates.ts';
+import { Field, SubmitButton, inputCls } from './ui.tsx';
 
 interface GatePassFormProps {
-    items: InventoryItem[];
-    onSubmit: (data: GatePassRecord) => void;
-    initialData?: GatePassRecord;
+  items: InventoryItem[];
+  onSubmit: (data: Partial<GatePassRecord>) => void;
+  initialData?: GatePassRecord;
+  busy?: boolean;
 }
 
-const GatePassForm: React.FC<GatePassFormProps> = ({ items, onSubmit, initialData }) => {
-    const [formData, setFormData] = useState<Partial<GatePassRecord>>({
-        type: initialData?.type || 'OUT',
-        itemId: initialData?.itemId || '',
-        personName: initialData?.personName || '',
-        reason: initialData?.reason || '',
-        contact: initialData?.contact || '',
-        date: initialData?.date || new Date().toISOString().split('T')[0],
-        time: initialData?.time || new Date().toTimeString().slice(0, 5),
-        status: initialData?.status || 'OPEN'
-    });
+const nowHm = () => new Date().toTimeString().slice(0, 5);
 
-    const selectedItem = items.find(i => i.id === formData.itemId);
+/** OUT: an asset leaves the premises. IN: it comes back (closes the open OUT pass). */
+const GatePassForm: React.FC<GatePassFormProps> = ({ items, onSubmit, initialData, busy }) => {
+  const editing = !!initialData?.id;
+  const [f, setF] = useState({
+    type: initialData?.type || 'OUT',
+    itemId: initialData?.itemId || '',
+    personName: initialData?.personName || '',
+    contact: initialData?.contact || '',
+    reason: initialData?.reason || '',
+    date: toYmd(initialData?.date) || todayYmd(),
+    time: initialData?.time || nowHm(),
+    expectedReturn: toYmd(initialData?.expectedReturn) || ''
+  });
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
 
-    const handleSubmit = (e: React.FormEvent) => {
-        e.preventDefault();
-        const fullData: GatePassRecord = {
-            id: initialData?.id || `GP-${Date.now()}`,
-            itemId: formData.itemId || '',
-            itemName: selectedItem?.name || 'Unknown Item',
-            type: formData.type as GatePassType,
-            personName: formData.personName || '',
-            contact: formData.contact || '',
-            reason: formData.reason || '',
-            date: formData.date || '',
-            time: formData.time || '',
-            status: (formData.status as 'OPEN' | 'CLOSED') || 'OPEN'
-        };
-        onSubmit(fullData);
-    };
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const base = { personName: f.personName.trim(), contact: f.contact.trim(), reason: f.reason.trim(), date: f.date, time: f.time, expectedReturn: (f.expectedReturn || null) as any };
+    // The asset and direction of an existing pass cannot change.
+    onSubmit(editing ? base : { ...base, type: f.type as GatePassRecord['type'], itemId: f.itemId });
+  };
 
-    return (
-        <form onSubmit={handleSubmit} className="space-y-6">
-            <div className="grid grid-cols-2 gap-6">
-                <div className="space-y-2">
-                    <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Pass Type</label>
-                    <div className="flex bg-slate-100 p-1 rounded-xl">
-                        <button
-                            type="button"
-                            onClick={() => setFormData({ ...formData, type: 'OUT' })}
-                            className={`flex-1 py-3 rounded-lg text-sm font-bold transition ${formData.type === 'OUT' ? 'bg-white shadow-md text-slate-800' : 'text-slate-400 hover:text-slate-600'}`}
-                        >
-                            Generic Gate Pass (OUT)
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setFormData({ ...formData, type: 'IN' })}
-                            className={`flex-1 py-3 rounded-lg text-sm font-bold transition ${formData.type === 'IN' ? 'bg-white shadow-md text-slate-800' : 'text-slate-400 hover:text-slate-600'}`}
-                        >
-                            Return/Inward (IN)
-                        </button>
-                    </div>
-                </div>
-                <div className="space-y-2">
-                    <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Date & Time</label>
-                    <div className="flex gap-2">
-                        <input
-                            type="date"
-                            required
-                            className="flex-1 px-4 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-bold"
-                            value={formData.date}
-                            onChange={e => setFormData({ ...formData, date: e.target.value })}
-                        />
-                        <input
-                            type="time"
-                            required
-                            className="w-32 px-4 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-bold"
-                            value={formData.time}
-                            onChange={e => setFormData({ ...formData, time: e.target.value })}
-                        />
-                    </div>
-                </div>
-            </div>
-
-            <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Select Asset</label>
-                <select
-                    required
-                    className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-bold"
-                    value={formData.itemId}
-                    onChange={e => setFormData({ ...formData, itemId: e.target.value })}
-                >
-                    <option value="">-- Choose Item --</option>
-                    {items.map(i => (
-                        <option key={i.id} value={i.id}>{i.name} (SN: {i.serial})</option>
-                    ))}
-                </select>
-            </div>
-
-            <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Person / Carrier Name</label>
-                <input
-                    required
-                    className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-bold"
-                    value={formData.personName}
-                    onChange={e => setFormData({ ...formData, personName: e.target.value })}
-                    placeholder="Who is taking/bringing the item?"
-                />
-            </div>
-
-            <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Contact Details</label>
-                <input
-                    className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-bold"
-                    value={formData.contact || ''}
-                    onChange={e => setFormData({ ...formData, contact: e.target.value })}
-                    placeholder="Phone or ID number"
-                />
-            </div>
-
-            <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Reason / Purpose</label>
-                <textarea
-                    required
-                    className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-bold min-h-[80px]"
-                    value={formData.reason}
-                    onChange={e => setFormData({ ...formData, reason: e.target.value })}
-                    placeholder="e.g. Repair, Field Use, Demo..."
-                />
-            </div>
-
-            <button type="submit" className="w-full py-5 bg-indigo-600 text-white rounded-[2rem] font-bold shadow-xl shadow-indigo-100 hover:bg-indigo-700 transition flex items-center justify-center gap-2 text-lg">
-                <i className="fas fa-ticket-alt"></i>
-                Generate Gate Pass
+  return (
+    <form onSubmit={handleSubmit} className="space-y-5">
+      {!editing && (
+        <div className="flex gap-2 bg-slate-100 p-1 rounded-xl w-fit">
+          {(['OUT', 'IN'] as const).map(t => (
+            <button key={t} type="button" onClick={() => setF({ ...f, type: t })} className={`px-5 py-2 rounded-lg text-xs font-bold uppercase transition ${f.type === t ? 'bg-primary-600 text-white' : 'text-slate-500'}`}>
+              <i className={`fas ${t === 'OUT' ? 'fa-arrow-right-from-bracket' : 'fa-arrow-right-to-bracket'} mr-2`}></i>{t === 'OUT' ? 'Going out' : 'Coming in'}
             </button>
-        </form>
-    );
+          ))}
+        </div>
+      )}
+      <Field label="Asset">
+        <select required disabled={editing} className={inputCls} value={f.itemId} onChange={set('itemId')}>
+          <option value="">— Choose asset —</option>
+          {editing && !items.some(i => i.id === f.itemId) && <option value={f.itemId}>{initialData?.itemName}</option>}
+          {items.map(i => <option key={i.id} value={i.id}>{i.name}{i.serial ? ` · ${i.serial}` : ''} ({i.id})</option>)}
+        </select>
+      </Field>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <Field label={f.type === 'OUT' ? 'Taken by' : 'Brought by'}><input required maxLength={100} className={inputCls} value={f.personName} onChange={set('personName')} /></Field>
+        <Field label="Contact"><input maxLength={100} className={inputCls} value={f.contact} onChange={set('contact')} /></Field>
+        <Field label="Date"><input required type="date" className={inputCls} value={f.date} onChange={set('date')} /></Field>
+        <Field label="Time"><input type="time" className={inputCls} value={f.time} onChange={set('time')} /></Field>
+        {f.type === 'OUT' && <Field label="Expected back"><input type="date" min={f.date} className={inputCls} value={f.expectedReturn} onChange={set('expectedReturn')} /></Field>}
+      </div>
+      <Field label="Reason"><textarea required rows={2} className={inputCls} value={f.reason} onChange={set('reason')} /></Field>
+      <SubmitButton busy={busy} icon="fa-ticket-alt">{editing ? 'Save changes' : 'Issue gate pass'}</SubmitButton>
+    </form>
+  );
 };
 
 export default GatePassForm;

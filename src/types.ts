@@ -11,7 +11,8 @@ export interface User {
   id: string;
   username: string;
   password?: string;
-  role: UserRole;
+  /** A built-in role id or any custom role created in Role Management. */
+  role: UserRole | string;
   full_name: string;
   department: string;
   email?: string;
@@ -23,6 +24,8 @@ export interface User {
   designation?: string;
   shift_start_time?: string;
   shift_id?: string | null;
+  /** Linked staff record (set by the server). */
+  employee_id?: string | null;
 }
 
 export interface AuditLogEntry {
@@ -32,6 +35,8 @@ export interface AuditLogEntry {
   table_name: string;
   record_id: string;
   timestamp: string;
+  details?: string | null;
+  user_name?: string | null;
 }
 
 export interface LeaveBalance {
@@ -42,6 +47,9 @@ export interface LeaveBalance {
   year: number;
   total_days: number;
   used_days: number;
+  /** Days in requests that are still waiting for a decision. */
+  pending_days?: number;
+  remaining_days?: number;
 }
 
 export interface Role {
@@ -50,6 +58,8 @@ export interface Role {
   description: string;
   permissions: string;
   color?: string;
+  /** Whose HR data the role can see: everyone, own department, own team or only itself. */
+  scope?: DataScope;
 }
 
 export interface Employee {
@@ -64,6 +74,9 @@ export interface Employee {
   is_active?: boolean;
   base_salary?: number;
   probation_months?: number;
+  /** Login linked to this staff record, if the person has one. */
+  user_id?: string | null;
+  last_increment_date?: string | null;
 }
 
 export interface SalaryHistory {
@@ -75,6 +88,11 @@ export interface SalaryHistory {
   bonus: number;
   payment_date: string;
   month_year: string;
+  deduction?: number;
+  base_salary?: number;
+  unpaid_days?: number;
+  notes?: string | null;
+  paid_by?: string;
 }
 
 export interface AttendanceDeleteRequest {
@@ -84,6 +102,8 @@ export interface AttendanceDeleteRequest {
   reason: string;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   timestamp: string;
+  user_id?: string | null;
+  decided_by?: string | null;
 }
 
 export interface AttendanceRecord {
@@ -97,6 +117,7 @@ export interface AttendanceRecord {
   status: 'PRESENT' | 'LATE' | 'HALF-DAY' | 'ABSENT' | 'ON-LEAVE';
   location: string;
   logged_by?: string;
+  note?: string | null;
 }
 
 export interface LeaveRequest {
@@ -106,10 +127,16 @@ export interface LeaveRequest {
   username: string;
   start_date: string;
   end_date: string;
-  leave_type: 'VACATION' | 'SICK' | 'CASUAL' | 'OTHER';
+  /** A value from the LEAVE_TYPE lookup list. */
+  leave_type: string;
   reason: string;
-  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
   logged_by?: string;
+  /** Working days charged, computed by the server. */
+  days?: number;
+  decided_by?: string | null;
+  decided_at?: string | null;
+  created_at?: string | null;
 }
 
 export interface Holiday {
@@ -212,6 +239,7 @@ export interface GatePassRecord {
   time?: string;
   expectedReturn?: string;
   status: 'OPEN' | 'CLOSED';
+  returned_at?: string | null;
 }
 
 export interface InventoryItem {
@@ -247,6 +275,11 @@ export interface InventoryItem {
   kit_parent_id?: string | null;
   /** True when this item *is* the kit itself (parent row). */
   is_kit?: boolean;
+  /** Staff record the asset is assigned to (name is kept in assignedTo). */
+  assigned_employee_id?: string | null;
+  supplier?: string | null;
+  description?: string | null;
+  condition_status?: string | null;
 }
 
 export interface Movement {
@@ -258,6 +291,9 @@ export interface Movement {
   employee: string;
   department: string;
   status: string;
+  item_id?: string | null;
+  note?: string | null;
+  logged_by?: string | null;
 }
 
 export interface Supplier {
@@ -318,7 +354,14 @@ export interface SystemSettings {
   system_id?: string;
   license_key?: string;
   license_expiry?: string;
+  /** Computed by the server; the client never decodes the key itself. */
+  license_valid?: boolean;
+  license_reason?: string;
   is_db_connected?: boolean;
+  /** True once an admin has saved the organisation time zone. */
+  timezone_confirmed?: boolean;
+  /** Prefix for generated asset tags, e.g. IBS-AST-000123. */
+  id_prefix?: string;
   software_logo?: string;
   software_description?: string;
   min_checkout_hours?: number;
@@ -354,6 +397,9 @@ export interface SystemInfo {
   software_name?: string;
   license_expiry?: string;
   server_time: string;
+  table_count?: number;
+  db_version?: string;
+  schema_version?: number;
 }
 
 // Allowed Tailwind theme accent colors. Listed explicitly so the JIT compiler
@@ -363,32 +409,84 @@ export const THEME_COLORS = [
 ] as const;
 export type ThemeColor = typeof THEME_COLORS[number];
 
+export type DataScope = 'ALL' | 'DEPARTMENT' | 'TEAM' | 'SELF';
+export const DATA_SCOPES: { value: DataScope; label: string; desc: string }[] = [
+  { value: 'ALL', label: 'Everyone', desc: 'Sees and manages records of all staff' },
+  { value: 'DEPARTMENT', label: 'Own department', desc: 'Limited to people in the same department' },
+  { value: 'TEAM', label: 'Own team', desc: 'Limited to people who report to them' },
+  { value: 'SELF', label: 'Self only', desc: 'Only their own attendance, leave and profile' }
+];
+
+// Must match server/authz/permissions.js. "View" keys open a screen; the
+// manage / approve keys allow changing other people's records.
 export const PERMISSION_GROUPS = {
   'Human Resources': [
-    { key: 'hr.view', label: 'View Staff', desc: 'Access to staff directory' },
-    { key: 'hr.attendance', label: 'Attendance', desc: 'Manage check-ins/outs' },
-    { key: 'hr.leaves', label: 'Leaves', desc: 'Approve or reject leave requests' },
-    { key: 'hr.salaries', label: 'Payroll', desc: 'Manage salary increments' },
+    { key: 'hr.view', label: 'Staff directory', desc: 'Open the staff directory and org chart' },
+    { key: 'hr.employees.manage', label: 'Manage staff', desc: 'Add, edit and remove staff records and documents' },
+    { key: 'hr.attendance', label: 'Attendance', desc: 'Open attendance and check in / out' },
+    { key: 'hr.attendance.manage', label: 'Manage attendance', desc: 'Record or correct attendance for others, holidays and shifts' },
+    { key: 'hr.leaves', label: 'Leave', desc: 'Open leave and request time off' },
+    { key: 'hr.leaves.approve', label: 'Approve leave', desc: 'Approve or reject requests and set allowances' },
+    { key: 'hr.salaries', label: 'Payroll', desc: 'Run payroll, see salaries, apply increments' },
+    { key: 'hr.announce', label: 'Announcements', desc: 'Post and edit announcements' },
   ],
   'Inventory Control': [
-    { key: 'inv.view', label: 'View Stock', desc: 'Access to inventory ledger' },
-    { key: 'inv.move', label: 'Movements', desc: 'Track assignments & transfers' },
-    { key: 'inv.maintenance', label: 'Maintenance', desc: 'Manage faulty assets' },
-    { key: 'inv.procure', label: 'Procurement', desc: 'Register new purchases' },
-    { key: 'inv.budget', label: 'Budgets', desc: 'Manage departmental budgets' },
+    { key: 'inv.view', label: 'View stock', desc: 'Open the dashboard, asset register and kits' },
+    { key: 'inv.manage', label: 'Manage assets', desc: 'Add, edit, assign, return and dispose of assets' },
+    { key: 'inv.move', label: 'Movements', desc: 'Gate passes, assignments and the ledger' },
+    { key: 'inv.maintenance', label: 'Maintenance', desc: 'Log and resolve faulty assets' },
+    { key: 'inv.procure', label: 'Procurement', desc: 'Register purchases and reorders' },
+    { key: 'inv.budget', label: 'Budgets', desc: 'Manage budgets' },
   ],
   'Infrastructure': [
     { key: 'sys.suppliers', label: 'Vendors', desc: 'Manage supplier contacts' },
-    { key: 'sys.licenses', label: 'Software', desc: 'Manage product licenses' },
+    { key: 'sys.licenses', label: 'Software', desc: 'Manage product licences' },
   ],
   'Access Control': [
-    { key: 'hr.users', label: 'Manage Accounts', desc: 'Create/edit users and roles' },
-    { key: 'hr.departments', label: 'Manage Departments', desc: 'Configure organizational units' },
+    { key: 'hr.users', label: 'Manage accounts', desc: 'Create and edit user logins' },
+    { key: 'hr.departments', label: 'Manage departments', desc: 'Configure organisational units' },
   ],
   'System': [
-    { key: 'system.settings', label: 'System Config', desc: 'Branding, licensing, audit log, system health' },
+    { key: 'system.settings', label: 'System config', desc: 'Settings, roles, lists, licence, backup, audit log' },
   ]
 };
+
+export interface PayrollRow {
+  employee_id: string;
+  name: string;
+  department?: string;
+  joining_date?: string | null;
+  base_salary: number;
+  salary_missing: boolean;
+  months_of_service: number | null;
+  on_probation: boolean;
+  pf_deduction: number;
+  increment_due: boolean;
+  attendance: { present: number; late: number; half_day: number; on_leave: number; unpaid_leave: number; absent: number; working_days: number };
+  unpaid_days: number;
+  suggested_deduction: number;
+  total_pf: number;
+  paid: SalaryHistory | null;
+}
+export interface PayrollPreview { month: string; month_year: string; rows: PayrollRow[] }
+
+export interface AttendanceSummaryRow {
+  employee_id: string;
+  user_id: string | null;
+  name: string;
+  department?: string;
+  is_active: boolean;
+  working_days: number;
+  month_working_days: number;
+  present: number;
+  late: number;
+  half_day: number;
+  on_leave: number;
+  unpaid_leave: number;
+  absent: number;
+  unpaid_days: number;
+}
+export interface AttendanceSummary { month: string; today: string; now: string; server_stamped: boolean; rows: AttendanceSummaryRow[] }
 
 export interface Department {
   id: string;

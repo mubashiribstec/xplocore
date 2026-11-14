@@ -1,4 +1,5 @@
 
+import { formatDate } from '../lib/dates.ts';
 import React from 'react';
 import { InventoryItem, ItemStatus } from '../types.ts';
 
@@ -11,7 +12,8 @@ const SalesList: React.FC<SalesListProps> = ({ items, currencySymbol = 'Rs.' }) 
     // Determine sold items, assuming they might store sale data in the item object itself or extended properties.
     // Based on SaleForm, we are adding sale_price, buyer_name etc to the item.
     // So we just filter by status SOLD.
-    const soldItems = items.filter(i => i.status === ItemStatus.SOLD);
+    const soldItems = items.filter(i => i.status === ItemStatus.SOLD)
+        .sort((a, b) => String(b.saleDate || '').localeCompare(String(a.saleDate || '')));
 
     return (
         <div className="space-y-6 animate-fadeIn">
@@ -27,7 +29,7 @@ const SalesList: React.FC<SalesListProps> = ({ items, currencySymbol = 'Rs.' }) 
                 </div>
                 <div className="bg-amber-50 px-6 py-3 rounded-2xl border border-amber-100">
                     <p className="text-xs font-bold text-amber-500 uppercase tracking-wider">Total Sales Revenue</p>
-                    <p className="text-xl font-black text-amber-700">{currencySymbol} {soldItems.reduce((acc, i) => acc + (i.salePrice || 0), 0).toLocaleString()}</p>
+                    <p className="text-xl font-black text-amber-700">{currencySymbol} {soldItems.reduce((acc, i) => acc + (Number(i.salePrice) || 0), 0).toLocaleString()}</p>
                 </div>
             </div>
 
@@ -45,7 +47,7 @@ const SalesList: React.FC<SalesListProps> = ({ items, currencySymbol = 'Rs.' }) 
                     <tbody className="divide-y divide-slate-50">
                         {soldItems.map(item => (
                             <tr key={item.id} className="hover:bg-slate-50 transition">
-                                <td className="px-6 py-4 text-xs font-bold text-slate-800">{item.saleDate || '-'}</td>
+                                <td className="px-6 py-4 text-xs font-bold text-slate-800">{formatDate(item.saleDate)}</td>
                                 <td className="px-6 py-4 text-xs font-medium text-slate-700">{item.name}</td>
                                 <td className="px-6 py-4 text-xs font-mono text-slate-500">{item.serial}</td>
                                 <td className="px-6 py-4 text-xs text-slate-600">

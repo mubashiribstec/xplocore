@@ -1,17 +1,18 @@
 
+import { parseDate, daysBetween, todayYmd, formatDate } from '../lib/dates.ts';
 import React from 'react';
 
 interface LicenseBannerProps {
-  expiry?: string;
+  expiry?: string | null;
   onAction?: () => void;
   threshold?: number; // days
 }
 
 const LicenseBanner: React.FC<LicenseBannerProps> = ({ expiry, onAction, threshold = 30 }) => {
   if (!expiry) return null;
-  const expiryDate = new Date(expiry);
-  if (Number.isNaN(expiryDate.getTime())) return null;
-  const daysLeft = Math.ceil((expiryDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+  const expiryDate = parseDate(expiry);
+  if (!expiryDate) return null;
+  const daysLeft = daysBetween(todayYmd(), expiry);
   if (daysLeft > threshold) return null;
 
   const isExpired = daysLeft < 0;
@@ -28,7 +29,7 @@ const LicenseBanner: React.FC<LicenseBannerProps> = ({ expiry, onAction, thresho
         <span>
           {isExpired
             ? `License expired ${Math.abs(daysLeft)} day(s) ago — features may be disabled until renewed.`
-            : `License expires in ${daysLeft} day(s) (${expiryDate.toLocaleDateString()}). Renew soon to avoid disruption.`}
+            : `License expires in ${daysLeft} day(s) (${formatDate(expiry)}). Renew soon to avoid disruption.`}
         </span>
       </div>
       {onAction && (

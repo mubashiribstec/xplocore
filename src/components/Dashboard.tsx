@@ -82,7 +82,7 @@ const CategoryBarChart: React.FC<{ items: InventoryItem[]; themeColor: string }>
                   <span className="font-bold text-slate-500">{n}</span>
                 </div>
                 <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                  <div className={`h-full bg-${themeColor}-500 transition-all duration-700`} style={{ width: `${pct}%` }} />
+                  <div className={`h-full bg-primary-500 transition-all duration-700`} style={{ width: `${pct}%` }} />
                 </div>
               </div>
             );
@@ -149,15 +149,15 @@ const Dashboard: React.FC<DashboardProps> = ({ stats, movements, items, onFullAu
   return (
     <div className="space-y-8 animate-fadeIn">
       {/* Dynamic Header Card */}
-      <div className={`bg-gradient-to-r from-${themeColor}-600 to-${themeColor}-800 p-8 rounded-[2.5rem] text-white shadow-2xl shadow-${themeColor}-100 flex flex-col md:flex-row items-center justify-between gap-6 overflow-hidden relative`}>
+      <div className={`bg-gradient-to-r from-primary-600 to-primary-800 p-8 rounded-[2.5rem] text-white shadow-2xl shadow-primary-100 flex flex-col md:flex-row items-center justify-between gap-6 overflow-hidden relative`}>
         <div className="absolute top-0 right-0 w-64 h-64 bg-white/5 rounded-full -mr-20 -mt-20 blur-3xl"></div>
         <div className="relative z-10">
           <h2 className="text-3xl font-bold poppins mb-2">Systems Operational</h2>
-          <p className="text-${themeColor}-100 font-medium opacity-80 max-w-md">Your enterprise inventory is currently synchronized with the cloud backend. All data points are up to date.</p>
+          <p className="text-primary-100 font-medium opacity-80 max-w-md">Your enterprise inventory is currently synchronized with the cloud backend. All data points are up to date.</p>
         </div>
         <button 
           onClick={onCheckIn}
-          className="relative z-10 px-8 py-4 bg-white text-${themeColor}-600 rounded-2xl font-bold text-sm hover:shadow-xl transition transform active:scale-95 whitespace-nowrap"
+          className="relative z-10 px-8 py-4 bg-white text-primary-600 rounded-2xl font-bold text-sm hover:shadow-xl transition transform active:scale-95 whitespace-nowrap"
         >
           <i className="fas fa-user-clock mr-2"></i> Attendance Log
         </button>
@@ -194,7 +194,7 @@ const Dashboard: React.FC<DashboardProps> = ({ stats, movements, items, onFullAu
             <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm overflow-hidden">
                 <div className="p-8 border-b border-slate-50 flex items-center justify-between bg-slate-50/30">
                     <h3 className="text-lg font-bold text-slate-800 poppins">Transaction Ledger</h3>
-                    <button onClick={onFullAudit} className={`text-${themeColor}-600 text-xs font-bold hover:underline`}>View Full Audit</button>
+                    <button onClick={onFullAudit} className={`text-primary-600 text-xs font-bold hover:underline`}>View Full Audit</button>
                 </div>
                 <div className="overflow-x-auto">
                     <table className="w-full text-left">
@@ -214,7 +214,7 @@ const Dashboard: React.FC<DashboardProps> = ({ stats, movements, items, onFullAu
                                 </td>
                                 <td className="px-8 py-4">
                                     <span className="text-[11px] font-medium text-slate-600 flex items-center gap-2">
-                                      {m.from} <i className={`fas fa-long-arrow-right text-${themeColor}-400`}></i> {m.to}
+                                      {m.from} <i className={`fas fa-long-arrow-right text-primary-400`}></i> {m.to}
                                     </span>
                                 </td>
                                 <td className="px-8 py-4">
@@ -243,12 +243,12 @@ const Dashboard: React.FC<DashboardProps> = ({ stats, movements, items, onFullAu
                   {sortedDepts.map(([name, count]: any) => (
                     <div key={name} className="group">
                       <div className="flex justify-between items-center mb-1.5">
-                        <span className="text-xs font-bold text-slate-600 group-hover:text-indigo-600 transition">{name}</span>
+                        <span className="text-xs font-bold text-slate-600 group-hover:text-primary-600 transition">{name}</span>
                         <span className="text-[10px] font-black text-slate-400">{count} Items</span>
                       </div>
                       <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
                         <div 
-                          className={`h-full bg-${themeColor}-500 transition-all duration-1000`} 
+                          className={`h-full bg-primary-500 transition-all duration-1000`} 
                           style={{ width: `${(count / items.length) * 100}%` }}
                         ></div>
                       </div>

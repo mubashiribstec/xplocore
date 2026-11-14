@@ -120,7 +120,7 @@ const LookupManager: React.FC<LookupManagerProps> = ({ isOpen, onClose, onChange
 
           <button
             onClick={() => setEditing(blankRow(category))}
-            className="w-full py-3 bg-indigo-600 text-white rounded-2xl font-bold"
+            className="w-full py-3 bg-primary-600 text-white rounded-2xl font-bold"
           >
             <i className="fas fa-plus mr-2"></i> Add option
           </button>
@@ -147,7 +147,7 @@ const LookupManager: React.FC<LookupManagerProps> = ({ isOpen, onClose, onChange
                   <button onClick={() => handleToggleActive(o)} className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-100" title={o.active ? 'Hide' : 'Restore'}>
                     <i className={`fas ${o.active ? 'fa-eye-slash' : 'fa-eye'} text-xs`}></i>
                   </button>
-                  <button onClick={() => setEditing({ ...o })} className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 hover:bg-indigo-100" title="Edit">
+                  <button onClick={() => setEditing({ ...o })} className="w-8 h-8 rounded-lg bg-primary-50 text-primary-600 hover:bg-primary-100" title="Edit">
                     <i className="fas fa-edit text-xs"></i>
                   </button>
                   <button onClick={() => handleDelete(o)} className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100" title="Delete">
@@ -201,7 +201,7 @@ const LookupManager: React.FC<LookupManagerProps> = ({ isOpen, onClose, onChange
           </div>
           <div className="flex gap-3 pt-2">
             <button type="button" onClick={() => setEditing(null)} className="flex-1 py-3 bg-slate-100 text-slate-600 rounded-2xl font-bold">Cancel</button>
-            <button type="submit" disabled={busy} className="flex-1 py-3 bg-indigo-600 text-white rounded-2xl font-bold disabled:opacity-50">
+            <button type="submit" disabled={busy} className="flex-1 py-3 bg-primary-600 text-white rounded-2xl font-bold disabled:opacity-50">
               {busy ? <i className="fas fa-spinner animate-spin"></i> : 'Save option'}
             </button>
           </div>

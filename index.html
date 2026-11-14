@@ -1,73 +1,11 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="indigo">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#f8fafc">
   <title>SmartStock HR | Enterprise Personnel Management</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <script>
-    // Critical: Initialize process shim
-    window.process = { env: { API_KEY: '' } };
-    
-    // Safelist of dynamic Tailwind color utilities. Tailwind JIT only
-    // emits classes it can see in the source; runtime concatenation like
-    // `bg-${color}-600` is invisible to it, so non-indigo themes render
-    // unstyled without this safelist.
-    const SAFE_THEME_COLORS = ['indigo','rose','emerald','amber','blue','violet','cyan','teal','slate'];
-    const safelist = SAFE_THEME_COLORS.flatMap(c => [
-      `bg-${c}-50`, `bg-${c}-100`, `bg-${c}-500`, `bg-${c}-600`, `bg-${c}-700`,
-      `text-${c}-50`, `text-${c}-100`, `text-${c}-500`, `text-${c}-600`, `text-${c}-700`,
-      `border-${c}-100`, `border-${c}-500`,
-      `hover:bg-${c}-700`, `hover:text-${c}-600`, `hover:bg-${c}-100`,
-      `shadow-${c}-100`, `ring-${c}-500`, `focus:ring-${c}-500`,
-      `from-${c}-500`, `to-${c}-700`
-    ]);
-    tailwind.config = {
-      safelist,
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['Inter', 'sans-serif'],
-            poppins: ['Poppins', 'sans-serif'],
-          }
-        }
-      }
-    }
-  </script>
-  <style>
-    body {
-      font-family: 'Inter', sans-serif;
-      overflow-x: hidden;
-      background-color: #f8fafc;
-    }
-    h1, h2, h3, h4, .poppins {
-      font-family: 'Poppins', sans-serif;
-    }
-    .custom-scrollbar::-webkit-scrollbar {
-      width: 6px;
-    }
-    .custom-scrollbar::-webkit-scrollbar-track {
-      background: transparent;
-    }
-    .custom-scrollbar::-webkit-scrollbar-thumb {
-      background: #cbd5e1;
-      border-radius: 10px;
-    }
-  </style>
-<script type="importmap">
-{
-  "imports": {
-    "react": "https://esm.sh/react@19.0.0",
-    "react/": "https://esm.sh/react@19.0.0/",
-    "react-dom": "https://esm.sh/react-dom@19.0.0",
-    "react-dom/": "https://esm.sh/react-dom@19.0.0/",
-    "react-dom/client": "https://esm.sh/react-dom@19.0.0/client",
-    "@google/genai": "https://esm.sh/@google/genai@1.34.0"
-  }
-}
-</script>
 </head>
 <body class="text-slate-900">
   <div id="root"></div>

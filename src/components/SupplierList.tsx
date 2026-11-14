@@ -29,7 +29,7 @@ const SupplierList: React.FC<SupplierProps> = ({ suppliers, onAdd, onEdit, onUpd
       {suppliers.map(s => (
         <div key={s.id} className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm hover:shadow-md transition group">
           <div className="flex items-center gap-4 mb-6">
-            <div className="w-12 h-12 bg-slate-100 rounded-2xl flex items-center justify-center text-slate-500 text-xl group-hover:bg-indigo-600 group-hover:text-white transition">
+            <div className="w-12 h-12 bg-slate-100 rounded-2xl flex items-center justify-center text-slate-500 text-xl group-hover:bg-primary-600 group-hover:text-white transition">
               <i className="fas fa-truck"></i>
             </div>
             <div>
@@ -48,7 +48,7 @@ const SupplierList: React.FC<SupplierProps> = ({ suppliers, onAdd, onEdit, onUpd
             </div>
             <div className="flex items-center justify-between text-xs">
               <span className="text-slate-400 font-medium">Email:</span>
-              <a href={s.email ? `mailto:${s.email}` : undefined} className="text-indigo-600 font-bold hover:underline">{s.email || '-'}</a>
+              <a href={s.email ? `mailto:${s.email}` : undefined} className="text-primary-600 font-bold hover:underline">{s.email || '-'}</a>
             </div>
             <div className="flex items-center justify-between text-xs">
               <span className="text-slate-400 font-medium">Vendor Rating:</span>
@@ -74,12 +74,12 @@ const SupplierList: React.FC<SupplierProps> = ({ suppliers, onAdd, onEdit, onUpd
 
       <button
         onClick={onAdd}
-        className="bg-slate-50 border-2 border-dashed border-slate-200 rounded-3xl p-6 flex flex-col items-center justify-center gap-2 group hover:bg-white hover:border-indigo-200 transition min-h-[200px]"
+        className="bg-slate-50 border-2 border-dashed border-slate-200 rounded-3xl p-6 flex flex-col items-center justify-center gap-2 group hover:bg-white hover:border-primary-200 transition min-h-[200px]"
       >
-        <div className="w-10 h-10 bg-slate-200 rounded-full flex items-center justify-center text-slate-400 group-hover:bg-indigo-100 group-hover:text-indigo-600 transition">
+        <div className="w-10 h-10 bg-slate-200 rounded-full flex items-center justify-center text-slate-400 group-hover:bg-primary-100 group-hover:text-primary-600 transition">
           <i className="fas fa-plus"></i>
         </div>
-        <p className="text-xs font-bold text-slate-400 group-hover:text-indigo-600 transition">Onboard New Supplier</p>
+        <p className="text-xs font-bold text-slate-400 group-hover:text-primary-600 transition">Onboard New Supplier</p>
       </button>
     </div>
   );

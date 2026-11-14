@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+/* Colour utilities that are built at runtime from values stored in the database
+   (role, lookup, shift and announcement colours, status chips). */
+@source inline("{bg,text,border,ring,from,to,stroke,fill}-{indigo,rose,emerald,amber,blue,violet,cyan,teal,slate}-{50,100,200,300,400,500,600,700,800}");
+@source inline("{hover:bg,hover:text,hover:border,focus:ring,group-hover:text,shadow}-{indigo,rose,emerald,amber,blue,violet,cyan,teal,slate}-{50,100,500,600,700}");
+
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-poppins: "Poppins", ui-sans-serif, system-ui, sans-serif;
+
+  /* The accent colour chosen in Settings. Components use primary-*; the
+     [data-theme] rules below point these at the selected palette. */
+  --color-primary-50: var(--p-50);
+  --color-primary-100: var(--p-100);
+  --color-primary-200: var(--p-200);
+  --color-primary-300: var(--p-300);
+  --color-primary-400: var(--p-400);
+  --color-primary-500: var(--p-500);
+  --color-primary-600: var(--p-600);
+  --color-primary-700: var(--p-700);
+  --color-primary-800: var(--p-800);
+  --color-primary-900: var(--p-900);
+
+  --animate-fadeIn: fadeIn 0.3s ease-out both;
+  --animate-slideUp: slideUp 0.3s ease-out both;
+  --animate-modalSlideIn: modalSlideIn 0.25s ease-out both;
+
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes slideUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes modalSlideIn { from { opacity: 0; transform: translateY(16px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+}
+
+@layer base {
+  :root, [data-theme="indigo"] { --p-50: var(--color-primary-50); --p-100: var(--color-primary-100); --p-200: var(--color-primary-200); --p-300: var(--color-primary-300); --p-400: var(--color-primary-400); --p-500: var(--color-primary-500); --p-600: var(--color-primary-600); --p-700: var(--color-primary-700); --p-800: var(--color-primary-800); --p-900: var(--color-primary-900); }
+  [data-theme="rose"] { --p-50: var(--color-rose-50); --p-100: var(--color-rose-100); --p-200: var(--color-rose-200); --p-300: var(--color-rose-300); --p-400: var(--color-rose-400); --p-500: var(--color-rose-500); --p-600: var(--color-rose-600); --p-700: var(--color-rose-700); --p-800: var(--color-rose-800); --p-900: var(--color-rose-900); }
+  [data-theme="emerald"] { --p-50: var(--color-emerald-50); --p-100: var(--color-emerald-100); --p-200: var(--color-emerald-200); --p-300: var(--color-emerald-300); --p-400: var(--color-emerald-400); --p-500: var(--color-emerald-500); --p-600: var(--color-emerald-600); --p-700: var(--color-emerald-700); --p-800: var(--color-emerald-800); --p-900: var(--color-emerald-900); }
+  [data-theme="amber"] { --p-50: var(--color-amber-50); --p-100: var(--color-amber-100); --p-200: var(--color-amber-200); --p-300: var(--color-amber-300); --p-400: var(--color-amber-400); --p-500: var(--color-amber-500); --p-600: var(--color-amber-600); --p-700: var(--color-amber-700); --p-800: var(--color-amber-800); --p-900: var(--color-amber-900); }
+  [data-theme="blue"] { --p-50: var(--color-blue-50); --p-100: var(--color-blue-100); --p-200: var(--color-blue-200); --p-300: var(--color-blue-300); --p-400: var(--color-blue-400); --p-500: var(--color-blue-500); --p-600: var(--color-blue-600); --p-700: var(--color-blue-700); --p-800: var(--color-blue-800); --p-900: var(--color-blue-900); }
+  [data-theme="violet"] { --p-50: var(--color-violet-50); --p-100: var(--color-violet-100); --p-200: var(--color-violet-200); --p-300: var(--color-violet-300); --p-400: var(--color-violet-400); --p-500: var(--color-violet-500); --p-600: var(--color-violet-600); --p-700: var(--color-violet-700); --p-800: var(--color-violet-800); --p-900: var(--color-violet-900); }
+  [data-theme="cyan"] { --p-50: var(--color-cyan-50); --p-100: var(--color-cyan-100); --p-200: var(--color-cyan-200); --p-300: var(--color-cyan-300); --p-400: var(--color-cyan-400); --p-500: var(--color-cyan-500); --p-600: var(--color-cyan-600); --p-700: var(--color-cyan-700); --p-800: var(--color-cyan-800); --p-900: var(--color-cyan-900); }
+  [data-theme="teal"] { --p-50: var(--color-teal-50); --p-100: var(--color-teal-100); --p-200: var(--color-teal-200); --p-300: var(--color-teal-300); --p-400: var(--color-teal-400); --p-500: var(--color-teal-500); --p-600: var(--color-teal-600); --p-700: var(--color-teal-700); --p-800: var(--color-teal-800); --p-900: var(--color-teal-900); }
+  [data-theme="slate"] { --p-50: var(--color-slate-50); --p-100: var(--color-slate-100); --p-200: var(--color-slate-200); --p-300: var(--color-slate-300); --p-400: var(--color-slate-400); --p-500: var(--color-slate-500); --p-600: var(--color-slate-600); --p-700: var(--color-slate-700); --p-800: var(--color-slate-800); --p-900: var(--color-slate-900); }
+
+  body { font-family: var(--font-sans); overflow-x: hidden; background-color: #f8fafc; }
+  h1, h2, h3, h4, .poppins { font-family: var(--font-poppins); }
+  /* Tailwind 4 no longer sets a pointer on buttons. */
+  button:not(:disabled), [role="button"]:not(:disabled) { cursor: pointer; }
+}
+
+.custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
+.custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+.custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+
+@media print { .no-print { display: none !important; } }

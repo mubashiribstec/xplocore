@@ -115,7 +115,7 @@ const KitsModule: React.FC<Props> = ({ items, settings, themeColor = 'indigo', o
     <div className="space-y-6 animate-fadeIn">
       <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div className="flex items-center gap-6">
-          <div className={`w-16 h-16 bg-${themeColor}-50 text-${themeColor}-600 rounded-2xl flex items-center justify-center text-3xl border border-${themeColor}-100`}>
+          <div className={`w-16 h-16 bg-primary-50 text-primary-600 rounded-2xl flex items-center justify-center text-3xl border border-primary-100`}>
             <i className="fas fa-cubes-stacked"></i>
           </div>
           <div>
@@ -125,7 +125,7 @@ const KitsModule: React.FC<Props> = ({ items, settings, themeColor = 'indigo', o
         </div>
         <button
           onClick={() => setCreateOpen(true)}
-          className={`px-6 py-3 bg-${themeColor}-600 text-white rounded-2xl font-bold text-sm hover:bg-${themeColor}-700 shadow-lg shadow-${themeColor}-100 transition`}
+          className={`px-6 py-3 bg-primary-600 text-white rounded-2xl font-bold text-sm hover:bg-primary-700 shadow-lg shadow-primary-100 transition`}
         >
           <i className="fas fa-plus mr-2"></i> Create kit
         </button>
@@ -151,7 +151,7 @@ const KitsModule: React.FC<Props> = ({ items, settings, themeColor = 'indigo', o
               <div key={kit.id} className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
                 <div className="p-6 border-b border-slate-50 flex items-start justify-between gap-3">
                   <div className="flex items-start gap-3 min-w-0">
-                    <div className={`w-12 h-12 bg-${themeColor}-50 text-${themeColor}-600 rounded-2xl flex items-center justify-center text-lg shrink-0`}>
+                    <div className={`w-12 h-12 bg-primary-50 text-primary-600 rounded-2xl flex items-center justify-center text-lg shrink-0`}>
                       <i className="fas fa-cubes-stacked"></i>
                     </div>
                     <div className="min-w-0">
@@ -198,7 +198,7 @@ const KitsModule: React.FC<Props> = ({ items, settings, themeColor = 'indigo', o
                 <div className="px-6 py-3 bg-slate-50 flex justify-end gap-2">
                   <button
                     onClick={() => setAddingTo(kit)}
-                    className="px-3 py-1.5 bg-indigo-50 text-indigo-600 rounded-lg text-[10px] font-bold uppercase border border-indigo-100 hover:bg-indigo-100"
+                    className="px-3 py-1.5 bg-primary-50 text-primary-600 rounded-lg text-[10px] font-bold uppercase border border-primary-100 hover:bg-primary-100"
                   >
                     <i className="fas fa-plus mr-1"></i> Add member
                   </button>
@@ -230,7 +230,7 @@ const KitsModule: React.FC<Props> = ({ items, settings, themeColor = 'indigo', o
             </div>
             <div className="flex gap-3 pt-2">
               <button type="button" onClick={() => setCreateOpen(false)} className="flex-1 py-3 bg-slate-100 text-slate-600 rounded-2xl font-bold">Cancel</button>
-              <button type="submit" disabled={busy} className="flex-1 py-3 bg-indigo-600 text-white rounded-2xl font-bold disabled:opacity-50">
+              <button type="submit" disabled={busy} className="flex-1 py-3 bg-primary-600 text-white rounded-2xl font-bold disabled:opacity-50">
                 {busy ? <i className="fas fa-spinner animate-spin"></i> : 'Create kit'}
               </button>
             </div>
@@ -250,7 +250,7 @@ const KitsModule: React.FC<Props> = ({ items, settings, themeColor = 'indigo', o
                   key={m.id}
                   onClick={() => handleAddMember(addingTo, m)}
                   disabled={busy}
-                  className="w-full p-3 bg-slate-50 border border-slate-100 rounded-xl flex items-center justify-between hover:bg-indigo-50/40 transition text-left disabled:opacity-50"
+                  className="w-full p-3 bg-slate-50 border border-slate-100 rounded-xl flex items-center justify-between hover:bg-primary-50/40 transition text-left disabled:opacity-50"
                 >
                   <div>
                     <p className="text-xs font-bold text-slate-800">{m.name}</p>

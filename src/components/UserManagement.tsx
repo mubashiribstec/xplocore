@@ -219,7 +219,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) => {
     <div className="space-y-8 animate-fadeIn">
       <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-center justify-between gap-6">
         <div className="flex items-center gap-6">
-          <div className="w-16 h-16 bg-indigo-50 rounded-2xl flex items-center justify-center text-indigo-600 text-3xl border border-indigo-100">
+          <div className="w-16 h-16 bg-primary-50 rounded-2xl flex items-center justify-center text-primary-600 text-3xl border border-primary-100">
             <i className="fas fa-user-shield"></i>
           </div>
           <div>
@@ -229,7 +229,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) => {
         </div>
         <button 
           onClick={() => handleOpenModal()}
-          className="px-6 py-3 bg-indigo-600 text-white rounded-2xl font-bold text-sm hover:bg-indigo-700 transition"
+          className="px-6 py-3 bg-primary-600 text-white rounded-2xl font-bold text-sm hover:bg-primary-700 transition"
         >
           Add New Account
         </button>
@@ -315,7 +315,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) => {
               <div className="grid grid-cols-2 gap-5">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-500">Designation (Optional)</label>
-                  <input type="text" className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold text-indigo-600" value={formData.designation} onChange={e => setFormData({...formData, designation: e.target.value})} placeholder="e.g. Senior Backend Lead" />
+                  <input type="text" className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold text-primary-600" value={formData.designation} onChange={e => setFormData({...formData, designation: e.target.value})} placeholder="e.g. Senior Backend Lead" />
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-500">Joining Date</label>
@@ -359,7 +359,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser }) => {
                   </button>
                 )}
                 <button type="button" onClick={() => setIsModalOpen(false)} className="flex-1 py-4 bg-slate-100 text-slate-600 rounded-2xl font-bold">Cancel</button>
-                <button type="submit" disabled={saving} className="flex-1 py-4 bg-indigo-600 text-white rounded-2xl font-bold disabled:opacity-50">
+                <button type="submit" disabled={saving} className="flex-1 py-4 bg-primary-600 text-white rounded-2xl font-bold disabled:opacity-50">
                   {saving ? <i className="fas fa-spinner animate-spin"></i> : 'Save Changes'}
                 </button>
               </div>

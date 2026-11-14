@@ -63,7 +63,7 @@ const SystemHealthDashboard: React.FC<Props> = ({ currentUser }) => {
         <button
           onClick={refresh}
           disabled={loading}
-          className="px-4 py-2 bg-indigo-50 text-indigo-600 rounded-xl text-xs font-bold border border-indigo-100 hover:bg-indigo-100 disabled:opacity-50"
+          className="px-4 py-2 bg-primary-50 text-primary-600 rounded-xl text-xs font-bold border border-primary-100 hover:bg-primary-100 disabled:opacity-50"
         >
           {loading ? <i className="fas fa-spinner animate-spin"></i> : <><i className="fas fa-sync mr-2"></i>Refresh</>}
         </button>

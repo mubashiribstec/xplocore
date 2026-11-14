@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { InventoryItem, ItemStatus, Employee } from '../types.ts';
 import { apiService } from '../api.ts';
@@ -13,30 +13,40 @@ interface InventoryTableProps {
   onAddAsset?: () => void;
   onAssign?: (item: InventoryItem) => void;
   onDispose?: (item: InventoryItem) => void;
+  /** Take an assigned asset back into stock. */
+  onReturn?: (item: InventoryItem) => void;
+  /** Mark an ordered asset as arrived. */
+  onReceive?: (item: InventoryItem) => void;
   onViewEmployee?: (emp: Employee) => void;
-  themeColor?: string;
+  /** inv.manage: add / edit / dispose / delete. */
+  canManage?: boolean;
+  /** inv.manage or inv.move: assign and return. */
+  canMove?: boolean;
   currencySymbol?: string;
 }
 
 const InventoryTable: React.FC<InventoryTableProps> = ({
-  items, onUpdate, onEdit, onView, onAddAsset, onAssign, onDispose, onViewEmployee,
-  themeColor = 'indigo', currencySymbol = 'Rs.'
+  items, onUpdate, onEdit, onView, onAddAsset, onAssign, onDispose, onReturn, onReceive, onViewEmployee,
+  canManage = false, canMove = false, currencySymbol = 'Rs.'
 }) => {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<ItemStatus | ''>('');
 
-  const filteredItems = items.filter(i => {
-    const matchesSearch = i.name.toLowerCase().includes(search.toLowerCase()) || 
-                          i.serial.toLowerCase().includes(search.toLowerCase()) ||
-                          i.id.toLowerCase().includes(search.toLowerCase());
-    const matchesFilter = filter === '' || i.status === filter;
-    return matchesSearch && matchesFilter;
-  });
+  // Imported rows can have empty name / serial / status, so never call string
+  // methods on them directly.
+  const filteredItems = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return items.filter(i => {
+      if (filter !== '' && i.status !== filter) return false;
+      if (!q) return true;
+      return [i.name, i.serial, i.id, i.assignedTo, i.category, i.model].some(v => String(v ?? '').toLowerCase().includes(q));
+    });
+  }, [items, search, filter]);
 
   const handleDelete = async (id: string) => {
     if (!window.confirm(`Permanently delete item ${id}?`)) return;
     try {
-      await apiService.deleteItem(id);
+      await apiService.del('items', id);
       toast.success('Item deleted');
       onUpdate();
     } catch (err: any) {
@@ -48,7 +58,7 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
     switch (status) {
       case ItemStatus.IN_USE: return 'bg-emerald-50 text-emerald-600 border-emerald-100';
       case ItemStatus.ASSIGNED: return 'bg-blue-50 text-blue-600 border-blue-100';
-      case ItemStatus.AVAILABLE: return 'bg-indigo-50 text-indigo-600 border-indigo-100';
+      case ItemStatus.AVAILABLE: return 'bg-primary-50 text-primary-600 border-primary-100';
       case ItemStatus.BACKUP: return 'bg-amber-50 text-amber-600 border-amber-100';
       case ItemStatus.FAULTY: return 'bg-rose-50 text-rose-600 border-rose-100';
       case ItemStatus.PURCHASED: return 'bg-slate-50 text-slate-600 border-slate-100';
@@ -64,7 +74,7 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
           <input 
             type="text" 
             placeholder="Search assets..." 
-            className={`w-full pl-12 pr-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-${themeColor}-500 transition text-sm`}
+            className={`w-full pl-12 pr-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 transition text-sm`}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -81,10 +91,10 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
               <option key={s} value={s}>{s.replace('-', ' ')}</option>
             ))}
           </select>
-          {onAddAsset && (
+          {canManage && onAddAsset && (
             <button 
               onClick={onAddAsset} 
-              className={`px-4 py-3 bg-${themeColor}-600 text-white rounded-xl hover:bg-${themeColor}-700 transition font-bold text-sm shadow-lg shadow-${themeColor}-100 flex items-center gap-2 whitespace-nowrap`}
+              className={`px-4 py-3 bg-primary-600 text-white rounded-xl hover:bg-primary-700 transition font-bold text-sm shadow-lg shadow-primary-100 flex items-center gap-2 whitespace-nowrap`}
             >
               <i className="fas fa-plus"></i> New Asset
             </button>
@@ -125,13 +135,13 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
                       </div>
                       <div>
                         <p className="text-sm font-bold text-slate-800">{item.name}</p>
-                        <p className="text-[10px] font-semibold text-slate-400">{item.id} • {item.serial}</p>
+                        <p className="text-[10px] font-semibold text-slate-400">{item.id}{item.serial ? ` • ${item.serial}` : ''}{item.is_kit ? ' • KIT' : ''}</p>
                       </div>
                     </div>
                   </td>
                   <td className="px-6 py-4">
                     <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase border ${getStatusBadge(item.status)}`}>
-                      {item.status.replace('-', ' ')}
+                      {String(item.status || 'UNKNOWN').replace('-', ' ')}
                     </span>
                   </td>
                   <td className="px-6 py-4 text-xs font-bold text-slate-700">{item.location || 'N/A'}</td>
@@ -142,7 +152,7 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
                           onViewEmployee({ name: item.assignedTo, department: item.department } as any);
                         }
                       }}
-                      className={`text-xs font-bold text-left ${item.assignedTo && item.assignedTo !== '-' ? `text-${themeColor}-600 hover:underline` : 'text-slate-800'}`}
+                      className={`text-xs font-bold text-left ${item.assignedTo && item.assignedTo !== '-' ? `text-primary-600 hover:underline` : 'text-slate-800'}`}
                     >
                       {item.assignedTo || '-'}
                     </button>
@@ -153,12 +163,22 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
                     <div className="flex items-center justify-center gap-2">
                       <button
                         onClick={() => onView(item)}
-                        className={`w-8 h-8 rounded-lg bg-${themeColor}-50 text-${themeColor}-600 hover:bg-${themeColor}-100 transition flex items-center justify-center`}
+                        className={`w-8 h-8 rounded-lg bg-primary-50 text-primary-600 hover:bg-primary-100 transition flex items-center justify-center`}
                         title="View Details"
                       >
                         <i className="fas fa-eye text-xs"></i>
                       </button>
-                      {onAssign && (item.status === ItemStatus.AVAILABLE || item.status === ItemStatus.BACKUP) && (
+                      {canManage && onReceive && item.status === ItemStatus.PURCHASED && (
+                        <button type="button" onClick={() => onReceive(item)} className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition flex items-center justify-center" title="Receive into stock">
+                          <i className="fas fa-box-open text-xs"></i>
+                        </button>
+                      )}
+                      {canMove && onReturn && (item.status === ItemStatus.ASSIGNED || item.status === ItemStatus.IN_USE) && (
+                        <button type="button" onClick={() => onReturn(item)} className="w-8 h-8 rounded-lg bg-cyan-50 text-cyan-600 hover:bg-cyan-100 transition flex items-center justify-center" title="Return to stock">
+                          <i className="fas fa-rotate-left text-xs"></i>
+                        </button>
+                      )}
+                      {canMove && onAssign && (item.status === ItemStatus.AVAILABLE || item.status === ItemStatus.BACKUP) && (
                         <button
                           onClick={() => onAssign(item)}
                           className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition flex items-center justify-center"
@@ -167,14 +187,17 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
                           <i className="fas fa-user-plus text-xs"></i>
                         </button>
                       )}
+                      {canManage && (
                       <button
+                        type="button"
                         onClick={() => onEdit(item)}
                         className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-100 transition flex items-center justify-center"
                         title="Edit Asset"
                       >
                         <i className="fas fa-edit text-xs"></i>
                       </button>
-                      {onDispose && item.status !== ItemStatus.SOLD && item.status !== ItemStatus.SCRAPPED && (
+                      )}
+                      {canManage && onDispose && !item.is_kit && item.status !== ItemStatus.SOLD && item.status !== ItemStatus.SCRAPPED && (
                         <button
                           onClick={() => onDispose(item)}
                           className="w-8 h-8 rounded-lg bg-violet-50 text-violet-600 hover:bg-violet-100 transition flex items-center justify-center"
@@ -183,13 +206,16 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
                           <i className="fas fa-tag text-xs"></i>
                         </button>
                       )}
+                      {canManage && (
                       <button
+                        type="button"
                         onClick={() => handleDelete(item.id)}
                         className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 transition flex items-center justify-center"
                         title="Delete Asset"
                       >
                         <i className="fas fa-trash text-xs"></i>
                       </button>
+                      )}
                     </div>
                   </td>
                 </tr>

@@ -45,7 +45,7 @@ const ResetLinkModal: React.FC<ResetLinkModalProps> = ({ link, username, emailed
           <button onClick={onClose} className="flex-1 py-3 bg-slate-100 text-slate-600 rounded-2xl font-bold">Close</button>
           <button
             onClick={copy}
-            className={`flex-1 py-3 ${copied ? 'bg-emerald-600' : 'bg-indigo-600'} text-white rounded-2xl font-bold`}
+            className={`flex-1 py-3 ${copied ? 'bg-emerald-600' : 'bg-primary-600'} text-white rounded-2xl font-bold`}
           >
             {copied ? <><i className="fas fa-check mr-2"></i>Copied</> : <><i className="fas fa-copy mr-2"></i>Copy link</>}
           </button>

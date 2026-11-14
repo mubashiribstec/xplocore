@@ -74,7 +74,7 @@ const ShiftManager: React.FC<ShiftManagerProps> = ({ isOpen, onClose, onChanged 
         <div className="space-y-3">
           <button
             onClick={() => setEditing(emptyForm())}
-            className="w-full py-3 bg-indigo-600 text-white rounded-2xl font-bold"
+            className="w-full py-3 bg-primary-600 text-white rounded-2xl font-bold"
           >
             <i className="fas fa-plus mr-2"></i> New shift
           </button>
@@ -135,7 +135,7 @@ const ShiftManager: React.FC<ShiftManagerProps> = ({ isOpen, onClose, onChanged 
                 const active = editing.working_days.split(',').map(Number).includes(n);
                 return (
                   <button key={d} type="button" onClick={() => toggleDay(n)}
-                    className={`py-2 rounded-lg text-xs font-bold transition ${active ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
+                    className={`py-2 rounded-lg text-xs font-bold transition ${active ? 'bg-primary-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
                     {d}
                   </button>
                 );
@@ -155,7 +155,7 @@ const ShiftManager: React.FC<ShiftManagerProps> = ({ isOpen, onClose, onChanged 
           </div>
           <div className="flex gap-3 pt-2">
             <button type="button" onClick={() => setEditing(null)} className="flex-1 py-3 bg-slate-100 text-slate-600 rounded-2xl font-bold">Cancel</button>
-            <button type="submit" disabled={busy} className="flex-1 py-3 bg-indigo-600 text-white rounded-2xl font-bold disabled:opacity-50">
+            <button type="submit" disabled={busy} className="flex-1 py-3 bg-primary-600 text-white rounded-2xl font-bold disabled:opacity-50">
               {busy ? <i className="fas fa-spinner animate-spin"></i> : 'Save shift'}
             </button>
           </div>

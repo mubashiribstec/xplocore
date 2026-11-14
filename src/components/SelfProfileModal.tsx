@@ -3,12 +3,13 @@ import React, { useState } from 'react';
 import toast from 'react-hot-toast';
 import { apiService } from '../api.ts';
 import { User } from '../types.ts';
+import type { Session } from '../lib/permissions.ts';
 import Modal from './Modal.tsx';
 
 interface Props {
   user: User;
   onClose: () => void;
-  onSaved: (u: User) => void;
+  onSaved: (s: Session) => void;
 }
 
 /**
@@ -31,8 +32,7 @@ const SelfProfileModal: React.FC<Props> = ({ user, onClose, onSaved }) => {
       // /me update is allowed for any authenticated user, but it only
       // mirrors a safe whitelist (full_name, email). Anything else has
       // to go through the admin-only /users path.
-      await apiService.updateMe(form);
-      const fresh = await apiService.getMe();
+      const fresh = await apiService.updateMe(form);
       toast.success('Profile updated');
       onSaved(fresh);
     } catch (err: any) {
@@ -71,7 +71,7 @@ const SelfProfileModal: React.FC<Props> = ({ user, onClose, onSaved }) => {
         </p>
         <div className="flex gap-3 pt-2">
           <button type="button" onClick={onClose} className="flex-1 py-3 bg-slate-100 text-slate-600 rounded-2xl font-bold">Cancel</button>
-          <button type="submit" disabled={busy} className="flex-1 py-3 bg-indigo-600 text-white rounded-2xl font-bold disabled:opacity-50">
+          <button type="submit" disabled={busy} className="flex-1 py-3 bg-primary-600 text-white rounded-2xl font-bold disabled:opacity-50">
             {busy ? <i className="fas fa-spinner animate-spin"></i> : 'Save'}
           </button>
         </div>

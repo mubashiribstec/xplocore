@@ -1,5 +1,6 @@
 
-import React from 'react';
+import React, { useMemo } from 'react';
+import { formatDate } from '../lib/dates.ts';
 import { MaintenanceLog, InventoryItem } from '../types.ts';
 
 interface MaintenanceProps {
@@ -15,7 +16,8 @@ interface MaintenanceProps {
 const MaintenanceList: React.FC<MaintenanceProps> = ({
   logs, items, onAdd, onEdit, onDelete, currencySymbol = 'Rs.'
 }) => {
-  const itemNameFor = (id: string) => items.find(i => i.id === id)?.name || id;
+  const names = useMemo(() => new Map(items.map(i => [i.id, i.name])), [items]);
+  const itemNameFor = (id: string) => names.get(id) || id;
 
   return (
     <div className="space-y-6 animate-fadeIn">
@@ -26,7 +28,7 @@ const MaintenanceList: React.FC<MaintenanceProps> = ({
         </div>
         <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm">
           <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Repairable Assets</h4>
-          <p className="text-3xl font-bold text-indigo-600">{logs.filter(l => l.isRepairable).length}</p>
+          <p className="text-3xl font-bold text-primary-600">{logs.filter(l => l.isRepairable).length}</p>
         </div>
         <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm">
           <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Scrapped</h4>
@@ -46,7 +48,7 @@ const MaintenanceList: React.FC<MaintenanceProps> = ({
           </div>
           <button
             onClick={onAdd}
-            className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 transition"
+            className="px-4 py-2 bg-primary-600 text-white rounded-xl text-xs font-bold hover:bg-primary-700 transition"
           >
             <i className="fas fa-plus mr-2"></i>Log New Fault
           </button>
@@ -69,7 +71,7 @@ const MaintenanceList: React.FC<MaintenanceProps> = ({
                   <td className="px-6 py-4 text-xs font-bold text-slate-800">{itemNameFor(log.itemId)}</td>
                   <td className="px-6 py-4 text-xs font-medium text-slate-600">{log.issueType}</td>
                   <td className="px-6 py-4">
-                    <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase ${log.isRepairable ? 'bg-indigo-50 text-indigo-600 border border-indigo-100' : 'bg-rose-50 text-rose-600 border border-rose-100'}`}>
+                    <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase ${log.isRepairable ? 'bg-primary-50 text-primary-600 border border-primary-100' : 'bg-rose-50 text-rose-600 border border-rose-100'}`}>
                       {log.isRepairable ? 'Repairable' : 'Non-Repairable'}
                     </span>
                   </td>

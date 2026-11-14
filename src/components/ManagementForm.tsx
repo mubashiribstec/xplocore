@@ -100,11 +100,11 @@ const ManagementForm: React.FC<ManagementFormProps> = ({ type, onSubmit, initial
           <>
             <div className="space-y-2">
               <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Category Name</label>
-              <input name="name" type="text" required className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500" value={formData.name} onChange={handleChange} placeholder="e.g. Laptops" />
+              <input name="name" type="text" required className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500" value={formData.name} onChange={handleChange} placeholder="e.g. Laptops" />
             </div>
             <div className="space-y-2">
               <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Icon Class</label>
-              <input name="icon" type="text" className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500" value={formData.icon} onChange={handleChange} placeholder="fa-laptop" />
+              <input name="icon" type="text" className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500" value={formData.icon} onChange={handleChange} placeholder="fa-laptop" />
             </div>
           </>
         )}
@@ -114,21 +114,21 @@ const ManagementForm: React.FC<ManagementFormProps> = ({ type, onSubmit, initial
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Full Name</label>
-                <input name="name" type="text" required className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 font-bold" value={formData.name} onChange={handleChange} />
+                <input name="name" type="text" required className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500 font-bold" value={formData.name} onChange={handleChange} />
               </div>
               <div className="space-y-2">
                 <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Email</label>
-                <input name="email" type="email" required className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500" value={formData.email} onChange={handleChange} />
+                <input name="email" type="email" required className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500" value={formData.email} onChange={handleChange} />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Department</label>
-                <input name="department" type="text" required className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500" value={formData.department} onChange={handleChange} />
+                <input name="department" type="text" required className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500" value={formData.department} onChange={handleChange} />
               </div>
               <div className="space-y-2">
                 <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Role</label>
-                <input name="role" type="text" required className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500" value={formData.role} onChange={handleChange} />
+                <input name="role" type="text" required className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500" value={formData.role} onChange={handleChange} />
               </div>
             </div>
           </div>
@@ -142,7 +142,7 @@ const ManagementForm: React.FC<ManagementFormProps> = ({ type, onSubmit, initial
                 name="name" 
                 type="text" 
                 required 
-                className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-bold text-lg" 
+                className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-primary-500 font-bold text-lg" 
                 value={formData.name} 
                 onChange={handleChange} 
                 placeholder="e.g. Information Technology" 
@@ -153,7 +153,7 @@ const ManagementForm: React.FC<ManagementFormProps> = ({ type, onSubmit, initial
               <select 
                 name="manager" 
                 required
-                className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-bold text-lg" 
+                className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-primary-500 font-bold text-lg" 
                 value={formData.manager} 
                 onChange={handleChange}
               >
@@ -169,7 +169,7 @@ const ManagementForm: React.FC<ManagementFormProps> = ({ type, onSubmit, initial
               <input 
                 name="head" 
                 type="text" 
-                className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-medium" 
+                className="w-full px-4 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-primary-500 font-medium" 
                 value={formData.head} 
                 onChange={handleChange} 
                 placeholder="e.g. Supervisor Name" 
@@ -180,7 +180,7 @@ const ManagementForm: React.FC<ManagementFormProps> = ({ type, onSubmit, initial
       </div>
 
       <div className="pt-6 border-t border-slate-50">
-        <button type="submit" className="w-full py-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl font-bold transition shadow-lg shadow-indigo-100 flex items-center justify-center gap-2">
+        <button type="submit" className="w-full py-4 bg-primary-600 hover:bg-primary-700 text-white rounded-2xl font-bold transition shadow-lg shadow-primary-100 flex items-center justify-center gap-2">
           <i className="fas fa-save"></i>
           <span>Save {type} Information</span>
         </button>

@@ -100,7 +100,7 @@ const HolidayManager: React.FC<HolidayManagerProps> = ({ isOpen, onClose, onChan
             {holidayTypes.map(t => <option key={t} value={t}>{t.charAt(0) + t.slice(1).toLowerCase()}</option>)}
           </select>
         </div>
-        <button type="submit" disabled={busy} className="w-full py-3 bg-indigo-600 text-white rounded-2xl font-bold disabled:opacity-50">
+        <button type="submit" disabled={busy} className="w-full py-3 bg-primary-600 text-white rounded-2xl font-bold disabled:opacity-50">
           {busy ? <i className="fas fa-spinner animate-spin"></i> : <><i className="fas fa-plus mr-2"></i> Add holiday</>}
         </button>
       </form>

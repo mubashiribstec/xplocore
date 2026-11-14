@@ -3,7 +3,7 @@ const { query } = require('./db');
 const { verifyLicense } = require('./license');
 
 let cache = {
-  id: 'GLOBAL', software_name: 'SmartStock Enterprise', primary_color: 'indigo',
+  id: 'GLOBAL', software_name: 'XploCore', primary_color: 'indigo',
   software_logo: 'fa-user-shield', software_description: 'Enterprise Asset & HR Management',
   system_id: null, license_key: null, license_expiry: null,
   min_checkout_hours: 0.5, working_hours_start: '09:00', working_hours_end: '17:00',

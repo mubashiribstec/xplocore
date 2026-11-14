@@ -34,7 +34,7 @@ const watch = (page, who) => {
 const shot = (page, name) => page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: false });
 const api = (page, method, url, body) => page.evaluate(async ([method, url, body]) => {
   const r = await fetch(`/api${url}`, {
-    method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('smartstock_token')}` },
+    method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('xplocore_token')}` },
     body: body ? JSON.stringify(body) : undefined
   });
   return { status: r.status, body: await r.json().catch(() => null) };

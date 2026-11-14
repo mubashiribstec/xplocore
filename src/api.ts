@@ -7,7 +7,7 @@ import type { Session } from './lib/permissions.ts';
 import { datetimeLocal } from './lib/dates.ts';
 
 const API_BASE = '/api';
-const TOKEN_KEY = 'smartstock_token';
+const TOKEN_KEY = 'xplocore_token';
 // Tables whose id is a meaningful key typed by an admin (see server NATURAL_KEY_TABLES).
 const NATURAL_KEY = new Set(['roles', 'holidays', 'shifts', 'lookup_options']);
 
@@ -23,7 +23,7 @@ const handleUnauthorized = () => {
   if (unauthorizedHandled) return;
   unauthorizedHandled = true;
   localStorage.removeItem(TOKEN_KEY);
-  window.dispatchEvent(new CustomEvent('smartstock:session-expired'));
+  window.dispatchEvent(new CustomEvent('xplocore:session-expired'));
 };
 
 interface RequestOptions { body?: unknown; form?: FormData; auth?: boolean; blob?: boolean }
@@ -49,7 +49,7 @@ async function request<T = any>(method: string, path: string, opts: RequestOptio
       handleUnauthorized();
       throw new ApiError(err.error || 'Session expired. Please log in again.', 401);
     }
-    if (err.code === 'PASSWORD_CHANGE_REQUIRED') window.dispatchEvent(new CustomEvent('smartstock:password-change-required'));
+    if (err.code === 'PASSWORD_CHANGE_REQUIRED') window.dispatchEvent(new CustomEvent('xplocore:password-change-required'));
     throw new ApiError(err.error || `Request failed (${res.status})`, res.status, err.code);
   }
   if (opts.blob) return (await res.blob()) as unknown as T;
@@ -154,7 +154,7 @@ export const apiService = {
     return request('POST', `${enc(module)}/import`, { form });
   },
   async downloadBackup() {
-    saveBlob(await request<Blob>('GET', 'backup', { blob: true }), `smartstock-backup-${new Date().toISOString().slice(0, 10)}.json`);
+    saveBlob(await request<Blob>('GET', 'backup', { blob: true }), `xplocore-backup-${new Date().toISOString().slice(0, 10)}.json`);
   },
   restoreBackup(backup: any) { return request('POST', 'restore', { body: { backup } }); },
 

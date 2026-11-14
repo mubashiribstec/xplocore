@@ -16,7 +16,7 @@ const notify = async (conn, recipientId, { sender = 'System', message, type = 'I
     if (u.length && u[0].email) {
       sendMail({
         to: u[0].email,
-        subject: `${settings.get().software_name || 'SmartStock'}: ${type}`,
+        subject: `${settings.get().software_name || 'XploCore'}: ${type}`,
         text: `${message}\n\n— ${sender}`,
         html: `<p>${escapeHtml(message)}</p><p style="color:#94a3b8">— ${escapeHtml(sender)}</p>`
       }).catch(() => {});

@@ -220,7 +220,7 @@ router.get('/backup', admin, h(async (req, res) => {
   const schemaVersion = (await query('SELECT MAX(version) AS v FROM schema_migrations'))[0].v;
   await logAudit(req.user.id, 'EXPORT', 'backup', Object.keys(data).length);
   res.setHeader('Content-Type', 'application/json');
-  res.setHeader('Content-Disposition', `attachment; filename="smartstock-backup-${new Date().toISOString().slice(0, 10)}.json"`);
+  res.setHeader('Content-Disposition', `attachment; filename="xplocore-backup-${new Date().toISOString().slice(0, 10)}.json"`);
   res.send(JSON.stringify({
     meta: { exported_at: new Date().toISOString(), software_name: s.software_name, system_id: s.system_id, version: 2, schema_version: schemaVersion },
     data
@@ -230,7 +230,7 @@ router.get('/backup', admin, h(async (req, res) => {
 router.post('/restore', writeLimiter, admin, h(async (req, res) => {
   if (!req.user.isAdmin) throw forbidden('Only an administrator can restore a backup');
   const backup = req.body?.backup;
-  if (!backup || typeof backup.data !== 'object' || !backup.data) throw bad('This is not a SmartStock backup file');
+  if (!backup || typeof backup.data !== 'object' || !backup.data) throw bad('This is not a XploCore backup file');
   if (!Array.isArray(backup.data.users) || !backup.data.users.some(u => u.role === 'ADMIN' && u.password)) {
     throw bad('The backup has no administrator account; restoring it would lock everyone out');
   }

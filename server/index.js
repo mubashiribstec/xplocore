@@ -23,7 +23,7 @@ const init = async () => {
 const start = async () => {
   const app = buildApp();
   // Listen first so /health answers "starting" while the database comes up.
-  const server = app.listen(config.PORT, '0.0.0.0', () => console.log(`SmartStock Enterprise server listening on port ${config.PORT} (${config.NODE_ENV})`));
+  const server = app.listen(config.PORT, '0.0.0.0', () => console.log(`XploCore server listening on port ${config.PORT} (${config.NODE_ENV})`));
   try {
     await init();
     console.log('Database ready.');

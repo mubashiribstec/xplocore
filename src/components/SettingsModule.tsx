@@ -310,7 +310,7 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="md:col-span-2 space-y-1.5">
                 <label className="text-xs font-bold text-slate-500">From address</label>
-                <input type="text" value={formData.smtp_from || ''} onChange={e => setFormData({ ...formData, smtp_from: e.target.value })} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" placeholder='"SmartStock" <no-reply@company.com>' />
+                <input type="text" value={formData.smtp_from || ''} onChange={e => setFormData({ ...formData, smtp_from: e.target.value })} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" placeholder='"XploCore" <no-reply@company.com>' />
               </div>
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-slate-500">Secure (TLS)</label>

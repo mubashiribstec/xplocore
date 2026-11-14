@@ -1,10 +1,10 @@
-# SmartStock HR Enterprise — production stack.
+# XploCore — production stack.
 # Copy .env.example to .env and fill in the secrets first; compose refuses to
 # start without them.
 services:
   db:
     image: mariadb:lts
-    container_name: smartstock-db
+    container_name: xplocore-db
     restart: unless-stopped
     environment:
       MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set DB_ROOT_PASSWORD in .env}
@@ -26,7 +26,7 @@ services:
 
   app:
     build: .
-    container_name: smartstock-app
+    container_name: xplocore-app
     restart: unless-stopped
     init: true
     ports:
@@ -54,7 +54,7 @@ services:
   # Listens on this machine only (http://127.0.0.1:8080) and asks for a login.
   phpmyadmin:
     image: phpmyadmin:latest
-    container_name: smartstock-phpmyadmin
+    container_name: xplocore-phpmyadmin
     profiles: ["tools"]
     restart: unless-stopped
     ports:

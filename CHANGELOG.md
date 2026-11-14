@@ -2,6 +2,8 @@
 
 ## 2.0.0
 
+Renamed from SmartStock HR Enterprise to **XploCore**.
+
 A full audit and rewrite. See the "Upgrading from 1.x" section of the README
 before updating an existing installation.
 

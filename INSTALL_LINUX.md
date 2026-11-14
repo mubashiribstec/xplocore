@@ -16,7 +16,7 @@ sudo usermod -aG docker $USER      # log out and in again
 ### 2. Get the code and configure it
 
 ```bash
-git clone <your repository url> smartstock && cd smartstock
+git clone <your repository url> xplocore && cd xplocore
 cp .env.example .env
 ```
 
@@ -77,26 +77,26 @@ sudo mariadb -e "CREATE DATABASE smartstock CHARACTER SET utf8mb4;
   CREATE USER 'inventory_user'@'localhost' IDENTIFIED BY '<DB_PASSWORD>';
   GRANT ALL PRIVILEGES ON smartstock.* TO 'inventory_user'@'localhost';"
 
-git clone <your repository url> smartstock && cd smartstock
+git clone <your repository url> xplocore && cd xplocore
 cp .env.example .env         # set DB_HOST=127.0.0.1, DB_PASSWORD, JWT_SECRET, LICENSE_SECRET
 npm ci
 npm run build
 NODE_ENV=production npm start
 ```
 
-Run it as a service (`/etc/systemd/system/smartstock.service`):
+Run it as a service (`/etc/systemd/system/xplocore.service`):
 
 ```ini
 [Unit]
-Description=SmartStock HR Enterprise
+Description=XploCore
 After=network.target mariadb.service
 
 [Service]
-WorkingDirectory=/opt/smartstock
+WorkingDirectory=/opt/xplocore
 Environment=NODE_ENV=production
 ExecStart=/usr/bin/node server/index.js
 Restart=on-failure
-User=smartstock
+User=xplocore
 
 [Install]
 WantedBy=multi-user.target

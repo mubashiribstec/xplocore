@@ -85,7 +85,7 @@ const COLLECTION_READ: Record<string, string | string[] | null> = {
 };
 
 const DEFAULT_SETTINGS: SystemSettings = {
-  id: 'GLOBAL', software_name: 'SmartStock Enterprise', primary_color: 'indigo', is_db_connected: false,
+  id: 'GLOBAL', software_name: 'XploCore', primary_color: 'indigo', is_db_connected: false,
   currency_symbol: 'Rs.', working_hours_start: '09:00', working_hours_end: '17:00', timezone: 'UTC', default_leave_days: 20
 };
 
@@ -194,7 +194,7 @@ const App: React.FC = () => {
   }, [loadSettings, applySession]);
 
   useEffect(() => { document.documentElement.dataset.theme = settings.primary_color || 'indigo'; }, [settings.primary_color]);
-  useEffect(() => { document.title = settings.software_name || 'SmartStock'; }, [settings.software_name]);
+  useEffect(() => { document.title = settings.software_name || 'XploCore'; }, [settings.software_name]);
   useEffect(() => { if (mustChangePassword) setShowChangePassword(true); }, [mustChangePassword]);
 
   // Land on the tab in the URL if allowed, otherwise the first one the role can open.
@@ -222,13 +222,13 @@ const App: React.FC = () => {
     const onMustChange = () => setShowChangePassword(true);
     // An admin edited roles: pick up our own (possibly changed) permissions.
     const onRolesChanged = async () => { try { applySession(await apiService.getSession()); } catch { /* handled by expiry */ } };
-    window.addEventListener('smartstock:session-expired', onExpire);
-    window.addEventListener('smartstock:password-change-required', onMustChange);
-    window.addEventListener('smartstock:roles-changed', onRolesChanged);
+    window.addEventListener('xplocore:session-expired', onExpire);
+    window.addEventListener('xplocore:password-change-required', onMustChange);
+    window.addEventListener('xplocore:roles-changed', onRolesChanged);
     return () => {
-      window.removeEventListener('smartstock:session-expired', onExpire);
-      window.removeEventListener('smartstock:password-change-required', onMustChange);
-      window.removeEventListener('smartstock:roles-changed', onRolesChanged);
+      window.removeEventListener('xplocore:session-expired', onExpire);
+      window.removeEventListener('xplocore:password-change-required', onMustChange);
+      window.removeEventListener('xplocore:roles-changed', onRolesChanged);
     };
   }, [applySession, clearData]);
 

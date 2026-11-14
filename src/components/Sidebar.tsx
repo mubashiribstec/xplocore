@@ -58,8 +58,8 @@ const Sidebar: React.FC<SidebarProps> = ({
     load();
     const interval = setInterval(load, 60_000);
     const handler = (e: any) => { if (typeof e?.detail?.unread === 'number') setUnreadCount(e.detail.unread); };
-    window.addEventListener('smartstock:notifications-loaded', handler);
-    return () => { alive = false; clearInterval(interval); window.removeEventListener('smartstock:notifications-loaded', handler); };
+    window.addEventListener('xplocore:notifications-loaded', handler);
+    return () => { alive = false; clearInterval(interval); window.removeEventListener('xplocore:notifications-loaded', handler); };
   }, []);
 
   const navGroups = NAV_GROUPS;

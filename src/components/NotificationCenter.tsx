@@ -22,7 +22,7 @@ const NotificationCenter: React.FC = () => {
       knownIds.current = new Set(data.map(n => n.id));
       // Broadcast unread count so the sidebar badge can update without its
       // own duplicate poll.
-      window.dispatchEvent(new CustomEvent('smartstock:notifications-loaded', {
+      window.dispatchEvent(new CustomEvent('xplocore:notifications-loaded', {
         detail: { unread: data.filter(n => !n.is_read).length }
       }));
     } catch (e: any) {

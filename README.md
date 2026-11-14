@@ -1,4 +1,4 @@
-# SmartStock HR Enterprise
+# XploCore
 
 HR and asset management in one application: staff directory, attendance, leave,
 payroll, announcements, asset register, procurement, budgets, maintenance, gate
@@ -131,6 +131,10 @@ tests/             server unit + API tests, frontend unit tests, e2e smoke test
 ```
 
 ## Upgrading from 1.x
+
+XploCore was previously called SmartStock HR Enterprise. The database name
+(`smartstock`) and database user are unchanged, so existing data is picked up
+as is; only an untouched default software name is switched to XploCore.
 
 1. Take a backup (Settings → Backup) and keep a copy of the database volume.
 2. Add to `.env`: `DB_PASSWORD` and `DB_ROOT_PASSWORD` (the values you already

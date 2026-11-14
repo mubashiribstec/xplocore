@@ -203,7 +203,7 @@ router.post('/users/:id/reset-link', writeLimiter, requirePerm('hr.users'), h(as
     try {
       await sendMail({
         to: target.email,
-        subject: `${settings.get().software_name || 'SmartStock'} password reset`,
+        subject: `${settings.get().software_name || 'XploCore'} password reset`,
         text: `An administrator has reset your password. Open this link to choose a new one (valid for 1 hour): ${link}`,
         html: `<p>An administrator has reset your password. Open this link to choose a new one (valid for 1 hour):</p><p><a href="${escapeHtml(link)}">${escapeHtml(link)}</a></p>`
       });

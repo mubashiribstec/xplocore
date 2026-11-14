@@ -81,7 +81,7 @@ publicRouter.post('/forgot-password', forgotLimiter, h(async (req, res) => {
   const { raw, hash } = newResetToken();
   await query('UPDATE users SET password_reset_hash = ?, password_reset_expires = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 HOUR) WHERE id = ?', [hash, rows[0].id]);
   const link = `${base}/reset?token=${raw}`;
-  const name = settings.get().software_name || 'SmartStock';
+  const name = settings.get().software_name || 'XploCore';
   sendMail({
     to: rows[0].email,
     subject: `${name} password reset`,

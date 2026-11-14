@@ -1,5 +1,5 @@
 #!/bin/bash
-# SmartStock HR Enterprise — quick diagnosis for a deployment that will not load.
+# XploCore — quick diagnosis for a deployment that will not load.
 # Works for Docker (docker compose) and native (node server/index.js) installs.
 
 GREEN='\033[0;32m'; RED='\033[0;31m'; YELLOW='\033[1;33m'; NC='\033[0m'
@@ -27,11 +27,11 @@ fi
 echo "2. Runtime"
 if command -v docker >/dev/null 2>&1 && docker compose ps >/dev/null 2>&1; then
   note "Docker mode"
-  for c in smartstock-db smartstock-app; do
+  for c in xplocore-db xplocore-app; do
     state="$(docker inspect -f '{{.State.Status}} / {{if .State.Health}}{{.State.Health.Status}}{{else}}no healthcheck{{end}}' "$c" 2>/dev/null)"
     if [ -z "$state" ]; then bad "$c is not created (run: docker compose up -d --build)"
     elif echo "$state" | grep -q "running / healthy"; then ok "$c: $state"
-    else bad "$c: $state  (see: docker compose logs --tail=50 ${c#smartstock-})"; fi
+    else bad "$c: $state  (see: docker compose logs --tail=50 ${c#xplocore-})"; fi
   done
 else
   note "Native mode (no running compose project found)"

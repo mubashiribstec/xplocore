@@ -88,7 +88,7 @@ router.post('/smtp/test', writeLimiter, requirePerm('system.settings'), h(async 
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) throw bad('Enter a valid recipient address');
   try {
     await sendMail({
-      to, subject: `${settings.get().software_name || 'SmartStock'} — SMTP test`,
+      to, subject: `${settings.get().software_name || 'XploCore'} — SMTP test`,
       text: 'SMTP is working.', html: '<p><b>SMTP is working.</b></p>'
     });
   } catch (e) { throw bad(`SMTP test failed: ${e.message}`); }

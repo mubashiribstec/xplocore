@@ -1,5 +1,5 @@
 {
-  "name": "smartstock-hr-enterprise",
+  "name": "xplocore",
   "version": "2.0.0",
   "description": "HR and asset management system (attendance, leave, payroll, inventory)",
   "main": "server/index.js",

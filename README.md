@@ -11,7 +11,7 @@ passes and software licences — with role-based permissions and an audit log.
 | Database | MariaDB (current LTS)                                  |
 | Auth     | bcrypt, JWT (12 h, revocable), role permissions + data scope |
 
-Guides: [`INSTALL_LINUX.md`](./INSTALL_LINUX.md) (server setup) ·
+Guides: [`INSTALL_LINUX.md`](./INSTALL_LINUX.md) (server setup) · [`CHANGELOG.md`](./CHANGELOG.md) (what changed in 2.0) ·
 [`GUIDE.md`](./GUIDE.md) (administrator handbook).
 
 ## Quick start (Docker)

@@ -81,8 +81,8 @@ const buildApp = () => {
   if (fs.existsSync(config.STATIC_DIR)) {
     app.use('/assets', express.static(path.join(config.STATIC_DIR, 'assets'), { immutable: true, maxAge: '1y', fallthrough: false }));
     app.use(express.static(config.STATIC_DIR, { index: false, maxAge: '1h' }));
-    // Express 5 needs a named wildcard.
-    app.get('/*splat', (_req, res) => {
+    // Express 5 needs a named wildcard; the braces make it match "/" too.
+    app.get('/{*splat}', (_req, res) => {
       res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(config.STATIC_DIR, 'index.html'));
     });

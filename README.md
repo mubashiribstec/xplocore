@@ -12,7 +12,9 @@ passes and software licences — with role-based permissions and an audit log.
 | Auth     | bcrypt, JWT (12 h, revocable), role permissions + data scope |
 
 Guides: [`INSTALL_LINUX.md`](./INSTALL_LINUX.md) (server setup) · [`CHANGELOG.md`](./CHANGELOG.md) (what changed in 2.0) ·
-[`GUIDE.md`](./GUIDE.md) (administrator handbook).
+[`GUIDE.md`](./GUIDE.md) (administrator handbook) ·
+[`docs/DEVELOPER.md`](./docs/DEVELOPER.md) (developer guide: how to change and extend the code) ·
+[`docs/API.md`](./docs/API.md) (endpoint reference).
 
 ## Quick start (Docker)
 

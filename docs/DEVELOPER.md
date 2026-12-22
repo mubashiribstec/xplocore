@@ -476,7 +476,8 @@ print view and CSV follow from it. `rows()` must apply the data scope.
 ### Concurrency
 
 `withTx` runs at READ COMMITTED and repeats the function after a deadlock, so
-keep side effects such as e-mails out of it. Before a "does it exist already?" check for a person,
+queue side effects such as
+e-mails in `conn.afterCommit`. Before a "does it exist already?" check for a person,
 call `lockPerson`.
 
 ---

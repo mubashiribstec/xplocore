@@ -199,6 +199,18 @@ d('B: logic', () => {
   it('B13: a status filter on a list without a status is ignored', async () => {
     expect((await api('get', '/suppliers?status=OPEN', 'admin')).status).toBe(200);
   });
+  it('work queued for after the commit runs once, and never for a rolled-back change', async () => {
+    const { withTx } = require('../../server/db');
+    const done = [];
+    let runs = 0;
+    await withTx(async (conn) => {
+      conn.afterCommit.push(() => done.push('sent'));
+      if (++runs === 1) throw Object.assign(new Error('deadlock'), { errno: 1213 });
+    });
+    expect([runs, done]).toEqual([2, ['sent']]);
+    await withTx(async (conn) => { conn.afterCommit.push(() => done.push('lost')); throw new Error('no'); }).catch(() => {});
+    expect(done).toEqual(['sent']);
+  });
   it('F: home shows each role only its own parts', async () => {
     const staff = (await api('get', '/home', 'sara')).body;
     expect(staff.approvals).toBeNull();

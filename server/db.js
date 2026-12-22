@@ -22,18 +22,25 @@ const query = (sql, params) => pool.query(sql, params);
 // Deadlock / lock wait timeout: MariaDB rolled the transaction back and it is safe to run again.
 const RETRYABLE = new Set([1213, 1205]);
 
-/** Run fn(conn) inside a transaction; commits on success, rolls back on any throw. */
+/**
+ * Run fn(conn) inside a transaction; commits on success, rolls back on any throw.
+ * fn may run more than once. Things that cannot be undone (e-mails) go into
+ * conn.afterCommit, which runs once and only when the data was really saved.
+ */
 const withTx = async (fn, attempt = 1) => {
   const conn = await pool.getConnection();
   try {
+    conn.afterCommit = [];
     await conn.beginTransaction();
     const result = await fn(conn);
     await conn.commit();
+    for (const task of conn.afterCommit) task();
     return result;
   } catch (e) {
     try { await conn.rollback(); } catch (_) { /* connection already gone */ }
     if (!RETRYABLE.has(e.errno) || attempt >= 4) throw e;
   } finally {
+    conn.afterCommit = null;
     conn.release();
   }
   await new Promise(r => setTimeout(r, 20 * attempt + Math.random() * 40));

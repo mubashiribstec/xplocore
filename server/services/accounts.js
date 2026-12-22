@@ -74,6 +74,12 @@ const assertOwnScopeUnchanged = (actor, isOwn, from, to) => {
 };
 
 // ------------------------------------------------------------------ keeping both sides in step
+/** An inactive person has a leaving date (payroll needs it for the last month); an active one has no past one. */
+const syncLeavingDate = (conn, employeeId) => conn.query(
+  `UPDATE employees SET leaving_date = CASE
+      WHEN is_active = 0 THEN COALESCE(leaving_date, ?)
+      WHEN leaving_date < ? THEN NULL ELSE leaving_date END WHERE id = ?`, [orgToday(), orgToday(), employeeId]);
+
 /** Copy the shared fields of a login onto its staff record (creating one when asked). */
 const syncEmployee = async (conn, userId, u, { create = false, salary } = {}) => {
   const emp = {};
@@ -82,6 +88,7 @@ const syncEmployee = async (conn, userId, u, { create = false, salary } = {}) =>
   if (existing.length) {
     const q = updateSql('employees', cleanRow('employees', emp), existing[0].id);
     if (!q.empty) await conn.query(q.sql, q.params);
+    if ('is_active' in emp) await syncLeavingDate(conn, existing[0].id);
     return existing[0].id;
   }
   if (!create) return null;
@@ -99,7 +106,7 @@ const assertMayEditLinkedStaff = async (conn, actor, cur, data) => {
   const { can } = require('../authz/permissions');
   assertOwnScopeUnchanged(actor, cur.user_id === actor.id, cur.department, data.department);
   if (!cur.user_id) return;
-  const changed = Object.values(SHARED).filter(k => k in data && !same(cleanRow('employees', { [k]: data[k] })[k], cur[k]));
+  const changed = [...Object.values(SHARED), 'leaving_date'].filter(k => k in data && !same(cleanRow('employees', { [k]: data[k] })[k], cur[k]));
   if (!changed.length) return;
   const account = (await conn.query('SELECT id, role, is_active FROM users WHERE id = ?', [cur.user_id]))[0];
   if (!account) return;
@@ -108,7 +115,7 @@ const assertMayEditLinkedStaff = async (conn, actor, cur, data) => {
     if (!can(actor, 'hr.users')) throw forbidden('This person has a login. Changing its e-mail needs the "Manage accounts" permission.');
     await assertMayControl(actor, account);
   }
-  if (changed.includes('is_active')) await assertNotLastAdmin(conn, actor, account);
+  if (changed.includes('is_active') || (changed.includes('leaving_date') && data.leaving_date)) await assertNotLastAdmin(conn, actor, account);
 };
 /** Copy the shared fields of a saved staff record onto its login. */
 const syncAccount = async (conn, row, before) => {
@@ -190,7 +197,7 @@ const deleteAccount = async (conn, actor, id) => {
   await assertNotLastAdmin(conn, actor, cur);
   await conn.query('DELETE FROM users WHERE id = ?', [id]);
   // History stays, linked to the staff record, which is kept but marked inactive.
-  await conn.query('UPDATE employees SET is_active = 0, user_id = NULL WHERE user_id = ?', [id]);
+  await conn.query('UPDATE employees SET is_active = 0, leaving_date = COALESCE(leaving_date, ?), user_id = NULL WHERE user_id = ?', [orgToday(), id]);
   for (const t of ['attendance', 'leave_requests', 'leave_balances']) await conn.query(`UPDATE \`${t}\` SET user_id = NULL WHERE user_id = ?`, [id]);
   await conn.query('DELETE FROM notifications WHERE recipient_id = ?', [id]);
   for (const t of ['users', 'employees']) {
@@ -200,6 +207,6 @@ const deleteAccount = async (conn, actor, id) => {
 };
 
 module.exports = {
-  MIN_PASSWORD, validatePassword, assertMayControl, syncEmployee, assertMayEditLinkedStaff, syncAccount,
+  MIN_PASSWORD, validatePassword, assertMayControl, syncEmployee, syncLeavingDate, assertMayEditLinkedStaff, syncAccount,
   createAccount, updateAccount, deleteAccount
 };

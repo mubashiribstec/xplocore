@@ -12,7 +12,8 @@ let cache = {
   smtp_host: null, smtp_port: 587, smtp_secure: false, smtp_user: null, smtp_password: null,
   smtp_from: null, public_url: null,
   pf_amount: 2000, pf_percent_of_base: 0, pf_eligible_after_months: 3,
-  annual_increment_percent: 10, default_probation_months: 3
+  annual_increment_percent: 10, default_probation_months: 3,
+  audit_retention_days: 0, notification_retention_days: 90
 };
 let loaded = false;
 
@@ -45,7 +46,7 @@ const MEMBER = [
   'pf_amount', 'pf_percent_of_base', 'pf_eligible_after_months', 'annual_increment_percent',
   'default_probation_months'
 ];
-const ADMIN_EXTRA = ['smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_from', 'public_url', 'license_key'];
+const ADMIN_EXTRA = ['smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_from', 'public_url', 'license_key', 'audit_retention_days', 'notification_retention_days'];
 const REDACTED = '••••••';
 
 const pick = (keys) => Object.fromEntries(keys.map(k => [k, cache[k] ?? null]));

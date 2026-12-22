@@ -9,6 +9,7 @@ const { logAudit } = require('../audit');
 const { h, bad, HttpError, loginLimiter, loginIpLimiter, forgotLimiter, writeLimiter, escapeHtml } = require('../http');
 const { signToken, newResetToken, hashResetToken } = require('../auth/tokens');
 const { bumpUserCache, fetchAuthUser } = require('../auth/middleware');
+const { orgToday } = require('../time');
 const { validatePassword } = require('../services/accounts');
 
 // Never select `password` or reset columns for anything sent to a client.
@@ -38,7 +39,8 @@ const publicRouter = express.Router();
 publicRouter.post('/login', loginIpLimiter, loginLimiter, h(async (req, res) => {
   const { username, password } = req.body || {};
   if (!username || !password) throw bad('Username and password required');
-  const rows = await query('SELECT id, username, password, role, token_version FROM users WHERE username = ? AND is_active = TRUE', [String(username)]);
+  const rows = await query(`SELECT id, username, password, role, token_version FROM users u WHERE username = ? AND is_active = TRUE
+        AND (role = 'ADMIN' OR NOT EXISTS (SELECT 1 FROM employees e WHERE e.user_id = u.id AND e.leaving_date < ?))`, [String(username), orgToday()]);
   const user = rows[0];
   let ok = false;
   if (!user) {

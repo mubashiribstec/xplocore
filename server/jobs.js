@@ -1,0 +1,41 @@
+'use strict';
+const { query, withTx } = require('./db');
+const settings = require('./settings');
+const { orgToday } = require('./time');
+const { logAudit } = require('./audit');
+const { bumpUserCache } = require('./auth/middleware');
+
+/** Staff whose last day has passed become inactive, together with their login. Safe to repeat. */
+const closeLeavers = () => withTx(async (conn) => {
+  const rows = await conn.query(
+    `SELECT e.id, e.user_id FROM employees e LEFT JOIN users u ON u.id = e.user_id
+      WHERE e.is_active = TRUE AND e.leaving_date < ? AND (u.id IS NULL OR u.role <> 'ADMIN') FOR UPDATE`, [orgToday()]
+  );
+  for (const r of rows) {
+    await conn.query('UPDATE employees SET is_active = 0 WHERE id = ?', [r.id]);
+    if (r.user_id) await conn.query('UPDATE users SET is_active = 0, token_version = token_version + 1 WHERE id = ?', [r.user_id]);
+  }
+  return rows;
+});
+
+const cleanUp = async () => {
+  const s = settings.get();
+  if (Number(s.audit_retention_days) > 0) await query('DELETE FROM audit_logs WHERE timestamp < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? DAY)', [Number(s.audit_retention_days)]);
+  if (Number(s.notification_retention_days) > 0) await query('DELETE FROM notifications WHERE is_read = 1 AND timestamp < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? DAY)', [Number(s.notification_retention_days)]);
+  await query('UPDATE users SET password_reset_hash = NULL, password_reset_expires = NULL WHERE password_reset_expires < UTC_TIMESTAMP()');
+};
+
+const runDaily = async () => {
+  const left = await closeLeavers();
+  for (const r of left) { bumpUserCache(r.user_id); await logAudit('SYSTEM', 'UPDATE', 'employees', r.id, 'leaving date passed'); }
+  await cleanUp();
+};
+
+/** Hourly, so the change of day is picked up soon after midnight in any time zone. */
+const startJobs = () => {
+  const run = () => runDaily().catch(e => console.error('[jobs]', e.message));
+  run();
+  setInterval(run, 60 * 60 * 1000).unref();
+};
+
+module.exports = { startJobs, runDaily };

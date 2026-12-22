@@ -199,6 +199,66 @@ d('B: logic', () => {
   it('B13: a status filter on a list without a status is ignored', async () => {
     expect((await api('get', '/suppliers?status=OPEN', 'admin')).status).toBe(200);
   });
+  it('F: home shows each role only its own parts', async () => {
+    const staff = (await api('get', '/home', 'sara')).body;
+    expect(staff.approvals).toBeNull();
+    expect(staff.inventory).toBeNull();
+    expect(staff.away).toBeNull();
+    expect(staff.me.balances.length).toBeGreaterThan(0);
+    const mgr = (await api('get', '/home', 'mgr')).body;
+    expect(mgr.approvals.leave.every(l => l.username !== 'Bob Sales')).toBe(true);        // other department
+    const admin = (await api('get', '/home', 'admin')).body;
+    expect(admin.approvals.leave.some(l => l.username === 'Bob Sales')).toBe(true);
+    expect(admin.inventory.low_stock).toEqual([]);
+  });
+  it('F: staff see their own payslips only', async () => {
+    const month = time.orgToday().slice(0, 7);
+    await send('post', '/salary_history', 'admin', { employee_id: ids.saraEmp, month }, 201);
+    expect((await api('get', '/my/payslips', 'sara')).body).toMatchObject([{ employee_name: 'Sara Staff' }]);
+    expect((await api('get', '/my/payslips', 'bob')).body).toEqual([]);
+  });
+  it('F: reports respect permission, scope and period', async () => {
+    const q = `from=${time.addDays(time.orgToday(), -30)}&to=${time.orgToday()}`;
+    expect((await api('get', '/reports', 'sara')).body.map(r => r.id)).toEqual(['attendance', 'leave']);
+    await send('get', `/reports/payroll?${q}`, 'sara', undefined, 403);
+    await send('get', '/reports/attendance?from=2026-01-01&to=2020-01-01', 'admin', undefined, 400);
+    await send('get', '/reports/attendance?from=2000-01-01&to=2026-01-01', 'admin', undefined, 400);
+    await send('get', '/reports/constructor?' + q, 'admin', undefined, 404);
+    const mine = await send('get', `/reports/attendance?${q}`, 'sara', undefined, 200);
+    expect(mine.rows.map(r => r.name)).toEqual(['Sara Staff']);
+    const pay = await send('get', `/reports/payroll?${q}`, 'admin', undefined, 200);
+    expect(pay.totals.amount_paid).toBeCloseTo(pay.rows.reduce((a, r) => a + r.amount_paid, 0), 2);
+    for (const id of ['leave', 'assets', 'movements']) await send('get', `/reports/${id}?${q}`, 'admin', undefined, 200);
+    const csv = await api('get', `/reports/payroll?${q}&format=csv`, 'admin');
+    expect(csv.text).toContain('"Net paid"');
+  });
+  it('F: leaving pays the last month for the days worked and closes the login afterwards', async () => {
+    await mkUser('leo', { username: 'leo', full_name: 'Leo Leaver', role: 'STAFF', department: 'IT', base_salary: 44000 });
+    await send('put', `/employees/${ids.leoEmp}`, 'hr', { leaving_date: '2020-01-01' }, 400);           // before joining
+    await send('put', `/employees/${ids.leoEmp}`, 'hr', { leaving_date: '2026-06-15' }, 200);            // 11 of 22 working days
+    expect(await one('SELECT e.is_active AS e, u.is_active AS u FROM employees e JOIN users u ON u.id = e.user_id WHERE e.id = ?', [ids.leoEmp])).toEqual({ e: 0, u: 0 });
+    expect((await api('get', '/me', 'leo')).status).toBe(401);
+    const row = (await api('get', '/payroll/preview?month=2026-06', 'admin')).body.rows.find(r => r.employee_id === ids.leoEmp);
+    expect(row).toMatchObject({ earned_base: 22000, employed_days: 11 });
+    expect((await api('get', '/payroll/preview?month=2026-07', 'admin')).body.rows.some(r => r.employee_id === ids.leoEmp)).toBe(false);
+    // coming back clears the date; a future date keeps the login until it passes
+    await send('put', `/users/${ids.leo}`, 'admin', { is_active: true }, 200);
+    expect((await one('SELECT leaving_date FROM employees WHERE id = ?', [ids.leoEmp])).leaving_date).toBeNull();
+    await query('UPDATE employees SET leaving_date = ? WHERE id = ?', [time.addDays(time.orgToday(), -1), ids.leoEmp]);
+    expect((await api('post', '/login').send({ username: 'leo', password: PW })).status).toBe(401);
+    await require('../../server/jobs').runDaily();
+    expect((await one('SELECT is_active FROM users WHERE id = ?', [ids.leo])).is_active).toBe(0);
+    await send('put', `/employees/${ids.adminEmp}`, 'hr', { leaving_date: '2026-06-15' }, 403);         // not the administrator
+  });
+  it('F: old audit entries are only removed when a limit is set', async () => {
+    await query("INSERT INTO audit_logs (user_id, action, table_name, timestamp) VALUES ('x', 'OLD', 'x', '2020-01-01')");
+    const jobs = require('../../server/jobs');
+    await jobs.runDaily();
+    expect((await one("SELECT COUNT(*) AS c FROM audit_logs WHERE action = 'OLD'")).c).toBe(1);
+    await send('post', '/settings', 'admin', { audit_retention_days: 365 }, 200);
+    await jobs.runDaily();
+    expect((await one("SELECT COUNT(*) AS c FROM audit_logs WHERE action = 'OLD'")).c).toBe(0);
+  });
   it('B7: a backup from version 1.x is linked and gets the new permissions', async () => {
     const b = (await api('get', '/backup', 'admin')).body;
     const data = JSON.parse(JSON.stringify(b.data));

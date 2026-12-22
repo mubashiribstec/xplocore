@@ -142,18 +142,17 @@ const decideDelete = async (conn, user, id, status) => {
 
 // ---------------------------------------------------------------- monthly summary
 /**
- * Per-person attendance figures for a month (YYYY-MM): working days so far,
- * present / late / half-day / leave / absent and the unpaid-day count payroll uses.
- * Absences respect the joining date, the person's shift days, holidays and
- * approved leave; today only counts once there is a record for it.
+ * Per-person attendance figures for a period: working days so far, present /
+ * late / half-day / leave / absent, hours, and the unpaid-day count payroll uses.
+ * Absences respect joining and leaving dates, the person's shift days, holidays
+ * and approved leave; today only counts once there is a record for it.
  */
-const monthlySummary = async (conn, ym, { scopeUser = null, employeeIds = null } = {}) => {
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(ym))) throw bad('Month must be YYYY-MM');
-  const { from, to } = monthRange(ym);
+const summaryFor = async (conn, from, to, { scopeUser = null, employeeIds = null, department = null } = {}) => {
   const today = orgToday();
   const where = ['1=1'], params = [];
   const sc = scopeUser ? employeeScope(scopeUser, 'e') : null;
   if (sc) { where.push(sc.sql); params.push(...sc.params); }
+  if (department) { where.push('e.department = ?'); params.push(department); }
   if (employeeIds) { where.push(`e.id IN (${employeeIds.map(() => '?').join(',') || "''"})`); params.push(...employeeIds); }
   const people = await conn.query(
     `SELECT e.id AS employee_id, e.user_id, e.name, e.department, e.joining_date, e.leaving_date, e.is_active, COALESCE(u.shift_id, e.shift_id) AS shift_id
@@ -161,13 +160,13 @@ const monthlySummary = async (conn, ym, { scopeUser = null, employeeIds = null }
   );
   const shifts = await loadShifts(conn);
   const holidays = await loadHolidays(conn);
-  const att = await conn.query('SELECT user_id, employee_id, date, status FROM attendance WHERE date BETWEEN ? AND ?', [from, to]);
+  const att = await conn.query('SELECT user_id, employee_id, date, status, check_in, check_out FROM attendance WHERE date BETWEEN ? AND ?', [from, to]);
   const leaves = await conn.query(
     "SELECT user_id, employee_id, start_date, end_date, leave_type FROM leave_requests WHERE status = 'APPROVED' AND start_date <= ? AND end_date >= ?", [to, from]
   );
   const key = (r) => [r.employee_id && `e:${r.employee_id}`, r.user_id && `u:${r.user_id}`].filter(Boolean);
   const attBy = new Map(), leaveBy = new Map();
-  for (const r of att) for (const k of key(r)) (attBy.get(k) || attBy.set(k, new Map()).get(k)).set(String(r.date).slice(0, 10), r.status);
+  for (const r of att) for (const k of key(r)) (attBy.get(k) || attBy.set(k, new Map()).get(k)).set(String(r.date).slice(0, 10), r);
   for (const r of leaves) for (const k of key(r)) (leaveBy.get(k) || leaveBy.set(k, []).get(k)).push(r);
 
   const days = eachDay(from, to);
@@ -178,18 +177,22 @@ const monthlySummary = async (conn, ym, { scopeUser = null, employeeIds = null }
     const joined = p.joining_date ? String(p.joining_date).slice(0, 10) : null;
     const left = p.leaving_date ? String(p.leaving_date).slice(0, 10) : null;
     // employed_days = working days of the month between joining and leaving, past or future.
-    const s = { employed_days: 0, records: 0, working_days: 0, month_working_days: 0, present: 0, late: 0, half_day: 0, on_leave: 0, unpaid_leave: 0, absent: 0 };
+    const s = { employed_days: 0, records: 0, hours: 0, working_days: 0, month_working_days: 0, present: 0, late: 0, half_day: 0, on_leave: 0, unpaid_leave: 0, absent: 0 };
     // One code per day for the calendar grid:
     // P present, L late, D half-day, V paid leave, U unpaid leave, A absent, H holiday, O day off, '' nothing yet.
     const codes = {};
     for (const d of days) {
-      const n = Number(d.slice(8));
+      const n = d;
       const working = isWorkingDay(d, shift, holidays);
       if (working) s.month_working_days++;
       const employed = !(joined && d < joined) && !(left && d > left);
       if (working && employed) s.employed_days++;
-      const status = records.get(d);
-      if (status) s.records++;
+      const rec = records.get(d);
+      const status = rec?.status;
+      if (rec) {
+        s.records++;
+        if (rec.check_in && rec.check_out) s.hours += Math.max(0, naiveMinutes(rec.check_out) - naiveMinutes(rec.check_in)) / 60;
+      }
       const offCode = holidays.has(d) ? 'H' : (working ? '' : 'O');
       if (!employed || d > today) { codes[n] = offCode; continue; }
       if (status === 'PRESENT' || status === 'LATE') {
@@ -212,9 +215,18 @@ const monthlySummary = async (conn, ym, { scopeUser = null, employeeIds = null }
     }
     return {
       employee_id: p.employee_id, user_id: p.user_id, name: p.name, department: p.department, is_active: !!p.is_active,
-      ...s, unpaid_days: s.absent + s.unpaid_leave + s.half_day * 0.5, days: codes
+      ...s, hours: Math.round(s.hours * 10) / 10, unpaid_days: s.absent + s.unpaid_leave + s.half_day * 0.5, days: codes
     };
   });
 };
 
-module.exports = { STATUSES, checkIn, checkOut, prepareManual, requestDelete, decideDelete, monthlySummary, classify };
+/** The same for one month (YYYY-MM), with the day codes keyed by day number for the calendar. */
+const monthlySummary = async (conn, ym, opts) => {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(ym))) throw bad('Month must be YYYY-MM');
+  const { from, to } = monthRange(ym);
+  return (await summaryFor(conn, from, to, opts)).map(r => ({
+    ...r, days: Object.fromEntries(Object.entries(r.days).map(([d, code]) => [Number(d.slice(8)), code]))
+  }));
+};
+
+module.exports = { STATUSES, summaryFor, checkIn, checkOut, prepareManual, requestDelete, decideDelete, monthlySummary, classify };

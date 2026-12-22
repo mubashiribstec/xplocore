@@ -38,6 +38,8 @@ const SettingsPatch = z.object({
   pf_percent_of_base: z.coerce.number().min(0).max(100),
   pf_eligible_after_months: z.coerce.number().int().min(0).max(600),
   annual_increment_percent: z.coerce.number().min(0).max(100),
+  audit_retention_days: z.coerce.number().int().min(0).max(36500),
+  notification_retention_days: z.coerce.number().int().min(0).max(36500),
   default_probation_months: z.coerce.number().int().min(0).max(120)
 }).partial().strip();
 

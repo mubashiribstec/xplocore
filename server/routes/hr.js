@@ -149,6 +149,15 @@ const docAccess = async (req, empId, manage) => {
   return emp;
 };
 
+// What the person still has to hand back (HR does not need inventory access for this).
+router.get('/employees/:empId/assets', h(async (req, res) => {
+  await docAccess(req, req.params.empId, false);
+  res.json(rowsOut('items', await query(
+    `SELECT id, name, serial, category, status, assignmentDate, is_kit FROM items
+      WHERE assigned_employee_id = ? AND status IN ('ASSIGNED', 'IN-USE') ORDER BY assignmentDate`, [req.params.empId]
+  )));
+}));
+
 router.get('/employees/:empId/documents', h(async (req, res) => {
   await docAccess(req, req.params.empId, false);
   res.json(rowsOut('employee_documents', await query(

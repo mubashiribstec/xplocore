@@ -10,6 +10,7 @@ const { query, withTx } = require('../db');
 const settings = require('../settings');
 const { cleanRow, rowsOut, insertSql, columnsOf, hasTable } = require('../schema');
 const { logAudit } = require('../audit');
+const { toCsv } = require('../csv');
 const { h, bad, forbidden, notFound, HttpError, writeLimiter } = require('../http');
 const { MODULES, can, requirePerm } = require('../authz/permissions');
 const { bumpUserCache, bumpRoleCache } = require('../auth/middleware');
@@ -47,18 +48,6 @@ const EXPORTABLE = {
 };
 const HIDDEN_COLUMNS = new Set(['password', 'password_reset_hash', 'password_reset_expires', 'token_version', 'image']);
 
-/** Quote a CSV cell and neutralise spreadsheet formulas (=, +, -, @ at the start). */
-const csvCell = (v) => {
-  let s = v === null || v === undefined ? '' : (typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v));
-  if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`;
-  return `"${s.replace(/"/g, '""')}"`;
-};
-const toCsv = (rows) => {
-  if (!rows.length) return '';
-  const keys = Object.keys(rows[0]).filter(k => !HIDDEN_COLUMNS.has(k));
-  return [keys.join(','), ...rows.map(r => keys.map(k => csvCell(r[k])).join(','))].join('\r\n');
-};
-
 router.get('/:module/export', h(async (req, res, next) => {
   const m = req.params.module;
   if (!(m in EXPORTABLE)) return next();
@@ -73,7 +62,7 @@ router.get('/:module/export', h(async (req, res, next) => {
   await logAudit(req.user.id, 'EXPORT', m, rows.length);
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${m}_export.csv"`);
-  res.send(`\uFEFF${toCsv(rows)}`);
+  res.send(toCsv(rows, Object.keys(rows[0] || {}).filter(k => !HIDDEN_COLUMNS.has(k)).map(k => ({ key: k, label: k }))));
 }));
 
 // ------------------------------------------------------------------ CSV / Excel import
@@ -284,4 +273,4 @@ router.post('/admin/factory-reset', writeLimiter, admin, h(async (req, res) => {
   res.json({ success: true });
 }));
 
-module.exports = { router, csvCell, parseCsv };
+module.exports = { router, parseCsv };

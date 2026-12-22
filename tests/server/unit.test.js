@@ -9,7 +9,8 @@ const { can, MODULES, ALL_PERMISSIONS } = require('../../server/authz/permission
 const { personScope, employeeScope, isSelf } = require('../../server/authz/scope');
 const time = require('../../server/time');
 const { classify } = require('../../server/services/attendance');
-const { csvCell, parseCsv } = require('../../server/routes/admin');
+const { parseCsv } = require('../../server/routes/admin');
+const { csvCell } = require('../../server/csv');
 const { hashResetToken, newResetToken, signToken, verifyToken } = require('../../server/auth/tokens');
 const { escapeHtml } = require('../../server/http');
 

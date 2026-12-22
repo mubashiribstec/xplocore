@@ -7,6 +7,7 @@ const { migrate } = require('./migrate');
 const { loadSchema } = require('./schema');
 const settings = require('./settings');
 const { buildApp } = require('./app');
+const { startJobs } = require('./jobs');
 
 /** Connect, migrate and load caches. Exported so tests can boot the same way. */
 const init = async () => {
@@ -27,6 +28,7 @@ const start = async () => {
   try {
     await init();
     console.log('Database ready.');
+    startJobs();
   } catch (e) {
     console.error('[FATAL] Could not initialise the database:', e.message);
     process.exit(1);

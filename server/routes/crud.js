@@ -73,10 +73,17 @@ const HOOKS = {
         const next = cleanRow('employees', data);
         if (SALARY_FIELDS.some(k => k in next && String(next[k] ?? '') !== String(cur[k] ?? ''))) throw forbidden('You cannot change your own salary details');
       }
+      const joined = data.joining_date ?? cur.joining_date;
+      if (data.leaving_date && joined && String(data.leaving_date).slice(0, 10) < String(joined).slice(0, 10)) throw bad('The leaving date cannot be before the joining date');
       await accounts.assertMayEditLinkedStaff(conn, req.user, cur, data);
+      // A leaving date that has already passed ends the employment right away.
+      if (data.leaving_date && String(data.leaving_date).slice(0, 10) < orgToday() && !('is_active' in data && data.is_active && !cur.is_active)) data.is_active = false;
     },
     // The staff record and its login describe the same person: keep them in step.
-    async afterUpdate(conn, req, row, cur) { await accounts.syncAccount(conn, row, cur); },
+    async afterUpdate(conn, req, row, cur) {
+      if (!!row.is_active !== !!cur.is_active) await accounts.syncLeavingDate(conn, row.id);
+      await accounts.syncAccount(conn, row, cur);
+    },
     async beforeDelete(conn, req, cur) {
       await assertPersonInScope(conn, req.user, { employee_id: cur.id, user_id: cur.user_id });
       if (cur.user_id) throw conflict('This person has a login. Delete the user account first (the staff record is then kept as inactive).');

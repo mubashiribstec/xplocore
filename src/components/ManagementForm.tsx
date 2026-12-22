@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { User, Department } from '../types.ts';
+import React, { useEffect, useState } from 'react';
+import { User, Department, Shift } from '../types.ts';
+import { apiService } from '../api.ts';
 import { todayYmd, toYmd } from '../lib/dates.ts';
 import { can } from '../lib/permissions.ts';
 import { Field, SubmitButton, inputCls } from './ui.tsx';
@@ -24,8 +25,11 @@ const ManagementForm: React.FC<ManagementFormProps> = ({ type, onSubmit, initial
     name: initialData?.name || '', email: initialData?.email || '', department: initialData?.department || '',
     role: initialData?.role || '', joining_date: toYmd(initialData?.joining_date) || (editing ? '' : todayYmd()),
     is_active: initialData?.is_active !== false, team_lead_id: initialData?.team_lead_id || '', manager_id: initialData?.manager_id || '',
+    shift_id: initialData?.shift_id || '', leaving_date: toYmd(initialData?.leaving_date), leaving_reason: initialData?.leaving_reason || '',
     base_salary: String(initialData?.base_salary ?? ''), probation_months: String(initialData?.probation_months ?? 3)
   });
+  const [shifts, setShifts] = useState<Shift[]>([]);
+  useEffect(() => { if (type === 'Employee') apiService.getShifts().then(setShifts).catch(() => {}); }, [type]);
   const [dept, setDept] = useState({
     name: initialData?.name || '', manager: initialData?.manager || '', head: initialData?.head || '',
     budget_allocated: String(initialData?.budget_allocated ?? '')
@@ -40,8 +44,9 @@ const ManagementForm: React.FC<ManagementFormProps> = ({ type, onSubmit, initial
     const payload: any = {
       name: emp.name.trim(), email: emp.email.trim() || null, department: emp.department, role: emp.role.trim(),
       joining_date: emp.joining_date || null, is_active: emp.is_active,
-      team_lead_id: emp.team_lead_id || null, manager_id: emp.manager_id || null
+      team_lead_id: emp.team_lead_id || null, manager_id: emp.manager_id || null, shift_id: emp.shift_id || null
     };
+    if (editing) Object.assign(payload, { leaving_date: emp.leaving_date || null, leaving_reason: emp.leaving_reason.trim() || null });
     if (seeSalary) {
       payload.base_salary = Number(emp.base_salary) || 0;
       payload.probation_months = parseInt(emp.probation_months, 10) || 0;
@@ -75,12 +80,12 @@ const ManagementForm: React.FC<ManagementFormProps> = ({ type, onSubmit, initial
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       {!editing && (
-        <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-100 rounded-xl p-3">
+        <p className="text-xs text-slate-500 bg-slate-50 border border-slate-100 rounded-xl p-3">
           This adds a staff member <b>without a login</b> (for people who do not use the system). To give someone a login, create them under Accounts instead — that also creates their staff record.
         </p>
       )}
       {initialData?.user_id && (
-        <p className="text-[11px] text-primary-700 bg-primary-50 border border-primary-100 rounded-xl p-3">This person has a login; name, department and reporting line are kept in step with their account.</p>
+        <p className="text-xs text-primary-700 bg-primary-50 border border-primary-100 rounded-xl p-3">This person has a login; name, department and reporting line are kept in step with their account.</p>
       )}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         <Field label="Full name"><input required maxLength={100} className={inputCls} value={emp.name} onChange={e => setEmp({ ...emp, name: e.target.value })} /></Field>
@@ -110,6 +115,12 @@ const ManagementForm: React.FC<ManagementFormProps> = ({ type, onSubmit, initial
             {people.map(p => <option key={p.id} value={p.id}>{p.full_name}</option>)}
           </select>
         </Field>
+        <Field label="Shift">
+          <select className={inputCls} value={emp.shift_id} onChange={e => setEmp({ ...emp, shift_id: e.target.value })}>
+            <option value="">Default working hours</option>
+            {shifts.map(s => <option key={s.id} value={s.id}>{s.label} ({s.start_time}–{s.end_time})</option>)}
+          </select>
+        </Field>
         {seeSalary && (
           <>
             <Field label="Base salary (monthly)"><input type="number" min={0} step="0.01" className={inputCls} value={emp.base_salary} onChange={e => setEmp({ ...emp, base_salary: e.target.value })} placeholder="0 = not set" /></Field>
@@ -117,6 +128,13 @@ const ManagementForm: React.FC<ManagementFormProps> = ({ type, onSubmit, initial
           </>
         )}
       </div>
+      {editing && (
+        <fieldset className="p-4 border border-slate-200 rounded-xl grid grid-cols-1 sm:grid-cols-2 gap-5">
+          <legend className="px-2 text-sm font-semibold text-slate-700">Leaving</legend>
+          <Field label="Last working day" hint="The last salary covers the days up to this date. The login stops working after it."><input type="date" min={emp.joining_date || undefined} className={inputCls} value={emp.leaving_date} onChange={e => setEmp({ ...emp, leaving_date: e.target.value })} /></Field>
+          <Field label="Reason (optional)"><input maxLength={255} className={inputCls} value={emp.leaving_reason} onChange={e => setEmp({ ...emp, leaving_reason: e.target.value })} /></Field>
+        </fieldset>
+      )}
       <SubmitButton busy={busy}>{editing ? 'Save staff record' : 'Add staff member'}</SubmitButton>
     </form>
   );

@@ -1,10 +1,13 @@
 
+import { TableWrap, StatusBadge, statusText } from './ui.tsx';
 import React, { useMemo, useState } from 'react';
+import { confirmDialog } from './Confirm.tsx';
 import toast from 'react-hot-toast';
 import { apiService } from '../api.ts';
 import { formatDate, formatDateTime } from '../lib/dates.ts';
 
 const PAGE_SIZE = 50;
+const COLUMN_LABEL: Record<string, string> = { id: 'ID', is_active: 'Status', role: 'Job title', joining_date: 'Joined', head: 'Second contact', budget_allocated: 'Yearly budget' };
 const DATE_COLS = new Set(['joining_date', 'payment_date', 'purchaseDate', 'expiryDate', 'startDate']);
 const DATETIME_COLS = new Set(['timestamp', 'date', 'posted_at', 'created_at']);
 
@@ -76,7 +79,7 @@ const GenericListView: React.FC<GenericListViewProps> = ({
 
   const handleBulkDelete = async () => {
     if (!module || selected.size === 0) return;
-    if (!window.confirm(`Delete ${selected.size} ${title.toLowerCase()} record(s)? This cannot be undone.`)) return;
+    if (!await confirmDialog({ title: `Delete ${selected.size} record${selected.size === 1 ? '' : 's'}?`, body: 'This cannot be undone.', tone: 'danger', confirmLabel: 'Delete' })) return;
     setBulkDeleting(true);
     let failed = 0;
     let firstError = '';
@@ -128,15 +131,13 @@ const GenericListView: React.FC<GenericListViewProps> = ({
     if (col === 'is_active') {
       const active = val !== false && val !== 0 && val !== '0';
       return (
-        <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase border ${active ? 'bg-emerald-50 text-emerald-600 border-emerald-100' : 'bg-rose-50 text-rose-600 border-rose-100'}`}>
-          {active ? 'Active' : 'Disabled'}
-        </span>
+        <StatusBadge status={active ? 'ACTIVE' : 'INACTIVE'} />
       );
     }
     if (col === 'details' && typeof val === 'string') {
       try {
         const parsed = JSON.parse(val);
-        return <span className="text-[10px] text-slate-400 truncate max-w-[200px] block">{JSON.stringify(parsed)}</span>;
+        return <span className="text-xs text-slate-500 truncate max-w-[200px] block">{JSON.stringify(parsed)}</span>;
       } catch { return val; }
     }
     if (col === 'spent') {
@@ -151,7 +152,7 @@ const GenericListView: React.FC<GenericListViewProps> = ({
       );
     }
     if (['budget', 'cost', 'remaining', 'amount_paid', 'total_limit', 'spent_amount', 'budget_allocated'].includes(col)) {
-      return <span className={`font-bold ${col === 'remaining' && Number(val) < 0 ? 'text-rose-600' : 'text-slate-800'}`}>{currencySymbol} {(Number(val) || 0).toLocaleString()}</span>;
+      return <span className={`font-bold ${col === 'remaining' && Number(val) < 0 ? 'text-rose-700' : 'text-slate-800'}`}>{currencySymbol} {(Number(val) || 0).toLocaleString()}</span>;
     }
     if (col === 'utilization') {
       const percent = Math.min(Math.max(Number(val) || 0, 0), 100);
@@ -159,7 +160,7 @@ const GenericListView: React.FC<GenericListViewProps> = ({
       return (
         <div className="w-full min-w-[120px]">
           <div className="flex justify-between items-center mb-1">
-            <span className="text-[10px] font-bold text-slate-500">{percent.toFixed(1)}%</span>
+            <span className="text-xs font-bold text-slate-500">{percent.toFixed(1)}%</span>
           </div>
           <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
             <div className={`h-full rounded-full transition-all duration-500 ${color}`} style={{ width: `${percent}%` }}></div>
@@ -168,59 +169,32 @@ const GenericListView: React.FC<GenericListViewProps> = ({
       );
     }
     if (col === 'status' || col === 'budget_status' || col === 'action') {
-      const statusVal = String(val).toUpperCase();
-      const colors: Record<string, string> = {
-        'OPEN': 'bg-rose-50 text-rose-600 border-rose-100',
-        'PENDING': 'bg-amber-50 text-amber-600 border-amber-100',
-        'FIXED': 'bg-emerald-50 text-emerald-600 border-emerald-100',
-        'PURCHASED': 'bg-primary-50 text-primary-600 border-primary-100',
-        'ASSIGNED': 'bg-blue-50 text-blue-600 border-blue-100',
-        'IN-USE': 'bg-emerald-50 text-emerald-600 border-emerald-100',
-        'AVAILABLE': 'bg-primary-50 text-primary-600 border-primary-100',
-        'BACKUP': 'bg-amber-50 text-amber-600 border-amber-100',
-        'FAULTY': 'bg-rose-50 text-rose-600 border-rose-100',
-        'SCRAPPED': 'bg-slate-100 text-slate-600',
-        'SOLD': 'bg-violet-50 text-violet-600 border-violet-100',
-        'OVER BUDGET': 'bg-rose-50 text-rose-600 border-rose-100',
-        'ON TRACK': 'bg-emerald-50 text-emerald-600 border-emerald-100',
-        'NEAR LIMIT': 'bg-amber-50 text-amber-600 border-amber-100',
-        'DELETE': 'bg-rose-50 text-rose-600 border-rose-100',
-        'CREATE': 'bg-emerald-50 text-emerald-600 border-emerald-100',
-        'UPDATE': 'bg-primary-50 text-primary-600 border-primary-100',
-        'UPSERT': 'bg-primary-50 text-primary-600 border-primary-100',
-        'CLOSED': 'bg-slate-100 text-slate-600',
-        'RETURNED': 'bg-emerald-50 text-emerald-600 border-emerald-100',
-        'RECEIVED': 'bg-emerald-50 text-emerald-600 border-emerald-100',
-        'REPAIRED': 'bg-emerald-50 text-emerald-600 border-emerald-100',
-        'LOGIN': 'bg-slate-100 text-slate-600'
-      };
-      return <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase border ${colors[statusVal] || 'bg-slate-50 text-slate-500'}`}>{statusVal}</span>;
+      return <StatusBadge status={String(val || '')} />;
     }
     if (DATE_COLS.has(col)) return val ? formatDate(val) : '-';
-    if (DATETIME_COLS.has(col)) return <span className="text-[11px] text-slate-500">{formatDateTime(val)}</span>;
+    if (DATETIME_COLS.has(col)) return <span className="text-xs text-slate-500">{formatDateTime(val)}</span>;
     if (val === null || val === undefined || val === '') return '-';
     return typeof val === 'object' ? JSON.stringify(val) : String(val);
   };
 
   return (
-    <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden animate-fadeIn">
+    <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden animate-fadeIn">
       <div className="p-6 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between bg-white sticky top-0 z-10 gap-3">
         <div className="flex items-center gap-3">
             <div className="w-10 h-10 bg-primary-50 text-primary-600 rounded-xl flex items-center justify-center">
                 <i className={`fas ${icon}`}></i>
             </div>
-            <h3 className="font-bold text-slate-800 poppins text-lg">{title}</h3>
-            <span className="text-[10px] font-bold text-slate-400 bg-slate-50 border border-slate-100 rounded-full px-2 py-0.5">{items.length}</span>
+            <p className="text-sm text-slate-600">{items.length} {items.length === 1 ? 'record' : 'records'}</p>
         </div>
         <div className="flex flex-wrap gap-2">
             <input
               value={search}
               onChange={e => setSearch(e.target.value)}
-              placeholder="Search…"
-              className="px-3 py-2 bg-slate-50 border border-slate-100 rounded-xl text-xs w-40"
+              placeholder="Search…" aria-label="Search…"
+              className="px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm w-40"
             />
             {module && canExport && (
-              <button type="button" onClick={handleExport} className="px-3 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold hover:bg-emerald-600 hover:text-white transition" title="Export CSV">
+              <button type="button" onClick={handleExport} className="px-3 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold hover:bg-emerald-700 hover:text-white transition" title="Export CSV" aria-label="Export CSV">
                 <i className="fas fa-file-csv"></i>
               </button>
             )}
@@ -240,9 +214,9 @@ const GenericListView: React.FC<GenericListViewProps> = ({
               <button
                 type="button"
                 onClick={onAdd}
-                className="px-4 py-2 bg-primary-600 text-white rounded-xl text-xs font-bold hover:bg-primary-700 transition"
+                className="px-4 py-2.5 bg-primary-600 text-white rounded-xl text-sm font-bold hover:bg-primary-700 transition"
               >
-                  <i className="fas fa-plus mr-2"></i> Add Record
+                  <i className="fas fa-plus mr-2"></i> Add
               </button>
             )}
         </div>
@@ -255,12 +229,12 @@ const GenericListView: React.FC<GenericListViewProps> = ({
             {selected.size} selected
           </p>
           <div className="flex gap-2">
-            <button type="button" onClick={clearSelection} className="px-3 py-1.5 bg-white border border-slate-200 text-slate-600 rounded-lg text-[10px] font-bold uppercase">Clear</button>
+            <button type="button" onClick={clearSelection} className="px-3 py-1.5 bg-white border border-slate-200 text-slate-600 rounded-lg text-xs font-bold">Clear</button>
             <button
               type="button"
               onClick={handleBulkDelete}
               disabled={bulkDeleting}
-              className="px-3 py-1.5 bg-rose-600 text-white rounded-lg text-[10px] font-bold uppercase disabled:opacity-50"
+              className="px-3 py-1.5 bg-rose-600 text-white rounded-lg text-xs font-bold disabled:opacity-50"
             >
               {bulkDeleting ? <i className="fas fa-spinner animate-spin"></i> : <><i className="fas fa-trash-alt mr-1"></i> Delete selected</>}
             </button>
@@ -268,17 +242,17 @@ const GenericListView: React.FC<GenericListViewProps> = ({
         </div>
       )}
 
-      <div className="overflow-x-auto">
+      <TableWrap label={title}>
         <table className="w-full text-left">
           <thead>
-            <tr className="bg-slate-50 text-slate-500 text-[10px] font-bold uppercase tracking-wider">
+            <tr className="bg-slate-50 text-slate-500 text-xs font-bold">
               {module && onDelete && (
                 <th className="pl-6 pr-2 py-4 w-8">
-                  <input type="checkbox" checked={allSelectedOnPage} onChange={togglePage} className="accent-primary-600" />
+                  <input type="checkbox" aria-label="Select this page" checked={allSelectedOnPage} onChange={togglePage} className="accent-primary-600" />
                 </th>
               )}
               {columns.map(col => (
-                <th key={col} className="px-6 py-4">{col.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\b\w/g, c => c.toUpperCase())}</th>
+                <th key={col} className="px-6 py-4">{COLUMN_LABEL[col] || statusText(col)}</th>
               ))}
               {(onView || onEdit || onDelete) && <th className="px-6 py-4 text-center">Action</th>}
             </tr>
@@ -289,7 +263,7 @@ const GenericListView: React.FC<GenericListViewProps> = ({
                 {module && onDelete && (
                   <td className="pl-6 pr-2 py-4">
                     <input
-                      type="checkbox"
+                      type="checkbox" aria-label={`Select ${item.name || item.id}`}
                       checked={!!item.id && selected.has(item.id)}
                       onChange={() => item.id && toggleOne(item.id)}
                       disabled={!item.id}
@@ -306,18 +280,18 @@ const GenericListView: React.FC<GenericListViewProps> = ({
                   <td className="px-6 py-4 text-center">
                     <div className="flex justify-center gap-2">
                         {onView && (
-                          <button type="button" onClick={() => onView(item)} className="w-8 h-8 rounded-lg bg-primary-50 text-primary-600 hover:bg-primary-100 flex items-center justify-center transition" title="Details">
-                            <i className="fas fa-search-plus text-[10px]"></i>
+                          <button type="button" onClick={() => onView(item)} className="w-8 h-8 rounded-lg bg-primary-50 text-primary-600 hover:bg-primary-100 flex items-center justify-center transition" title="Details" aria-label="Details">
+                            <i className="fas fa-search-plus text-xs"></i>
                           </button>
                         )}
                         {onEdit && (
-                          <button type="button" onClick={() => onEdit(item)} className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-100 flex items-center justify-center transition" title="Edit">
-                            <i className="fas fa-edit text-[10px]"></i>
+                          <button type="button" onClick={() => onEdit(item)} className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 flex items-center justify-center transition" title="Edit" aria-label="Edit">
+                            <i className="fas fa-edit text-xs"></i>
                           </button>
                         )}
                         {onDelete && (
-                          <button type="button" onClick={() => onDelete(item)} className="w-8 h-8 rounded-lg bg-slate-50 text-slate-400 hover:bg-rose-50 hover:text-rose-500 flex items-center justify-center transition" title="Delete">
-                            <i className="fas fa-trash-alt text-[10px]"></i>
+                          <button type="button" onClick={() => onDelete(item)} className="w-8 h-8 rounded-lg bg-slate-50 text-slate-500 hover:bg-rose-50 hover:text-rose-700 flex items-center justify-center transition" title="Delete" aria-label="Delete">
+                            <i className="fas fa-trash-alt text-xs"></i>
                           </button>
                         )}
                     </div>
@@ -328,16 +302,16 @@ const GenericListView: React.FC<GenericListViewProps> = ({
             {filteredItems.length === 0 && (
                 <tr>
                     <td colSpan={columns.length + (module && onDelete ? 2 : 1)} className="px-6 py-20 text-center">
-                        <div className="flex flex-col items-center gap-3 opacity-30">
+                        <div className="flex flex-col items-center gap-3 text-slate-500">
                             <i className="fas fa-folder-open text-4xl"></i>
-                            <p className="text-sm font-bold uppercase tracking-widest">{search ? 'No matches' : 'No records yet'}</p>
+                            <p className="text-sm font-bold">{search ? 'No matches' : 'No records yet'}</p>
                         </div>
                     </td>
                 </tr>
             )}
           </tbody>
         </table>
-      </div>
+      </TableWrap>
       {pageCount > 1 && (
         <div className="px-6 py-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
           <span>{(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filteredItems.length)} of {filteredItems.length}</span>

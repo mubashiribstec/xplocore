@@ -48,9 +48,9 @@ const OrgChart: React.FC<OrgChartProps> = ({ employees, allUsers }) => {
       isAccount: true
     }));
 
-    const accountedNames = new Set(allUsers.map(u => u.full_name).filter(Boolean));
+    const accounts = new Set(allUsers.map(u => u.id));
     employees.forEach(e => {
-      if (accountedNames.has(e.name)) return; // already represented as a user
+      if ((e.user_id && accounts.has(e.user_id)) || e.is_active === false) return; // already represented as a user
       people.push({
         id: `emp-${e.id}`,
         name: e.name,
@@ -94,18 +94,14 @@ const OrgChart: React.FC<OrgChartProps> = ({ employees, allUsers }) => {
         : (p.team_lead_id && byId.has(p.team_lead_id)) ? p.team_lead_id
         : null;
       if (!direct) return null;
-      // Walk the chain to detect cycles up to a sensible depth.
-      const seen = new Set<string>([p.id]);
-      let cur: string | null = direct;
-      let hops = 0;
-      while (cur && hops++ < 200) {
-        if (seen.has(cur)) { cycleVictims.add(p.id); return null; }
+      // Only people who are part of the loop themselves are cut loose; those who
+      // merely report into it keep their place below their manager.
+      const seen = new Set<string>();
+      for (let cur: string | null = direct; cur && !seen.has(cur);) {
+        if (cur === p.id) { cycleVictims.add(p.id); return null; }
         seen.add(cur);
-        const ancestor = byId.get(cur);
-        if (!ancestor) break;
-        cur = (ancestor.manager_id && byId.has(ancestor.manager_id)) ? ancestor.manager_id
-            : (ancestor.team_lead_id && byId.has(ancestor.team_lead_id)) ? ancestor.team_lead_id
-            : null;
+        const up: Person | undefined = byId.get(cur);
+        cur = !up ? null : (up.manager_id && byId.has(up.manager_id)) ? up.manager_id : (up.team_lead_id && byId.has(up.team_lead_id)) ? up.team_lead_id : null;
       }
       return direct;
     };
@@ -138,24 +134,23 @@ const OrgChart: React.FC<OrgChartProps> = ({ employees, allUsers }) => {
 
   return (
     <div className="space-y-6 animate-fadeIn">
-      <div className="flex items-center justify-between bg-white p-8 rounded-3xl border border-slate-100 shadow-sm gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between bg-white p-5 rounded-2xl border border-slate-100 shadow-sm gap-4">
         <div className="flex items-center gap-6">
-          <div className={`w-16 h-16 bg-primary-50 rounded-2xl flex items-center justify-center text-primary-600 text-3xl border border-primary-100`}>
+          <div className={`w-11 h-11 bg-primary-50 rounded-2xl flex items-center justify-center text-primary-600 text-lg border border-primary-100`}>
             <i className="fas fa-sitemap"></i>
           </div>
           <div>
-            <h3 className="text-xl font-bold text-slate-800 poppins">Organisational Chart</h3>
-            <p className="text-slate-500 font-medium">{total} people · derived from manager / team-lead links</p>
+            <p className="text-slate-600 text-sm">{total} people · derived from manager / team-lead links</p>
           </div>
         </div>
         <div className="flex gap-2">
           <input
             value={filter}
             onChange={e => setFilter(e.target.value)}
-            placeholder="Filter…"
-            className="px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl text-xs w-48"
+            placeholder="Filter…" aria-label="Filter people"
+            className="px-4 py-3 bg-white border border-slate-300 rounded-xl text-xs w-48"
           />
-          <button
+          <button type="button"
             onClick={() => setExpandedAll(v => !v)}
             className="px-4 py-3 bg-slate-50 text-slate-600 border border-slate-200 rounded-xl text-xs font-bold hover:bg-slate-100"
           >
@@ -175,11 +170,11 @@ const OrgChart: React.FC<OrgChartProps> = ({ employees, allUsers }) => {
       )}
 
       {roots.length === 0 ? (
-        <div className="p-16 bg-white rounded-3xl border border-slate-100 text-center text-slate-400 italic">
+        <div className="p-16 bg-white rounded-2xl border border-slate-100 text-center text-slate-500 italic">
           No people match this filter.
         </div>
       ) : (
-        <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm overflow-x-auto">
+        <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm overflow-x-auto">
           <div className="min-w-fit">
             {roots.map(r => <Branch key={r.id} node={r} depth={0} alwaysExpanded={expandedAll} />)}
           </div>
@@ -198,10 +193,10 @@ const Branch: React.FC<{ node: Node; depth: number; alwaysExpanded: boolean }> =
     <div className="relative">
       <div className="flex items-center gap-3 py-2" style={{ paddingLeft: depth * 28 }}>
         {node.children.length > 0 ? (
-          <button
+          <button type="button"
             onClick={() => setOpen(v => !v)}
             className="w-6 h-6 rounded bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center text-xs"
-            title={expanded ? 'Collapse' : 'Expand'}
+            title={expanded ? 'Collapse' : 'Expand'} aria-label={expanded ? 'Collapse' : 'Expand'}
           >
             <i className={`fas fa-chevron-${expanded ? 'down' : 'right'}`}></i>
           </button>
@@ -214,17 +209,17 @@ const Branch: React.FC<{ node: Node; depth: number; alwaysExpanded: boolean }> =
         <div className="flex-1">
           <div className="flex items-center gap-2">
             <p className="text-sm font-bold text-slate-800">{node.name}</p>
-            <span className={`text-[9px] font-bold uppercase tracking-widest px-1.5 py-0.5 rounded bg-primary-50 text-primary-600 border border-primary-100`}>{node.role}</span>
+            <span className={`text-xs font-bold px-1.5 py-0.5 rounded bg-primary-50 text-primary-600 border border-primary-100`}>{node.role}</span>
             {!node.isAccount && (
-              <span className="text-[9px] font-bold uppercase tracking-widest px-1.5 py-0.5 rounded bg-amber-50 text-amber-600 border border-amber-100">No account</span>
+              <span className="text-xs font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-100">No account</span>
             )}
           </div>
-          <p className="text-[10px] text-slate-400 font-bold">
+          <p className="text-xs text-slate-500 font-bold">
             {node.designation ? `${node.designation} · ` : ''}{node.department}
           </p>
         </div>
         {node.children.length > 0 && (
-          <span className="text-[10px] font-bold text-slate-400 bg-slate-50 border border-slate-100 rounded-full px-2 py-0.5">
+          <span className="text-xs font-bold text-slate-500 bg-slate-50 border border-slate-100 rounded-full px-2 py-0.5">
             {node.children.length}
           </span>
         )}

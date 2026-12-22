@@ -1,6 +1,7 @@
 
 
 import React, { useState, useEffect } from 'react';
+import { confirmDialog } from './Confirm.tsx';
 import toast from 'react-hot-toast';
 import { Role, PERMISSION_GROUPS, DATA_SCOPES, DataScope } from '../types.ts';
 import { apiService } from '../api.ts';
@@ -18,6 +19,8 @@ const COLORS = [
   { name: 'Cyan', value: 'cyan' },
   { name: 'Slate', value: 'slate' },
 ];
+
+const PERMISSION_NAME: Record<string, string> = Object.fromEntries(Object.values(PERMISSION_GROUPS).flat().map(p => [p.key, p.label]));
 
 const RoleManagement: React.FC = () => {
   const [roles, setRoles] = useState<Role[]>([]);
@@ -125,7 +128,7 @@ const RoleManagement: React.FC = () => {
       toast.error('System-protected roles cannot be deleted.');
       return;
     }
-    if (!window.confirm(`Delete the ${id} role? It can only be deleted when no account uses it.`)) return;
+    if (!await confirmDialog({ title: `Delete the role ${id}?`, body: 'Only possible when no account uses it.', tone: 'danger', confirmLabel: 'Delete' })) return;
     try {
       await apiService.genericDelete('roles', id);
       toast.success('Role deleted');
@@ -139,35 +142,34 @@ const RoleManagement: React.FC = () => {
   return (
     <div className="space-y-8 animate-fadeIn">
       {/* Page Header */}
-      <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-center justify-between gap-6">
+      <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-center justify-between gap-6">
         <div className="flex items-center gap-6 text-center md:text-left">
-          <div className="w-16 h-16 bg-primary-50 rounded-2xl flex items-center justify-center text-primary-600 text-3xl border border-primary-100">
+          <div className="w-11 h-11 bg-primary-50 rounded-2xl flex items-center justify-center text-primary-600 text-lg border border-primary-100">
             <i className="fas fa-user-tag"></i>
           </div>
           <div>
-            <h3 className="text-xl font-bold text-slate-800 poppins">Global Authorization</h3>
-            <p className="text-slate-500 font-medium">Define security scopes and granular module access</p>
+            <p className="text-slate-600 text-sm">What each group of people may see and do</p>
           </div>
         </div>
-        <button 
+        <button type="button" 
           onClick={handleCreate}
-          className="px-6 py-3 bg-primary-600 text-white rounded-2xl font-bold text-sm hover:bg-primary-700 shadow-lg shadow-primary-100 transition flex items-center gap-2"
+          className="px-4 py-2.5 bg-primary-600 text-white rounded-xl font-bold text-sm hover:bg-primary-700 transition flex items-center gap-2"
         >
-          <i className="fas fa-plus"></i> Define Custom Role
+          <i className="fas fa-plus"></i> New role
         </button>
       </div>
 
       {/* Role Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {roles.map((role) => (
-          <div key={role.id} className="bg-white rounded-3xl border border-slate-100 shadow-sm hover:shadow-md transition-all flex flex-col h-full overflow-hidden group">
+          <div key={role.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm hover:shadow-md transition-all flex flex-col h-full overflow-hidden group">
             {/* Header / Banner */}
             <div className={`h-2 w-full bg-${role.color || 'slate'}-500`}></div>
             
             <div className="p-6 flex flex-col flex-1">
               <div className="flex items-center justify-between mb-4">
                 <div className="flex flex-col">
-                  <span className={`text-[10px] font-extrabold uppercase tracking-[0.2em] text-${role.color || 'slate'}-500 mb-1`}>
+                  <span className={`text-xs font-bold text-${role.color || 'slate'}-700 mb-1`}>
                     {role.id}
                   </span>
                   <h4 className="text-lg font-bold text-slate-800">{role.label}</h4>
@@ -179,36 +181,36 @@ const RoleManagement: React.FC = () => {
               
               <p className="text-xs text-slate-500 leading-relaxed mb-6 flex-1 italic">
                 {role.description || 'No description.'}
-                <span className="block mt-2 not-italic text-[10px] font-bold uppercase tracking-widest text-slate-400">Data scope: {DATA_SCOPES.find(sc => sc.value === (role.id === 'ADMIN' ? 'ALL' : role.scope || 'SELF'))?.label}</span>
+                <span className="block mt-2 not-italic text-xs font-bold text-slate-500">Data scope: {DATA_SCOPES.find(sc => sc.value === (role.id === 'ADMIN' ? 'ALL' : role.scope || 'SELF'))?.label}</span>
               </p>
               
               <div className="space-y-4 pt-4 border-t border-slate-50">
                  <div className="flex items-center justify-between">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Capabilities</p>
-                    <span className="text-[9px] font-bold text-slate-500 px-2 py-0.5 bg-slate-50 rounded-lg border border-slate-100">
-                      {role.id === 'ADMIN' ? 'All' : (role.permissions ? role.permissions.split(',').filter(Boolean).length : 0)} Active
+                    <p className="text-xs font-bold text-slate-500">Can do</p>
+                    <span className="text-xs font-bold text-slate-500 px-2 py-0.5 bg-slate-50 rounded-lg border border-slate-100">
+                      {role.id === 'ADMIN' ? 'All' : (role.permissions ? role.permissions.split(',').filter(Boolean).length : 0)} permissions
                     </span>
                  </div>
-                 <div className="flex flex-wrap gap-1.5 h-16 overflow-y-auto custom-scrollbar pr-1">
-                   {role.permissions ? role.permissions.split(',').map(p => (
-                     <span key={p} className="px-2 py-1 bg-slate-50 text-slate-500 rounded-lg text-[9px] font-bold border border-slate-100 whitespace-nowrap">
-                       {p.trim()}
+                 <div className="flex flex-wrap gap-1.5">
+                   {role.id === 'ADMIN' ? <span className="text-sm text-slate-600">Everything</span> : role.permissions ? role.permissions.split(',').filter(Boolean).map(p => (
+                     <span key={p} className="px-2 py-1 bg-slate-50 text-slate-500 rounded-lg text-xs font-bold border border-slate-100 whitespace-nowrap">
+                       {PERMISSION_NAME[p.trim()] || p.trim()}
                      </span>
-                   )) : <span className="text-[10px] text-slate-300 italic">No specific permissions</span>}
+                   )) : <span className="text-xs text-slate-500 italic">No specific permissions</span>}
                  </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3 mt-6">
-                <button 
+                <button type="button" 
                   onClick={() => handleEdit(role)}
                   className="py-3 bg-primary-50 text-primary-600 rounded-xl text-xs font-bold hover:bg-primary-100 transition flex items-center justify-center gap-2"
                 >
                   <i className="fas fa-sliders-h"></i> Configure
                 </button>
-                <button
+                <button type="button"
                   disabled={PROTECTED_ROLES.includes(role.id)}
                   onClick={() => handleDelete(role.id)}
-                  className="py-3 bg-slate-50 text-slate-400 rounded-xl text-xs font-bold hover:bg-rose-50 hover:text-rose-500 transition flex items-center justify-center gap-2 disabled:opacity-30 disabled:cursor-not-allowed"
+                  className="py-3 bg-slate-50 text-slate-500 rounded-xl text-xs font-bold hover:bg-rose-50 hover:text-rose-700 transition flex items-center justify-center gap-2 disabled:opacity-30 disabled:cursor-not-allowed"
                 >
                   <i className="fas fa-trash-alt"></i> Delete
                 </button>
@@ -221,17 +223,17 @@ const RoleManagement: React.FC = () => {
       {/* Editor Modal */}
       {(editingRole || isCreating) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white w-full max-w-4xl rounded-[40px] shadow-2xl overflow-hidden animate-fadeIn flex flex-col max-h-[90vh]">
+          <div className="bg-white w-full max-w-4xl rounded-2xl shadow-2xl overflow-hidden animate-fadeIn flex flex-col max-h-[90vh]">
             <div className="p-8 border-b border-slate-100 flex items-center justify-between sticky top-0 bg-white z-10">
               <div>
                 <h3 className="text-2xl font-bold text-slate-800 poppins">
                   {isCreating ? 'Define New Security Role' : `Adjust Role: ${formData.id}`}
                 </h3>
-                <p className="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">Granular Matrix Access Controls</p>
+                <p className="text-xs text-slate-500 font-bold mt-1">Granular Matrix Access Controls</p>
               </div>
-              <button 
+              <button type="button" 
                 onClick={() => { setEditingRole(null); setIsCreating(false); }} 
-                className="w-12 h-12 rounded-full bg-slate-50 text-slate-400 hover:bg-rose-50 hover:text-rose-500 transition flex items-center justify-center"
+                className="w-12 h-12 rounded-full bg-slate-50 text-slate-500 hover:bg-rose-50 hover:text-rose-700 transition flex items-center justify-center"
               >
                 <i className="fas fa-times"></i>
               </button>
@@ -242,20 +244,20 @@ const RoleManagement: React.FC = () => {
                 {/* Identity Column */}
                 <div className="space-y-6 lg:col-span-1">
                   <div className="space-y-4">
-                    <h4 className="text-[10px] font-bold text-primary-500 uppercase tracking-[0.2em] mb-4">Identity & Visuals</h4>
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-500 ml-1">Display Label</label>
+                    <h4 className="text-xs font-bold text-primary-500 mb-4">Identity & Visuals</h4>
+                    <label className="block space-y-1">
+                      <span className="text-xs font-bold text-slate-500 ml-1">Display Label</span>
                       <input 
                         required 
                         type="text" 
-                        className="w-full px-5 py-4 bg-slate-50 border border-slate-100 rounded-2xl focus:ring-2 focus:ring-primary-500 outline-none font-bold" 
+                        className="w-full px-5 py-4 bg-white border border-slate-300 rounded-2xl focus:ring-2 focus:ring-primary-500 outline-none font-bold" 
                         value={formData.label} 
                         onChange={e => setFormData({...formData, label: e.target.value})} 
                         placeholder="e.g. Regional Manager"
                       />
-                    </div>
+                    </label>
                     <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-500 ml-1">Color Theme</label>
+                      <p className="text-xs font-bold text-slate-500 ml-1">Color Theme</p>
                       <div className="grid grid-cols-4 gap-2">
                         {COLORS.map(c => (
                           <button
@@ -270,36 +272,36 @@ const RoleManagement: React.FC = () => {
                         ))}
                       </div>
                     </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-500 ml-1">Data scope</label>
+                    <label className="block space-y-1">
+                      <span className="text-xs font-bold text-slate-500 ml-1">Data scope</span>
                       <select
-                        className="w-full px-5 py-3 bg-slate-50 border border-slate-100 rounded-2xl text-sm font-bold"
+                        className="w-full px-5 py-3 bg-white border border-slate-300 rounded-2xl text-sm font-bold"
                         value={formData.id === 'ADMIN' ? 'ALL' : formData.scope}
                         disabled={formData.id === 'ADMIN'}
                         onChange={e => setFormData({ ...formData, scope: e.target.value as DataScope })}
                       >
                         {DATA_SCOPES.map(sc => <option key={sc.value} value={sc.value}>{sc.label}</option>)}
                       </select>
-                      <p className="text-[11px] text-slate-400 ml-1">{DATA_SCOPES.find(sc => sc.value === formData.scope)?.desc}. Applies to staff, attendance, leave and payroll records.</p>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-500 ml-1">Description</label>
+                      <p className="text-xs text-slate-500 ml-1">{DATA_SCOPES.find(sc => sc.value === formData.scope)?.desc}. Applies to staff, attendance, leave and payroll records.</p>
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-xs font-bold text-slate-500 ml-1">Description</span>
                       <textarea 
                         rows={4} 
-                        className="w-full px-5 py-4 bg-slate-50 border border-slate-100 rounded-2xl text-sm italic" 
+                        className="w-full px-5 py-4 bg-white border border-slate-300 rounded-2xl text-sm italic" 
                         value={formData.description} 
                         onChange={e => setFormData({...formData, description: e.target.value})} 
                         placeholder="Briefly describe what this role is responsible for..."
                       />
-                    </div>
+                    </label>
                   </div>
                 </div>
 
                 {/* Permissions Column */}
                 <div className="lg:col-span-2 space-y-8">
                   <div className="flex items-center justify-between">
-                    <h4 className="text-[10px] font-bold text-primary-500 uppercase tracking-[0.2em]">Module Permission Matrix</h4>
-                    <p className="text-[10px] font-bold text-slate-400">
+                    <h4 className="text-xs font-bold text-primary-500">Module Permission Matrix</h4>
+                    <p className="text-xs font-bold text-slate-500">
                       <span className="text-slate-700">{formData.permissions.length}</span> selected
                     </p>
                   </div>
@@ -324,15 +326,15 @@ const RoleManagement: React.FC = () => {
                         <div className="flex items-center justify-between pb-2 border-b border-slate-50">
                           <div className="flex items-center gap-2">
                             <span className="w-1.5 h-4 bg-primary-500 rounded-full"></span>
-                            <h5 className="text-[11px] font-black text-slate-800 tracking-wider uppercase">{group}</h5>
-                            <span className="text-[9px] font-bold text-slate-400">
+                            <h5 className="text-xs font-bold text-slate-800">{group}</h5>
+                            <span className="text-xs font-bold text-slate-500">
                               {groupKeys.filter(k => formData.permissions.includes(k)).length}/{groupKeys.length}
                             </span>
                           </div>
                           <button
                             type="button"
                             onClick={toggleAll}
-                            className="text-[9px] font-black uppercase tracking-widest text-primary-500 hover:text-primary-700"
+                            className="text-xs font-bold text-primary-500 hover:text-primary-700"
                           >
                             {allChecked ? 'Clear all' : (noneChecked ? 'Select all' : 'Select rest')}
                           </button>
@@ -349,11 +351,11 @@ const RoleManagement: React.FC = () => {
                                     checked={isChecked} 
                                     onChange={() => togglePermission(p.key)} 
                                   />
-                                  {isChecked && <i className="fas fa-check text-[10px] text-white"></i>}
+                                  {isChecked && <i className="fas fa-check text-xs text-white"></i>}
                                 </div>
                                 <div>
                                   <p className={`text-xs font-bold transition ${isChecked ? 'text-primary-900' : 'text-slate-700'}`}>{p.label}</p>
-                                  <p className="text-[10px] text-slate-400 mt-0.5 leading-tight">{p.desc}</p>
+                                  <p className="text-xs text-slate-500 mt-0.5 leading-tight">{p.desc}</p>
                                 </div>
                               </label>
                             );
@@ -370,13 +372,13 @@ const RoleManagement: React.FC = () => {
                 <button 
                   type="button" 
                   onClick={() => { setEditingRole(null); setIsCreating(false); }} 
-                  className="flex-1 py-4 bg-slate-50 text-slate-500 rounded-3xl font-bold hover:bg-slate-100 transition"
+                  className="flex-1 py-4 bg-slate-50 text-slate-500 rounded-2xl font-bold hover:bg-slate-100 transition"
                 >
                   Discard Changes
                 </button>
                 <button 
                   type="submit" 
-                  className="flex-[2] py-4 bg-primary-600 text-white rounded-3xl font-bold shadow-xl shadow-primary-200 hover:bg-primary-700 transition transform active:scale-95"
+                  className="flex-[2] py-4 bg-primary-600 text-white rounded-xl font-bold shadow-primary-200 hover:bg-primary-700 transition"
                 >
                   Commit Role Configuration
                 </button>

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { confirmDialog, promptDialog } from './Confirm.tsx';
 import toast from 'react-hot-toast';
 import { AttendanceRecord, AttendanceDeleteRequest, AttendanceSummary, User, Employee, SystemSettings } from '../types.ts';
 import { apiService } from '../api.ts';
@@ -7,7 +8,7 @@ import { html, raw, printDocument } from '../lib/html.ts';
 import { parseDate, formatDate, formatTime, formatDateTime, todayYmd, addDaysYmd, monthKey, monthLabel, ymdLocal } from '../lib/dates.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
 import Modal from './Modal.tsx';
-import { Field, SubmitButton, StatusBadge, inputCls } from './ui.tsx';
+import { Field, SubmitButton, StatusBadge, inputCls, TableWrap } from './ui.tsx';
 
 interface AttendanceModuleProps {
   currentUser: User;
@@ -19,11 +20,11 @@ interface AttendanceModuleProps {
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const STATUSES: AttendanceRecord['status'][] = ['PRESENT', 'LATE', 'HALF-DAY', 'ABSENT', 'ON-LEAVE'];
 // Calendar codes sent by the server (see server/services/attendance.js).
-const DOT: Record<string, { cls: string; label: string }> = {
-  P: { cls: 'bg-emerald-500', label: 'Present' }, L: { cls: 'bg-amber-500', label: 'Late' },
-  D: { cls: 'bg-violet-500', label: 'Half day' }, V: { cls: 'bg-blue-500', label: 'On leave' },
-  U: { cls: 'bg-slate-500', label: 'Unpaid leave' }, A: { cls: 'bg-rose-500', label: 'Absent' },
-  H: { cls: 'bg-cyan-400', label: 'Holiday' }, O: { cls: 'bg-slate-200', label: 'Day off' }
+const DOT: Record<string, { mark: string; cls: string; label: string }> = {
+  P: { mark: 'P', cls: 'bg-emerald-100 text-emerald-800', label: 'Present' }, L: { mark: 'L', cls: 'bg-amber-100 text-amber-900', label: 'Late' },
+  D: { mark: '½', cls: 'bg-violet-100 text-violet-800', label: 'Half day' }, V: { mark: 'V', cls: 'bg-blue-100 text-blue-800', label: 'On leave' },
+  U: { mark: 'U', cls: 'bg-slate-200 text-slate-800', label: 'Unpaid leave' }, A: { mark: 'A', cls: 'bg-rose-100 text-rose-800', label: 'Absent' },
+  H: { mark: 'H', cls: 'bg-cyan-100 text-cyan-900', label: 'Holiday' }, O: { mark: '·', cls: 'text-slate-500', label: 'Day off' }
 };
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -116,12 +117,12 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, employ
   });
 
   const removeRecord = async (r: AttendanceRecord) => {
-    if (!window.confirm(`Delete the attendance record of ${r.username} for ${formatDate(r.date)}?`)) return;
+    if (!await confirmDialog({ title: 'Delete this attendance record?', body: `${r.username}, ${formatDate(r.date)}`, tone: 'danger', confirmLabel: 'Delete' })) return;
     try { await apiService.del('attendance', r.id); toast.success('Record deleted'); await load(); }
     catch (err: any) { toast.error(err.message || 'Delete failed'); }
   };
   const requestRemoval = async (r: AttendanceRecord) => {
-    const reason = window.prompt(`Why should the record for ${formatDate(r.date)} be removed?`);
+    const reason = await promptDialog({ title: 'Ask to remove this record', body: `Your record for ${formatDate(r.date)}. A manager decides.`, confirmLabel: 'Send request', input: { label: 'Reason' } });
     if (!reason || !reason.trim()) return;
     try { await apiService.requestAttendanceDelete(r.id, reason.trim()); toast.success('Request sent for review'); await load(); }
     catch (err: any) { toast.error(err.message || 'Could not send the request'); }
@@ -152,12 +153,12 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, employ
 
   return (
     <div className="space-y-8 animate-fadeIn">
-      <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm flex flex-col md:flex-row items-center justify-between gap-6">
+      <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-center justify-between gap-6">
         <div className="flex items-center gap-6">
-          <div className="w-16 h-16 bg-primary-50 rounded-3xl flex items-center justify-center text-primary-600 text-3xl border border-primary-100"><i className="fas fa-clock-rotate-left"></i></div>
+          <div className="w-11 h-11 bg-primary-50 rounded-2xl flex items-center justify-center text-primary-600 text-lg border border-primary-100"><i className="fas fa-clock-rotate-left"></i></div>
           <div>
-            <h3 className="text-xl font-bold text-slate-800 poppins">Shift Console</h3>
-            <p className="text-slate-500 font-medium text-sm">
+            <h3 className="text-xl font-bold text-slate-800 poppins">My attendance today</h3>
+            <p className="text-slate-600 text-sm">
               {openSession ? `Checked in at ${formatTime(openSession.check_in)} (${formatDate(openSession.date)})` : checkedInToday ? 'Today is complete' : 'You have not checked in today'}
               {summary && !summary.server_stamped ? ' · times come from this device until an admin confirms the time zone' : ''}
             </p>
@@ -165,16 +166,16 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, employ
         </div>
         <div className="flex flex-wrap gap-3">
           {openSession ? (
-            <button type="button" onClick={checkOut} disabled={checkingOut} className="px-8 py-4 bg-rose-600 text-white rounded-2xl font-bold hover:bg-rose-700 transition flex items-center gap-2 disabled:opacity-60">
+            <button type="button" onClick={checkOut} disabled={checkingOut} className="px-4 py-2.5 bg-rose-600 text-white rounded-xl font-bold text-sm hover:bg-rose-700 transition flex items-center gap-2 disabled:opacity-60">
               <i className="fas fa-sign-out-alt"></i> Check Out
             </button>
           ) : (
-            <button type="button" onClick={checkIn} disabled={checkingIn || checkedInToday} className="px-8 py-4 bg-primary-600 text-white rounded-2xl font-bold hover:bg-primary-700 transition flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+            <button type="button" onClick={checkIn} disabled={checkingIn || checkedInToday} className="px-4 py-2.5 bg-primary-600 text-white rounded-xl font-bold text-sm hover:bg-primary-700 transition flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
               <i className="fas fa-sign-in-alt"></i> Check In
             </button>
           )}
           {canManage && (
-            <button type="button" onClick={() => setEditing({})} className="px-5 py-4 bg-white border border-slate-200 text-slate-700 rounded-2xl font-bold hover:bg-slate-50 transition flex items-center gap-2" title="Record attendance for someone else">
+            <button type="button" onClick={() => setEditing({})} className="px-4 py-2.5 bg-white border border-slate-200 text-slate-700 rounded-xl font-bold text-sm hover:bg-slate-50 transition flex items-center gap-2" title="Record attendance for someone else">
               <i className="fas fa-user-edit"></i> Log for staff
             </button>
           )}
@@ -183,7 +184,7 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, employ
 
       {canManage && requests.length > 0 && (
         <div className="bg-white border border-amber-200 rounded-2xl p-5 space-y-3">
-          <p className="text-amber-700 text-xs font-bold uppercase tracking-widest"><i className="fas fa-inbox mr-2"></i>{requests.length} removal request{requests.length === 1 ? '' : 's'} waiting</p>
+          <p className="text-amber-700 text-xs font-bold"><i className="fas fa-inbox mr-2"></i>{requests.length} removal request{requests.length === 1 ? '' : 's'} waiting</p>
           {requests.map(q => {
             const rec = records.find(r => r.id === q.attendance_id);
             return (
@@ -193,8 +194,8 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, employ
                   <p className="text-slate-500">“{q.reason}” · {formatDateTime(q.timestamp)}</p>
                 </div>
                 <div className="flex gap-2 shrink-0">
-                  <button type="button" onClick={() => decide(q, 'APPROVED')} className="px-3 py-1.5 bg-rose-600 text-white rounded-lg text-[10px] font-bold uppercase">Delete record</button>
-                  <button type="button" onClick={() => decide(q, 'REJECTED')} className="px-3 py-1.5 bg-white border border-slate-200 text-slate-600 rounded-lg text-[10px] font-bold uppercase">Reject</button>
+                  <button type="button" onClick={() => decide(q, 'APPROVED')} className="px-3 py-1.5 bg-rose-600 text-white rounded-lg text-xs font-bold">Delete record</button>
+                  <button type="button" onClick={() => decide(q, 'REJECTED')} className="px-3 py-1.5 bg-white border border-slate-200 text-slate-600 rounded-lg text-xs font-bold">Reject</button>
                 </div>
               </div>
             );
@@ -204,12 +205,12 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, employ
 
       {canManage && missingCheckout.length > 0 && (
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 space-y-3">
-          <p className="text-amber-700 text-xs font-bold uppercase tracking-widest"><i className="fas fa-clock mr-2"></i>{missingCheckout.length} check-in{missingCheckout.length === 1 ? '' : 's'} without a check-out</p>
+          <p className="text-amber-700 text-xs font-bold"><i className="fas fa-clock mr-2"></i>{missingCheckout.length} check-in{missingCheckout.length === 1 ? '' : 's'} without a check-out</p>
           <div className="space-y-2 max-h-48 overflow-y-auto custom-scrollbar">
             {missingCheckout.map(s => (
               <div key={s.id} className="flex items-center justify-between p-3 bg-white border border-amber-100 rounded-xl">
-                <p className="text-xs"><b className="text-slate-800">{s.username}</b> <span className="text-slate-400">· {formatDate(s.date)} · in at {formatTime(s.check_in)}</span></p>
-                <button type="button" onClick={() => setEditing({ record: s })} className="px-3 py-1.5 bg-amber-600 text-white rounded-lg text-[10px] font-bold uppercase hover:bg-amber-700">Set check-out</button>
+                <p className="text-xs"><b className="text-slate-800">{s.username}</b> <span className="text-slate-500">· {formatDate(s.date)} · in at {formatTime(s.check_in)}</span></p>
+                <button type="button" onClick={() => setEditing({ record: s })} className="px-3 py-1.5 bg-amber-700 text-white rounded-lg text-xs font-bold hover:bg-amber-700">Set check-out</button>
               </div>
             ))}
           </div>
@@ -217,90 +218,90 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, employ
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-        <div className="lg:col-span-2 bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div className="lg:col-span-2 bg-white p-6 rounded-2xl border border-slate-100 shadow-sm flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <select aria-label="Month" value={monthIdx - 1} onChange={e => setMonth(`${year}-${pad(Number(e.target.value) + 1)}`)} className="bg-slate-50 rounded-xl px-4 py-2 font-bold text-slate-700 text-sm">
+            <select aria-label="Month" value={monthIdx - 1} onChange={e => setMonth(`${year}-${pad(Number(e.target.value) + 1)}`)} className="bg-white rounded-xl px-4 py-2 font-bold text-slate-700 text-sm">
               {MONTHS.map((m, i) => <option key={m} value={i}>{m}</option>)}
             </select>
-            <select aria-label="Year" value={year} onChange={e => setMonth(`${e.target.value}-${pad(monthIdx)}`)} className="bg-slate-50 rounded-xl px-4 py-2 font-bold text-slate-700 text-sm">
+            <select aria-label="Year" value={year} onChange={e => setMonth(`${e.target.value}-${pad(monthIdx)}`)} className="bg-white rounded-xl px-4 py-2 font-bold text-slate-700 text-sm">
               {(years.includes(year) ? years : [year, ...years]).map(y => <option key={y} value={y}>{y}</option>)}
             </select>
           </div>
           <div className="flex items-center gap-2">
             <div className="flex bg-slate-50 p-1 rounded-xl border border-slate-200">
-              <button type="button" onClick={() => setViewMode('matrix')} className={`px-4 py-2 rounded-lg text-xs font-bold transition ${viewMode === 'matrix' ? 'bg-primary-600 text-white' : 'text-slate-400'}`}>Calendar</button>
-              <button type="button" onClick={() => setViewMode('list')} className={`px-4 py-2 rounded-lg text-xs font-bold transition ${viewMode === 'list' ? 'bg-primary-600 text-white' : 'text-slate-400'}`}>Ledger</button>
+              <button type="button" onClick={() => setViewMode('matrix')} className={`px-4 py-2.5 rounded-lg text-sm font-bold transition ${viewMode === 'matrix' ? 'bg-primary-600 text-white' : 'text-slate-500'}`}>Calendar</button>
+              <button type="button" onClick={() => setViewMode('list')} className={`px-4 py-2.5 rounded-lg text-sm font-bold transition ${viewMode === 'list' ? 'bg-primary-600 text-white' : 'text-slate-500'}`}>Ledger</button>
             </div>
-            <button type="button" onClick={printSummary} title="Print monthly summary" className="px-3 py-2 bg-blue-50 text-blue-700 border border-blue-200 rounded-xl text-xs font-bold hover:bg-blue-600 hover:text-white transition"><i className="fas fa-print"></i></button>
+            <button type="button" onClick={printSummary} title="Print monthly summary" aria-label="Print monthly summary" className="px-3 py-2 bg-blue-50 text-blue-700 border border-blue-200 rounded-xl text-xs font-bold hover:bg-blue-600 hover:text-white transition"><i className="fas fa-print"></i></button>
             {canManage && (
-              <button type="button" onClick={() => apiService.exportCsv('attendance').catch(e => toast.error(e.message))} title="Export to CSV" className="px-3 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold hover:bg-emerald-600 hover:text-white transition"><i className="fas fa-file-csv"></i></button>
+              <button type="button" onClick={() => apiService.exportCsv('attendance').catch(e => toast.error(e.message))} title="Export to CSV" aria-label="Export to CSV" className="px-3 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold hover:bg-emerald-700 hover:text-white transition"><i className="fas fa-file-csv"></i></button>
             )}
           </div>
         </div>
-        <div className="bg-white px-6 py-4 rounded-[2rem] border border-slate-100 shadow-sm flex flex-col justify-center">
-          <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">My hours this week</span>
-          <span className="text-2xl font-black text-primary-600">{myHours.week.toFixed(1)}</span>
+        <div className="bg-white px-6 py-4 rounded-2xl border border-slate-100 shadow-sm flex flex-col justify-center">
+          <span className="text-xs text-slate-500 font-bold">My hours this week</span>
+          <span className="text-2xl font-bold text-primary-600">{myHours.week.toFixed(1)}</span>
         </div>
-        <div className="bg-white px-6 py-4 rounded-[2rem] border border-slate-100 shadow-sm flex flex-col justify-center">
-          <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">My hours in {MONTHS[monthIdx - 1]}</span>
-          <span className="text-2xl font-black text-primary-600">{myHours.month.toFixed(1)}</span>
+        <div className="bg-white px-6 py-4 rounded-2xl border border-slate-100 shadow-sm flex flex-col justify-center">
+          <span className="text-xs text-slate-500 font-bold">My hours in {MONTHS[monthIdx - 1]}</span>
+          <span className="text-2xl font-bold text-primary-600">{myHours.month.toFixed(1)}</span>
         </div>
       </div>
 
       {loading && !summary ? (
-        <div className="bg-white rounded-[2.5rem] border border-slate-100 p-16 text-center text-slate-300"><i className="fas fa-spinner animate-spin text-2xl"></i></div>
+        <div className="bg-white rounded-2xl border border-slate-100 p-16 text-center text-slate-500"><i className="fas fa-spinner animate-spin text-2xl"></i></div>
       ) : viewMode === 'matrix' ? (
-        <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm overflow-hidden animate-slideUp">
-          <div className="overflow-x-auto custom-scrollbar">
+        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden animate-slideUp">
+          <TableWrap stack={false}>
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-100 text-[10px] font-black uppercase text-slate-400">
-                  <th className="sticky left-0 bg-slate-50 px-6 py-4 z-10 min-w-[180px]">Person</th>
-                  {dayNumbers.map(d => <th key={d} className="px-1 py-4 text-center min-w-[24px]">{d}</th>)}
-                  <th className="px-3 py-4 text-center min-w-[70px]">Hours</th>
-                  <th className="px-4 py-4 text-right min-w-[150px]">Summary</th>
+                <tr className="bg-slate-50 border-b border-slate-100 text-xs font-bold text-slate-500">
+                  <th className="sticky left-0 bg-slate-50 px-4 py-3 z-10 min-w-[130px]">Person</th>
+                  {dayNumbers.map(d => <th key={d} className="px-0 py-3 text-center min-w-[24px]">{d}</th>)}
+                  <th className="px-2 py-3 text-center">Hours</th>
+                  <th className="px-3 py-3 text-right min-w-[110px]">Total</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
                 {(summary?.rows || []).filter(r => r.is_active || r.present > 0).map(row => (
                   <tr key={row.employee_id} className="hover:bg-slate-50 transition group">
-                    <td className="sticky left-0 bg-white group-hover:bg-slate-50 px-6 py-3 z-10 border-r border-slate-50">
+                    <td className="sticky left-0 bg-white group-hover:bg-slate-50 px-4 py-2 z-10 border-r border-slate-50">
                       <p className="text-xs font-bold text-slate-700">{row.name}</p>
-                      <p className="text-[10px] text-slate-400">{row.department || ''}</p>
+                      <p className="text-xs text-slate-500">{row.department || ''}</p>
                     </td>
                     {dayNumbers.map(d => {
                       const code = row.days?.[d] || '';
                       const dot = DOT[code];
                       return (
-                        <td key={d} className="px-1 py-3 text-center">
-                          <div title={dot ? `${d} ${MONTHS[monthIdx - 1]}: ${dot.label}` : undefined} className={`w-2.5 h-2.5 rounded-full mx-auto ${dot ? dot.cls : 'bg-slate-100'}`}></div>
+                        <td key={d} className="px-0 py-2 text-center">
+                          <div title={dot ? `${d} ${MONTHS[monthIdx - 1]}: ${dot.label}` : undefined} className={`w-5 h-5 rounded mx-auto flex items-center justify-center text-xs font-semibold ${dot ? dot.cls : ''}`}>{dot ? dot.mark : ''}</div>
                         </td>
                       );
                     })}
-                    <td className="px-3 py-3 text-center text-xs font-black text-primary-600">{hoursFor(row).month.toFixed(1)}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex justify-end gap-1 flex-wrap">
-                        <span className="px-1.5 py-0.5 bg-emerald-50 text-emerald-600 rounded text-[9px] font-bold" title="Present">{row.present}P</span>
-                        {row.late > 0 && <span className="px-1.5 py-0.5 bg-amber-50 text-amber-600 rounded text-[9px] font-bold" title="Late">{row.late}L</span>}
-                        {row.on_leave + row.unpaid_leave > 0 && <span className="px-1.5 py-0.5 bg-blue-50 text-blue-600 rounded text-[9px] font-bold" title="On leave">{row.on_leave + row.unpaid_leave}V</span>}
-                        <span className="px-1.5 py-0.5 bg-rose-50 text-rose-600 rounded text-[9px] font-bold" title="Absent">{row.absent}A</span>
+                    <td className="px-2 py-2 text-center text-xs font-bold text-primary-700">{hoursFor(row).month.toFixed(1)}</td>
+                    <td className="px-3 py-2">
+                      <div className="flex justify-end gap-1">
+                        <span className="px-1.5 py-0.5 bg-emerald-50 text-emerald-700 rounded text-xs font-bold" title="Present">{row.present}P</span>
+                        {row.late > 0 && <span className="px-1.5 py-0.5 bg-amber-50 text-amber-700 rounded text-xs font-bold" title="Late">{row.late}L</span>}
+                        {row.on_leave + row.unpaid_leave > 0 && <span className="px-1.5 py-0.5 bg-blue-50 text-blue-700 rounded text-xs font-bold" title="On leave">{row.on_leave + row.unpaid_leave}V</span>}
+                        <span className="px-1.5 py-0.5 bg-rose-50 text-rose-700 rounded text-xs font-bold" title="Absent">{row.absent}A</span>
                       </div>
                     </td>
                   </tr>
                 ))}
-                {summary && summary.rows.length === 0 && <tr><td colSpan={dayNumbers.length + 3} className="py-16 text-center text-slate-300 font-bold uppercase tracking-widest text-xs">No staff records in your scope</td></tr>}
+                {summary && summary.rows.length === 0 && <tr><td colSpan={dayNumbers.length + 3} className="py-16 text-center text-slate-500 font-bold text-xs">No staff records in your scope</td></tr>}
               </tbody>
             </table>
-          </div>
-          <div className="px-6 py-3 border-t border-slate-50 flex flex-wrap gap-4 text-[10px] text-slate-500 font-bold">
-            {Object.entries(DOT).map(([k, v]) => <span key={k} className="flex items-center gap-1.5"><span className={`w-2.5 h-2.5 rounded-full ${v.cls}`}></span>{v.label}</span>)}
+          </TableWrap>
+          <div className="px-6 py-3 border-t border-slate-50 flex flex-wrap gap-4 text-xs text-slate-500 font-bold">
+            {Object.entries(DOT).map(([k, v]) => <span key={k} className="flex items-center gap-1.5"><span className={`w-5 h-5 rounded flex items-center justify-center font-semibold ${v.cls}`}>{v.mark}</span>{v.label}</span>)}
           </div>
         </div>
       ) : (
-        <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm overflow-hidden">
-          <div className="overflow-x-auto">
+        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+          <TableWrap>
             <table className="w-full text-left">
-              <thead className="bg-slate-50 text-slate-500 text-[10px] font-bold uppercase tracking-wider">
+              <thead className="bg-slate-50 text-slate-500 text-xs font-bold">
                 <tr>
                   <th className="px-6 py-5">Date</th><th className="px-6 py-5">Person</th><th className="px-6 py-5">Time</th>
                   <th className="px-6 py-5">Hours</th><th className="px-6 py-5 text-center">Status</th><th className="px-6 py-5 text-center">Actions</th>
@@ -315,32 +316,32 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, employ
                       <td className="px-6 py-4 text-xs font-bold">{formatDate(record.date)}</td>
                       <td className="px-6 py-4 text-xs text-primary-600 font-bold">{record.username}</td>
                       <td className="px-6 py-4 text-xs text-slate-500">{formatTime(record.check_in)} <i className="fas fa-arrow-right mx-1 opacity-20"></i> {formatTime(record.check_out)}</td>
-                      <td className="px-6 py-4 text-xs font-black text-slate-700">{hours > 0 ? hours.toFixed(1) : '-'}</td>
+                      <td className="px-6 py-4 text-xs font-bold text-slate-700">{hours > 0 ? hours.toFixed(1) : '-'}</td>
                       <td className="px-6 py-4 text-center"><StatusBadge status={record.status} /></td>
                       <td className="px-6 py-4">
                         <div className="flex justify-center gap-2">
                           {canManage ? (
                             <>
-                              <button type="button" onClick={() => setEditing({ record })} title="Edit" className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-100 flex items-center justify-center"><i className="fas fa-edit text-[10px]"></i></button>
-                              <button type="button" onClick={() => removeRecord(record)} title="Delete" className="w-8 h-8 rounded-lg bg-rose-50 text-rose-500 hover:bg-rose-500 hover:text-white transition flex items-center justify-center"><i className="fas fa-trash-alt text-[10px]"></i></button>
+                              <button type="button" onClick={() => setEditing({ record })} title="Edit" aria-label="Edit" className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 flex items-center justify-center"><i className="fas fa-edit text-xs"></i></button>
+                              <button type="button" onClick={() => removeRecord(record)} title="Delete" aria-label="Delete" className="w-8 h-8 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-500 hover:text-white transition flex items-center justify-center"><i className="fas fa-trash-alt text-xs"></i></button>
                             </>
                           ) : isMine(record) ? (
                             pending
-                              ? <span className="text-[10px] font-bold text-amber-600">Removal requested</span>
-                              : <button type="button" onClick={() => requestRemoval(record)} className="px-3 py-1.5 rounded-lg bg-amber-50 text-amber-600 font-bold text-[10px] border border-amber-100 hover:bg-amber-100">Request removal</button>
+                              ? <span className="text-xs font-bold text-amber-700">Removal requested</span>
+                              : <button type="button" onClick={() => requestRemoval(record)} className="px-3 py-1.5 rounded-lg bg-amber-50 text-amber-700 font-bold text-xs border border-amber-100 hover:bg-amber-100">Request removal</button>
                           ) : null}
                         </div>
                       </td>
                     </tr>
                   );
                 })}
-                {monthRecords.length === 0 && <tr><td colSpan={6} className="py-16 text-center text-slate-300 font-bold uppercase tracking-widest text-xs">No attendance recorded in {monthLabel(month)}</td></tr>}
+                {monthRecords.length === 0 && <tr><td colSpan={6} className="py-16 text-center text-slate-500 font-bold text-xs">No attendance recorded in {monthLabel(month)}</td></tr>}
               </tbody>
             </table>
-          </div>
+          </TableWrap>
           {monthRecords.length > ledgerLimit && (
             <div className="p-4 text-center border-t border-slate-50">
-              <button type="button" onClick={() => setLedgerLimit(l => l + 100)} className="px-4 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-600">Show more ({monthRecords.length - ledgerLimit} left)</button>
+              <button type="button" onClick={() => setLedgerLimit(l => l + 100)} className="px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-600">Show more ({monthRecords.length - ledgerLimit} left)</button>
             </div>
           )}
         </div>

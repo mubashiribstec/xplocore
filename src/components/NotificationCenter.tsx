@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useRef } from 'react';
+import { confirmDialog } from './Confirm.tsx';
 import toast from 'react-hot-toast';
 import { Notification } from '../types.ts';
 import { apiService } from '../api.ts';
@@ -61,7 +62,7 @@ const NotificationCenter: React.FC = () => {
   const clearRead = async () => {
     const readCount = notifications.length - unread.length;
     if (readCount === 0) { toast('Nothing to clear'); return; }
-    if (!window.confirm(`Delete ${readCount} read notification(s)?`)) return;
+    if (!await confirmDialog({ title: `Delete ${readCount} read notification${readCount === 1 ? '' : 's'}?`, tone: 'danger', confirmLabel: 'Delete' })) return;
     try {
       await apiService.clearReadNotifications();
       toast.success('Read notifications cleared');
@@ -74,53 +75,53 @@ const NotificationCenter: React.FC = () => {
   const getIcon = (type: string) => {
     switch (type) {
       case 'ATTENDANCE': return 'fa-clock text-primary-500';
-      case 'LEAVE':      return 'fa-calendar-alt text-emerald-500';
-      case 'REQUEST':    return 'fa-clipboard-list text-amber-500';
-      default:           return 'fa-info-circle text-slate-400';
+      case 'LEAVE':      return 'fa-calendar-alt text-emerald-700';
+      case 'REQUEST':    return 'fa-clipboard-list text-amber-700';
+      default:           return 'fa-info-circle text-slate-500';
     }
   };
 
   return (
     <div className="space-y-6 animate-fadeIn">
-      <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div className="flex items-center gap-6">
-          <div className="w-16 h-16 bg-rose-50 rounded-2xl flex items-center justify-center text-rose-600 text-3xl border border-rose-100">
+          <div className="w-11 h-11 bg-rose-50 rounded-2xl flex items-center justify-center text-rose-700 text-lg border border-rose-100">
             <i className="fas fa-bell"></i>
           </div>
           <div>
             <h3 className="text-xl font-bold text-slate-800 poppins">
-              Notification Center {unread.length > 0 && <span className="text-rose-500">({unread.length})</span>}
+              Notification Center {unread.length > 0 && <span className="text-rose-700">({unread.length})</span>}
             </h3>
-            <p className="text-slate-500 font-medium">Real-time alerts for your team and organizational changes</p>
+            <p className="text-slate-600 text-sm">Real-time alerts for your team and organizational changes</p>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button
+          <button type="button"
             onClick={() => fetchNotifications()}
             disabled={busy}
-            className="px-4 py-2 bg-slate-50 text-slate-600 rounded-xl text-xs font-bold hover:bg-slate-100 transition border border-slate-200 disabled:opacity-50"
+            className="px-4 py-2.5 bg-slate-50 text-slate-600 rounded-xl text-sm font-bold hover:bg-slate-100 transition border border-slate-200 disabled:opacity-50"
           >
             <i className="fas fa-sync-alt mr-2"></i> Refresh
           </button>
-          <button
+          <button type="button"
             onClick={markAllRead}
             disabled={unread.length === 0}
-            className="px-4 py-2 bg-primary-600 text-white rounded-xl text-xs font-bold hover:bg-primary-700 transition disabled:opacity-40"
+            className="px-4 py-2.5 bg-primary-600 text-white rounded-xl text-sm font-bold hover:bg-primary-700 transition disabled:opacity-40"
           >
             <i className="fas fa-check-double mr-2"></i> Mark all read
           </button>
-          <button
+          <button type="button"
             onClick={clearRead}
-            className="px-4 py-2 bg-rose-50 text-rose-600 rounded-xl text-xs font-bold hover:bg-rose-100 transition border border-rose-100"
+            className="px-4 py-2.5 bg-rose-50 text-rose-700 rounded-xl text-sm font-bold hover:bg-rose-100 transition border border-rose-100"
           >
             <i className="fas fa-broom mr-2"></i> Clear read
           </button>
         </div>
       </div>
 
-      <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
         <div className="p-6 border-b border-slate-100">
-           <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Recent Activity Feed</h4>
+           <h4 className="text-xs font-bold text-slate-500">Recent Activity Feed</h4>
         </div>
         <div className="divide-y divide-slate-50">
           {notifications.length > 0 ? (
@@ -131,14 +132,14 @@ const NotificationCenter: React.FC = () => {
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between mb-1">
-                    <p className="text-xs font-bold text-slate-800 uppercase tracking-tighter">{notif.sender_name || 'System'}</p>
-                    <p className="text-[10px] text-slate-400 font-medium">{new Date(notif.timestamp).toLocaleString()}</p>
+                    <p className="text-xs font-bold text-slate-800">{notif.sender_name || 'System'}</p>
+                    <p className="text-xs text-slate-600 text-sm">{new Date(notif.timestamp).toLocaleString()}</p>
                   </div>
                   <p className="text-sm text-slate-600 leading-relaxed">{notif.message}</p>
                   <div className="mt-2 flex items-center gap-2">
-                    <span className="px-2 py-0.5 bg-slate-100 rounded text-[9px] font-bold text-slate-400 uppercase">{notif.type}</span>
+                    <span className="px-2 py-0.5 bg-slate-100 rounded text-xs font-bold text-slate-500">{notif.type}</span>
                     {!notif.is_read && (
-                      <button onClick={() => markOneRead(notif.id)} className="text-[9px] font-bold text-primary-600 hover:underline uppercase tracking-tighter">
+                      <button type="button" onClick={() => markOneRead(notif.id)} className="text-xs font-bold text-primary-600 hover:underline">
                         Mark read
                       </button>
                     )}
@@ -148,12 +149,12 @@ const NotificationCenter: React.FC = () => {
             ))
           ) : (
             <div className="py-20 text-center flex flex-col items-center gap-4">
-              <div className="w-20 h-20 bg-slate-50 rounded-full flex items-center justify-center text-slate-200 text-3xl">
+              <div className="w-14 h-14 bg-slate-50 rounded-full flex items-center justify-center text-slate-200 text-3xl">
                 <i className="fas fa-check-double"></i>
               </div>
               <div>
-                <p className="text-sm font-bold text-slate-400 uppercase tracking-widest">All caught up!</p>
-                <p className="text-xs text-slate-300">No new alerts found in your activity feed.</p>
+                <p className="text-sm font-bold text-slate-500">All caught up!</p>
+                <p className="text-xs text-slate-500">No new alerts found in your activity feed.</p>
               </div>
             </div>
           )}

@@ -2,10 +2,12 @@
 import { can } from '../lib/permissions.ts';
 import { formatDateTime } from '../lib/dates.ts';
 import React, { useEffect, useMemo, useState } from 'react';
+import { confirmDialog } from './Confirm.tsx';
 import toast from 'react-hot-toast';
 import { apiService } from '../api.ts';
-import { Announcement, User, THEME_COLORS } from '../types.ts';
+import { Announcement, User } from '../types.ts';
 import Modal from './Modal.tsx';
+import { ColorPicker, inputCls } from './ui.tsx';
 
 interface Props {
   currentUser: User;
@@ -21,8 +23,8 @@ const TYPES = [
 const TYPE_BADGE: Record<string, string> = {
   GENERAL: 'bg-slate-100 text-slate-600',
   UPDATE:  'bg-primary-50 text-primary-600 border-primary-100',
-  POLICY:  'bg-rose-50 text-rose-600 border-rose-100',
-  EVENT:   'bg-emerald-50 text-emerald-600 border-emerald-100'
+  POLICY:  'bg-rose-50 text-rose-700 border-rose-100',
+  EVENT:   'bg-emerald-50 text-emerald-700 border-emerald-100'
 };
 
 const fmtDate = (v: any) => formatDateTime(v, '');
@@ -57,6 +59,13 @@ const AnnouncementsBoard: React.FC<Props> = ({ currentUser: _currentUser }) => {
     } finally { setLoading(false); }
   };
   useEffect(() => { load(); }, []);
+  const [depts, setDepts] = useState<[string, string][]>([]);
+  const [roles, setRoles] = useState<[string, string][]>([]);
+  useEffect(() => {
+    if (!canWrite) return;
+    apiService.getDepartments().then(r => setDepts(r.map(d => [d.name, d.name]))).catch(() => {});
+    apiService.getRoles().then(r => setRoles(r.map(x => [x.id, x.label]))).catch(() => {});
+  }, [canWrite]);
 
   const visible = useMemo(() => {
     // The server already applies the audience and expiry rules for readers;
@@ -98,7 +107,7 @@ const AnnouncementsBoard: React.FC<Props> = ({ currentUser: _currentUser }) => {
   };
 
   const handleDelete = async (a: Announcement) => {
-    if (!window.confirm(`Delete "${a.title}"?`)) return;
+    if (!await confirmDialog({ title: 'Delete this announcement?', body: a.title, tone: 'danger', confirmLabel: 'Delete' })) return;
     try {
       await apiService.genericDelete('announcements', a.id);
       toast.success('Removed');
@@ -117,29 +126,29 @@ const AnnouncementsBoard: React.FC<Props> = ({ currentUser: _currentUser }) => {
 
   return (
     <div className="space-y-6 animate-fadeIn">
-      <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div className="flex items-center gap-6">
-          <div className={`w-16 h-16 bg-primary-50 text-primary-600 rounded-2xl flex items-center justify-center text-3xl border border-primary-100`}>
+          <div className={`w-11 h-11 bg-primary-50 text-primary-600 rounded-2xl flex items-center justify-center text-lg border border-primary-100`}>
             <i className="fas fa-bullhorn"></i>
           </div>
           <div>
-            <h3 className="text-xl font-bold text-slate-800 poppins">Announcements</h3>
-            <p className="text-slate-500 font-medium">Company updates, policy changes, and events.</p>
+            <p className="text-slate-600 text-sm">Company updates, policy changes, and events.</p>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <select
+            aria-label="Type"
             value={filter}
             onChange={e => setFilter(e.target.value)}
-            className="px-3 py-2 bg-slate-50 border border-slate-100 rounded-xl text-xs font-bold"
+            className="px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold"
           >
             <option value="ALL">All types</option>
             {TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
           </select>
           {canWrite && (
-            <button
+            <button type="button"
               onClick={() => setEditing(emptyForm())}
-              className={`px-5 py-2.5 bg-primary-600 text-white rounded-xl text-xs font-bold hover:bg-primary-700 transition`}
+              className={`px-4 py-2.5.5 bg-primary-600 text-white rounded-xl text-sm font-bold hover:bg-primary-700 transition`}
             >
               <i className="fas fa-plus mr-2"></i> New announcement
             </button>
@@ -148,18 +157,18 @@ const AnnouncementsBoard: React.FC<Props> = ({ currentUser: _currentUser }) => {
       </div>
 
       {loading && items.length === 0 && (
-        <div className="p-16 bg-white rounded-3xl border border-slate-100 text-center text-slate-400 italic">
+        <div className="p-16 bg-white rounded-2xl border border-slate-100 text-center text-slate-500 italic">
           Loading…
         </div>
       )}
 
       {!loading && visible.length === 0 && (
-        <div className="p-16 bg-white rounded-3xl border border-slate-100 text-center flex flex-col items-center gap-4">
-          <div className="w-20 h-20 bg-slate-50 text-slate-300 rounded-full flex items-center justify-center text-3xl">
+        <div className="p-16 bg-white rounded-2xl border border-slate-100 text-center flex flex-col items-center gap-4">
+          <div className="w-14 h-14 bg-slate-50 text-slate-500 rounded-full flex items-center justify-center text-3xl">
             <i className="fas fa-bullhorn"></i>
           </div>
-          <p className="text-sm font-bold text-slate-500 uppercase tracking-widest">No announcements yet</p>
-          <p className="text-xs text-slate-400 max-w-md">
+          <p className="text-sm font-bold text-slate-500">No announcements yet</p>
+          <p className="text-xs text-slate-500 max-w-md">
             {canWrite
               ? 'Post company-wide updates and policies that everyone can read on this page.'
               : 'Check back later — admin and HR will post updates here.'}
@@ -171,28 +180,28 @@ const AnnouncementsBoard: React.FC<Props> = ({ currentUser: _currentUser }) => {
         {visible.map(a => {
           const badge = TYPE_BADGE[a.type] || 'bg-slate-50 text-slate-500 border-slate-100';
           return (
-            <div key={a.id} className={`bg-white rounded-3xl border ${a.pinned ? 'border-amber-200 ring-1 ring-amber-100' : 'border-slate-100'} shadow-sm overflow-hidden`}>
+            <div key={a.id} className={`bg-white rounded-2xl border ${a.pinned ? 'border-amber-200 ring-1 ring-amber-100' : 'border-slate-100'} shadow-sm overflow-hidden`}>
               <div className={`h-1 w-full bg-${a.color || 'slate'}-500`} />
               <div className="p-6">
                 <div className="flex items-start justify-between gap-3 mb-3">
                   <div className="flex items-center gap-3 flex-wrap">
                     {a.pinned && (
-                      <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-widest bg-amber-50 text-amber-700 border border-amber-100">
+                      <span className="px-2 py-0.5 rounded text-xs font-bold bg-amber-50 text-amber-700 border border-amber-100">
                         <i className="fas fa-thumbtack mr-1"></i> Pinned
                       </span>
                     )}
-                    <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-widest border ${badge}`}>{a.type}</span>
+                    <span className={`px-2 py-0.5 rounded text-xs font-bold border ${badge}`}>{a.type}</span>
                     <h4 className="text-base font-bold text-slate-800 poppins">{a.title}</h4>
                   </div>
                   {canWrite && (
                     <div className="flex gap-1 shrink-0">
-                      <button onClick={() => togglePin(a)} className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-100" title={a.pinned ? 'Unpin' : 'Pin to top'}>
+                      <button type="button" onClick={() => togglePin(a)} className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100" title={a.pinned ? 'Unpin' : 'Pin to top'} aria-label={a.pinned ? 'Unpin' : 'Pin to top'}>
                         <i className="fas fa-thumbtack text-xs"></i>
                       </button>
-                      <button onClick={() => setEditing({ ...a, expires_at: a.expires_at ? String(a.expires_at).slice(0, 10) : '' })} className="w-8 h-8 rounded-lg bg-primary-50 text-primary-600 hover:bg-primary-100" title="Edit">
+                      <button type="button" onClick={() => setEditing({ ...a, expires_at: a.expires_at ? String(a.expires_at).slice(0, 10) : '' })} className="w-8 h-8 rounded-lg bg-primary-50 text-primary-600 hover:bg-primary-100" title="Edit" aria-label="Edit">
                         <i className="fas fa-edit text-xs"></i>
                       </button>
-                      <button onClick={() => handleDelete(a)} className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100" title="Delete">
+                      <button type="button" onClick={() => handleDelete(a)} className="w-8 h-8 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100" title="Delete" aria-label="Delete">
                         <i className="fas fa-trash-alt text-xs"></i>
                       </button>
                     </div>
@@ -201,10 +210,10 @@ const AnnouncementsBoard: React.FC<Props> = ({ currentUser: _currentUser }) => {
                 {a.body && (
                   <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-wrap mb-3">{a.body}</p>
                 )}
-                <div className="flex items-center gap-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                <div className="flex items-center gap-4 text-xs font-bold text-slate-500">
                   <span><i className="fas fa-user-circle mr-1"></i> {a.posted_by_name || 'System'}</span>
                   <span><i className="fas fa-calendar mr-1"></i> {fmtDate(a.posted_at)}</span>
-                  {a.expires_at && <span className="text-rose-400"><i className="fas fa-hourglass-half mr-1"></i> expires {fmtDate(a.expires_at)}</span>}
+                  {a.expires_at && <span className="text-rose-700"><i className="fas fa-hourglass-half mr-1"></i> expires {fmtDate(a.expires_at)}</span>}
                 </div>
               </div>
             </div>
@@ -215,64 +224,52 @@ const AnnouncementsBoard: React.FC<Props> = ({ currentUser: _currentUser }) => {
       {editing && canWrite && (
         <Modal title={editing.id ? 'Edit announcement' : 'New announcement'} onClose={() => setEditing(null)}>
           <form onSubmit={handleSave} className="space-y-4">
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Title</label>
-              <input required value={editing.title || ''} onChange={e => setEditing({ ...editing, title: e.target.value })} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold" placeholder="e.g. New leave policy effective Jan 1" />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Body</label>
-              <textarea value={editing.body || ''} onChange={e => setEditing({ ...editing, body: e.target.value })} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl text-sm min-h-[140px]" placeholder="Write the announcement here…" />
-            </div>
+            <label className="block space-y-1">
+              <span className="text-xs font-bold text-slate-500">Title</span>
+              <input required value={editing.title || ''} onChange={e => setEditing({ ...editing, title: e.target.value })} className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl font-bold" placeholder="e.g. New leave policy effective Jan 1" />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-xs font-bold text-slate-500">Body</span>
+              <textarea value={editing.body || ''} onChange={e => setEditing({ ...editing, body: e.target.value })} className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm min-h-[140px]" placeholder="Write the announcement here…" />
+            </label>
             <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Type</label>
-                <select value={editing.type || 'UPDATE'} onChange={e => setEditing({ ...editing, type: e.target.value })} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold">
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-slate-500">Type</span>
+                <select value={editing.type || 'UPDATE'} onChange={e => setEditing({ ...editing, type: e.target.value })} className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl font-bold">
                   {TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
                 </select>
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Expires (optional)</label>
-                <input type="date" value={editing.expires_at || ''} onChange={e => setEditing({ ...editing, expires_at: e.target.value })} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" />
-              </div>
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-slate-500">Expires (optional)</span>
+                <input type="date" value={editing.expires_at || ''} onChange={e => setEditing({ ...editing, expires_at: e.target.value })} className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl" />
+              </label>
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Audience</label>
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-slate-500">Audience</span>
                 <select
                   value={editing.audience || 'ALL'}
                   onChange={e => setEditing({ ...editing, audience: e.target.value, audience_value: '' })}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold"
+                  className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl font-bold"
                 >
                   <option value="ALL">Everyone</option>
                   <option value="DEPT">Specific department</option>
                   <option value="ROLE">Specific role</option>
                 </select>
-              </div>
+              </label>
               {(editing.audience === 'DEPT' || editing.audience === 'ROLE') && (
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">
-                    {editing.audience === 'DEPT' ? 'Department name' : 'Role id'}
-                  </label>
-                  <input
-                    value={editing.audience_value || ''}
-                    onChange={e => setEditing({ ...editing, audience_value: e.target.value })}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl"
-                    placeholder={editing.audience === 'DEPT' ? 'e.g. Engineering' : 'e.g. STAFF'}
-                  />
-                </div>
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-slate-500">
+                    {editing.audience === 'DEPT' ? 'Department' : 'Role'}
+                  </span>
+                  <select required value={editing.audience_value || ''} onChange={e => setEditing({ ...editing, audience_value: e.target.value })} className={inputCls}>
+                    <option value="">Choose…</option>
+                    {(editing.audience === 'DEPT' ? depts : roles).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  </select>
+                </label>
               )}
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Accent colour</label>
-              <div className="grid grid-cols-9 gap-2">
-                {THEME_COLORS.map(c => (
-                  <button key={c} type="button" onClick={() => setEditing({ ...editing, color: c })}
-                    className={`h-9 rounded-xl border-2 bg-${c}-500 ${editing.color === c ? 'ring-2 ring-offset-2 ring-slate-400 border-white' : 'border-transparent opacity-60 hover:opacity-100'}`}>
-                    {editing.color === c && <i className="fas fa-check text-white text-xs"></i>}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <ColorPicker label="Accent colour" value={editing.color} onChange={c => setEditing({ ...editing, color: c })} />
             <label className="flex items-center gap-3 p-3 rounded-xl bg-amber-50/50 border border-amber-100 cursor-pointer">
               <input type="checkbox" className="w-4 h-4 accent-amber-600" checked={!!editing.pinned} onChange={e => setEditing({ ...editing, pinned: e.target.checked })} />
               <span className="text-xs font-bold text-amber-700">
@@ -281,7 +278,7 @@ const AnnouncementsBoard: React.FC<Props> = ({ currentUser: _currentUser }) => {
             </label>
             <div className="flex gap-3 pt-2">
               <button type="button" onClick={() => setEditing(null)} className="flex-1 py-3 bg-slate-100 text-slate-600 rounded-2xl font-bold">Cancel</button>
-              <button type="submit" disabled={busy} className="flex-1 py-3 bg-primary-600 text-white rounded-2xl font-bold disabled:opacity-50">
+              <button type="submit" disabled={busy} className="flex-1 py-3 bg-primary-600 text-white rounded-xl font-bold disabled:opacity-50">
                 {busy ? <i className="fas fa-spinner animate-spin"></i> : (editing.id ? 'Update' : 'Post announcement')}
               </button>
             </div>

@@ -160,7 +160,7 @@ export interface Shift {
   start_time: string;       // "HH:MM"
   end_time: string;         // "HH:MM"
   grace_minutes: number;
-  working_days: string;     // CSV of ISO day numbers e.g. "1,2,3,4,5"
+  working_days: string;     // CSV of day numbers, 0 = Sunday … 6 = Saturday
   color?: string;
 }
 
@@ -369,6 +369,8 @@ export interface SystemSettings {
   timezone_confirmed?: boolean;
   /** Prefix for generated asset tags, e.g. IBS-AST-000123. */
   id_prefix?: string;
+  audit_retention_days?: number;
+  notification_retention_days?: number;
   software_logo?: string;
   software_description?: string;
   min_checkout_hours?: number;
@@ -523,3 +525,29 @@ export interface PersonalBudget {
   notes?: string;
   department_id?: string;
 }
+
+/** Home screen data; a part is null when the role has no access to it. */
+export interface HomeData {
+  today: string;
+  /** Current time in the organisation's time zone. */
+  now: string;
+  me: {
+    attendance: { open: AttendanceRecord | null; today: AttendanceRecord | null } | null;
+    balances: LeaveBalance[] | null;
+    requests: LeaveRequest[] | null;
+    assets: Pick<InventoryItem, 'id' | 'name' | 'serial' | 'category' | 'assignmentDate'>[];
+  };
+  announcements: Announcement[];
+  holidays: { date: string; label: string }[];
+  approvals: { leave: LeaveRequest[] | null; removals: { id: string; requested_by: string; reason: string }[] | null } | null;
+  away: { username: string; leave_type: string; end_date: string }[] | null;
+  inventory: {
+    low_stock: { category: string; available: number; threshold: number }[] | null;
+    overdue_passes: { id: string; itemName: string; personName: string; expectedReturn: string }[] | null;
+    warranties: { id: string; name: string; warranty: string }[] | null;
+  } | null;
+}
+
+export interface ReportInfo { id: string; title: string; hint: string }
+export interface ReportColumn { key: string; label: string; type?: 'number' | 'money' | 'date' | 'datetime'; total?: boolean }
+export interface ReportResult { id: string; title: string; from: string; to: string; columns: ReportColumn[]; rows: Record<string, unknown>[]; totals: Record<string, number> }

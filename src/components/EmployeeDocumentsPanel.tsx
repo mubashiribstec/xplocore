@@ -2,6 +2,7 @@
 import { can } from '../lib/permissions.ts';
 import { formatDate } from '../lib/dates.ts';
 import React, { useEffect, useState } from 'react';
+import { confirmDialog } from './Confirm.tsx';
 import toast from 'react-hot-toast';
 import { apiService } from '../api.ts';
 import { EmployeeDocument } from '../types.ts';
@@ -60,7 +61,7 @@ const EmployeeDocumentsPanel: React.FC<Props> = ({ employeeId }) => {
   };
 
   const handleDelete = async (d: EmployeeDocument) => {
-    if (!window.confirm(`Delete "${d.original_filename}"?`)) return;
+    if (!await confirmDialog({ title: 'Delete this document?', body: d.original_filename, tone: 'danger', confirmLabel: 'Delete' })) return;
     try {
       await apiService.deleteEmployeeDocument(d.id);
       toast.success('Deleted');
@@ -71,9 +72,9 @@ const EmployeeDocumentsPanel: React.FC<Props> = ({ employeeId }) => {
   return (
     <div className="bg-slate-50 rounded-2xl border border-slate-100 p-4 space-y-3">
       <div className="flex items-center justify-between">
-        <h4 className="text-xs font-bold text-slate-500 uppercase tracking-widest">Documents</h4>
+        <h4 className="text-xs font-bold text-slate-500">Documents</h4>
         {canEdit && (
-          <label className="px-3 py-1.5 bg-primary-600 text-white rounded-lg text-[10px] font-bold cursor-pointer hover:bg-primary-700 transition">
+          <label className="px-3 py-1.5 bg-primary-600 text-white rounded-lg text-xs font-bold cursor-pointer hover:bg-primary-700 transition">
             {busy ? <i className="fas fa-spinner animate-spin"></i> : <><i className="fas fa-upload mr-1"></i> Upload</>}
             <input
               type="file"
@@ -85,17 +86,17 @@ const EmployeeDocumentsPanel: React.FC<Props> = ({ employeeId }) => {
         )}
       </div>
       {canEdit && (
-        <div className="flex items-center gap-2">
-          <label className="text-[10px] font-bold text-slate-400 uppercase">Type</label>
+        <label className="block flex items-center gap-2">
+          <span className="text-xs font-bold text-slate-500">Type</span>
           <select value={docType} onChange={e => setDocType(e.target.value)} className="px-2 py-1 bg-white border border-slate-100 rounded text-xs">
             {docTypes.map(t => <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>)}
           </select>
-          <p className="text-[10px] text-slate-400">PDF / DOC / image · max 10 MB</p>
-        </div>
+          <p className="text-xs text-slate-500">PDF / DOC / image · max 10 MB</p>
+        </label>
       )}
       <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
         {docs.length === 0 && (
-          <p className="text-xs text-slate-400 italic text-center py-4">No documents on file yet.</p>
+          <p className="text-xs text-slate-500 italic text-center py-4">No documents on file yet.</p>
         )}
         {docs.map(d => (
           <div key={d.id} className="flex items-center justify-between p-3 bg-white border border-slate-100 rounded-xl">
@@ -105,15 +106,15 @@ const EmployeeDocumentsPanel: React.FC<Props> = ({ employeeId }) => {
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-bold text-slate-800 truncate">{d.original_filename}</p>
-                <p className="text-[10px] text-slate-400">{(d.type || 'OTHER').replace(/_/g, ' ')} · {fmtSize(d.size)} · {formatDate(d.uploaded_at)}</p>
+                <p className="text-xs text-slate-500">{(d.type || 'OTHER').replace(/_/g, ' ')} · {fmtSize(d.size)} · {formatDate(d.uploaded_at)}</p>
               </div>
             </div>
             <div className="flex gap-1 ml-2 shrink-0">
-              <button onClick={() => handleDownload(d)} className="w-8 h-8 rounded-lg bg-primary-50 text-primary-600 hover:bg-primary-100" title="Download">
+              <button type="button" onClick={() => handleDownload(d)} className="w-8 h-8 rounded-lg bg-primary-50 text-primary-600 hover:bg-primary-100" title="Download" aria-label="Download">
                 <i className="fas fa-download text-xs"></i>
               </button>
               {canEdit && (
-                <button onClick={() => handleDelete(d)} className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100" title="Delete">
+                <button type="button" onClick={() => handleDelete(d)} className="w-8 h-8 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100" title="Delete" aria-label="Delete">
                   <i className="fas fa-trash-alt text-xs"></i>
                 </button>
               )}

@@ -33,9 +33,9 @@ const LicenseBanner: React.FC<LicenseBannerProps> = ({ expiry, onAction, thresho
         </span>
       </div>
       {onAction && (
-        <button
+        <button type="button"
           onClick={onAction}
-          className="px-4 py-2 bg-white border border-slate-200 rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-slate-50"
+          className="px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-bold hover:bg-slate-50"
         >
           Open settings
         </button>

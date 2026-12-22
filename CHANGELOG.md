@@ -1,5 +1,53 @@
 # Changelog
 
+## 2.1.0
+
+A second full audit. The database is upgraded automatically at start; take a
+backup first.
+
+### What users will notice
+- **Home** is the first screen: check in / out, leave balance, announcements and,
+  for approvers and asset staff, what is waiting for them.
+- **My Payslips** for everyone and **Reports** with period, department, print and CSV.
+- **Leaving**: last working day on the staff record, with the list of assets to
+  collect, pro-rata last salary and automatic end of the login.
+- One consistent look: readable text, labelled fields, proper dialogs instead of
+  browser pop-ups, Settings in sections, tables that work on phones.
+- Nobody but an administrator can change their own attendance or salary.
+- Salaries are hidden without the *Payroll* permission, also from *Manage staff*.
+- *Procurement* alone can no longer change or delete assets in stock.
+
+### Security
+- An administrator's login could be redirected or disabled through its staff
+  record, or its password replaced by an import. Both are closed.
+- Account managers can no longer take over accounts with more access than theirs.
+- Payroll respects the data scope everywhere.
+- The large restore upload is only read after sign-in; failed logins are also
+  limited per network address.
+- Updated dependencies with known vulnerabilities.
+
+### Fixed
+- Shifts can include Sunday; staff without a login can have a shift.
+- A wrong current password no longer signs the user out.
+- Saving any setting no longer confirms the default UTC time zone.
+- Payroll: no pay for months before joining, pro-rata for joiners and leavers, no
+  full-salary deduction for staff without attendance records, typed bonuses are
+  kept while paying others.
+- Giving a login to existing staff keeps their leave balance and history.
+- Leave across New Year is charged to both years.
+- Assets no longer stay *Faulty* after their ticket is deleted, or become
+  available while another ticket is open.
+- Double clicks can no longer create duplicate check-ins or leave requests.
+- Backups of version 1.x get their staff links and permissions when restored.
+- Yearly holidays, announcement audience lists, asset pickers for limited roles,
+  org chart matching and many smaller points.
+
+### Under the hood
+- Data is loaded per screen instead of all at login; long lists are paged.
+- Optional clean-up of old audit entries and read alerts.
+- CI runs the browser test with an accessibility check, starts the real Docker
+  stack, and repeats weekly.
+
 ## 2.0.0
 
 Renamed from SmartStock HR Enterprise to **XploCore**.

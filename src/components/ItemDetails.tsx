@@ -1,21 +1,22 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { confirmDialog } from './Confirm.tsx';
 import toast from 'react-hot-toast';
 import QRCode from 'qrcode';
-import { InventoryItem, ItemStatus, Movement } from '../types.ts';
+import { InventoryItem, Movement } from '../types.ts';
 import { can } from '../lib/permissions.ts';
 import { html, raw, printDocument } from '../lib/html.ts';
 import { parseDate, formatDate, formatDateTime, daysBetween, todayYmd } from '../lib/dates.ts';
 import { apiService } from '../api.ts';
+import { StatusBadge } from './ui.tsx';
 import ItemImage from './ItemImage.tsx';
 
 interface ItemDetailsProps {
   item: InventoryItem;
-  movements?: Movement[];
   currencySymbol?: string;
   onChanged?: () => void;
 }
 
-const ItemDetails: React.FC<ItemDetailsProps> = ({ item, movements = [], currencySymbol = 'Rs.', onChanged }) => {
+const ItemDetails: React.FC<ItemDetailsProps> = ({ item, currencySymbol = 'Rs.', onChanged }) => {
   const [imageVersion, setImageVersion] = useState<string | undefined>(item.image);
   const [imageBusy, setImageBusy] = useState(false);
 
@@ -34,7 +35,7 @@ const ItemDetails: React.FC<ItemDetailsProps> = ({ item, movements = [], currenc
   };
 
   const handleRemoveImage = async () => {
-    if (!window.confirm('Remove this image?')) return;
+    if (!await confirmDialog({ title: 'Remove this image?', tone: 'danger', confirmLabel: 'Remove' })) return;
     setImageBusy(true);
     try {
       await apiService.deleteItemImage(item.id);
@@ -45,20 +46,11 @@ const ItemDetails: React.FC<ItemDetailsProps> = ({ item, movements = [], currenc
       toast.error(err.message || 'Delete failed');
     } finally { setImageBusy(false); }
   };
-  const getStatusBadge = (status: ItemStatus) => {
-    switch (status) {
-      case ItemStatus.IN_USE: return 'bg-emerald-50 text-emerald-600 border-emerald-100';
-      case ItemStatus.ASSIGNED: return 'bg-blue-50 text-blue-600 border-blue-100';
-      case ItemStatus.AVAILABLE: return 'bg-primary-50 text-primary-600 border-primary-100';
-      case ItemStatus.BACKUP: return 'bg-amber-50 text-amber-600 border-amber-100';
-      case ItemStatus.FAULTY: return 'bg-rose-50 text-rose-600 border-rose-100';
-      default: return 'bg-slate-50 text-slate-600 border-slate-100';
-    }
-  };
-
-  const itemMovements = movements
-    .filter(m => (m.item_id ? m.item_id === item.id : m.item === item.name))
-    .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const [itemMovements, setItemMovements] = useState<Movement[]>([]);
+  useEffect(() => {
+    if (!can(['inv.view', 'inv.move'])) return;
+    apiService.getPaginated<Movement>('movements', 1, 200, { item_id: item.id }).then(r => setItemMovements(r.data)).catch(() => {});
+  }, [item.id, item.status]);
 
   // Straight-line depreciation. Years elapsed since purchase × rate%.
   const depreciation = (() => {
@@ -100,7 +92,7 @@ const ItemDetails: React.FC<ItemDetailsProps> = ({ item, movements = [], currenc
   return (
     <div className="space-y-8">
       <div className="flex items-start gap-6">
-        <div className="relative w-24 h-24 bg-primary-50 text-primary-600 rounded-3xl overflow-hidden shadow-inner flex items-center justify-center text-3xl">
+        <div className="relative w-24 h-24 bg-primary-50 text-primary-600 rounded-2xl overflow-hidden shadow-inner flex items-center justify-center text-3xl">
           {imageVersion ? (
             <ItemImage
               itemId={item.id}
@@ -114,7 +106,7 @@ const ItemDetails: React.FC<ItemDetailsProps> = ({ item, movements = [], currenc
           )}
           {canEditImage && (
             <div className="absolute inset-x-0 bottom-0 bg-slate-900/60 backdrop-blur-sm py-1 flex justify-center gap-2">
-              <label className="text-[10px] font-bold text-white cursor-pointer hover:underline" title="Upload image">
+              <label className="text-xs font-bold text-white cursor-pointer hover:underline" title="Upload image">
                 {imageBusy ? <i className="fas fa-spinner animate-spin"></i> : <i className="fas fa-camera"></i>}
                 <input
                   type="file"
@@ -125,7 +117,7 @@ const ItemDetails: React.FC<ItemDetailsProps> = ({ item, movements = [], currenc
                 />
               </label>
               {imageVersion && (
-                <button onClick={handleRemoveImage} disabled={imageBusy} className="text-[10px] font-bold text-rose-200 hover:text-white" title="Remove image">
+                <button type="button" onClick={handleRemoveImage} disabled={imageBusy} className="text-xs font-bold text-rose-200 hover:text-white" title="Remove image" aria-label="Remove image">
                   <i className="fas fa-times"></i>
                 </button>
               )}
@@ -135,57 +127,55 @@ const ItemDetails: React.FC<ItemDetailsProps> = ({ item, movements = [], currenc
         <div className="flex-1">
           <div className="flex items-center gap-3 mb-1">
             <h2 className="text-2xl font-bold text-slate-800 poppins">{item.name}</h2>
-            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border ${getStatusBadge(item.status)}`}>
-              {String(item.status).replace('-', ' ')}
-            </span>
+            <StatusBadge status={item.status} />
           </div>
           <p className="text-slate-500 font-medium text-sm flex items-center gap-4">
-            <button onClick={copyId} className="hover:text-primary-600" title="Copy asset ID">
-              <i className="fas fa-fingerprint mr-1.5 text-slate-300"></i> {item.id}
+            <button type="button" onClick={copyId} className="hover:text-primary-600" title="Copy asset ID">
+              <i className="fas fa-fingerprint mr-1.5 text-slate-400"></i> {item.id}
             </button>
-            <span><i className="fas fa-barcode mr-1.5 text-slate-300"></i> {item.serial}</span>
+            <span><i className="fas fa-barcode mr-1.5 text-slate-400"></i> {item.serial}</span>
           </p>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-y-6 gap-x-10 p-6 bg-slate-50 rounded-3xl border border-slate-100">
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-y-6 gap-x-10 p-6 bg-slate-50 rounded-2xl border border-slate-100">
         <div>
-          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Category</label>
+          <p className="text-xs font-bold text-slate-500 block mb-1">Category</p>
           <p className="text-sm font-bold text-slate-700">{item.category || '-'}</p>
         </div>
         <div>
-          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Location</label>
+          <p className="text-xs font-bold text-slate-500 block mb-1">Location</p>
           <p className="text-sm font-bold text-slate-700">{item.location || 'Not Set'}</p>
         </div>
         <div>
-          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Assigned To</label>
+          <p className="text-xs font-bold text-slate-500 block mb-1">Assigned To</p>
           <p className="text-sm font-bold text-slate-700">{item.assignedTo || '-'}</p>
         </div>
         <div>
-          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Department</label>
+          <p className="text-xs font-bold text-slate-500 block mb-1">Department</p>
           <p className="text-sm font-bold text-slate-700">{item.department || '-'}</p>
         </div>
         <div>
-          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Purchase Date</label>
+          <p className="text-xs font-bold text-slate-500 block mb-1">Purchase Date</p>
           <p className="text-sm font-bold text-slate-700">{formatDate(item.purchaseDate, '-')}</p>
         </div>
         <div>
-          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Warranty Until</label>
-          <p className={`text-sm font-bold ${item.warranty && daysBetween(todayYmd(), item.warranty) < 0 ? 'text-rose-500' : 'text-slate-700'}`}>
+          <p className="text-xs font-bold text-slate-500 block mb-1">Warranty Until</p>
+          <p className={`text-sm font-bold ${item.warranty && daysBetween(todayYmd(), item.warranty) < 0 ? 'text-rose-700' : 'text-slate-700'}`}>
             {formatDate(item.warranty, '-')}
           </p>
         </div>
         <div>
-          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Estimated Cost</label>
+          <p className="text-xs font-bold text-slate-500 block mb-1">Estimated Cost</p>
           <p className="text-sm font-bold text-slate-700">{currencySymbol} {Number(item.cost || 0).toLocaleString()}</p>
         </div>
         {depreciation && (
           <div>
-            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Book Value (after depreciation)</label>
-            <p className="text-sm font-bold text-emerald-600">
+            <p className="text-xs font-bold text-slate-500 block mb-1">Book Value (after depreciation)</p>
+            <p className="text-sm font-bold text-emerald-700">
               {currencySymbol} {depreciation.bookValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}
             </p>
-            <p className="text-[10px] text-slate-400 mt-0.5">
+            <p className="text-xs text-slate-500 mt-0.5">
               {depreciation.rate}% / year × {depreciation.years.toFixed(1)} yrs = {depreciation.depPct.toFixed(1)}% depreciated
             </p>
           </div>
@@ -194,15 +184,15 @@ const ItemDetails: React.FC<ItemDetailsProps> = ({ item, movements = [], currenc
 
       {itemMovements.length > 0 && (
         <div className="space-y-2">
-          <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest ml-1">Life Cycle History</h4>
+          <h4 className="text-xs font-bold text-slate-500 ml-1">Life Cycle History</h4>
           <div className="max-h-60 overflow-y-auto custom-scrollbar pr-2 space-y-2">
             {itemMovements.map(m => (
               <div key={m.id} className="p-3 bg-white border border-slate-100 rounded-2xl text-xs flex items-center justify-between">
                 <div>
-                  <p className="font-bold text-slate-800">{m.from || '?'} <i className="fas fa-arrow-right text-slate-300 mx-1"></i> {m.to || m.employee}</p>
-                  <p className="text-[10px] text-slate-400">{formatDateTime(m.date)}{m.employee ? ` • ${m.employee}` : ''}{m.note ? ` • ${m.note}` : ''}</p>
+                  <p className="font-bold text-slate-800">{m.from || '?'} <i className="fas fa-arrow-right text-slate-400 mx-1"></i> {m.to || m.employee}</p>
+                  <p className="text-xs text-slate-500">{formatDateTime(m.date)}{m.employee ? ` • ${m.employee}` : ''}{m.note ? ` • ${m.note}` : ''}</p>
                 </div>
-                <span className="text-[9px] font-bold text-slate-500 px-2 py-0.5 bg-slate-50 rounded">{m.status}</span>
+                <span className="text-xs font-bold text-slate-500 px-2 py-0.5 bg-slate-50 rounded">{m.status}</span>
               </div>
             ))}
           </div>
@@ -210,10 +200,10 @@ const ItemDetails: React.FC<ItemDetailsProps> = ({ item, movements = [], currenc
       )}
 
       <div className="flex gap-4 border-t border-slate-100 pt-8">
-          <button onClick={copyId} className="flex-1 py-3 bg-white border border-slate-200 text-slate-600 rounded-2xl font-bold text-sm hover:bg-slate-50 transition flex items-center justify-center gap-2">
+          <button type="button" onClick={copyId} className="flex-1 py-3 bg-white border border-slate-200 text-slate-600 rounded-xl font-bold text-sm hover:bg-slate-50 transition flex items-center justify-center gap-2">
             <i className="fas fa-copy"></i> Copy Asset ID
           </button>
-          <button onClick={printLabel} className="flex-1 py-3 bg-primary-50 border border-primary-100 text-primary-600 rounded-2xl font-bold text-sm hover:bg-primary-100 transition flex items-center justify-center gap-2">
+          <button type="button" onClick={printLabel} className="flex-1 py-3 bg-primary-50 border border-primary-100 text-primary-600 rounded-xl font-bold text-sm hover:bg-primary-100 transition flex items-center justify-center gap-2">
             <i className="fas fa-print"></i> Print QR Label
           </button>
       </div>

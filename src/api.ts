@@ -1,8 +1,4 @@
-import {
-  User, Role, Department, SystemSettings, PersonalBudget, AttendanceRecord, LeaveRequest,
-  Notification, AuditLogEntry, LeaveBalance, SystemInfo, Holiday, Shift, Announcement,
-  LookupOption, EmployeeDocument, PayrollPreview, AttendanceSummary
-} from './types.ts';
+import { Announcement, AttendanceRecord, AttendanceSummary, AuditLogEntry, Department, EmployeeDocument, Holiday, HomeData, InventoryItem, LeaveBalance, LeaveRequest, LookupOption, Notification, PayrollPreview, PersonalBudget, ReportInfo, ReportResult, Role, SalaryHistory, Shift, SystemInfo, SystemSettings, User } from './types.ts';
 import type { Session } from './lib/permissions.ts';
 import { datetimeLocal } from './lib/dates.ts';
 
@@ -182,6 +178,16 @@ export const apiService = {
       .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
   },
   invalidateLookups() { lookupCache = null; },
+
+  // ------------------------------------------------------------------ home, payslips, reports
+  getHome(): Promise<HomeData> { return request('GET', 'home'); },
+  getMyPayslips(): Promise<SalaryHistory[]> { return this.get('my/payslips'); },
+  getReports(): Promise<ReportInfo[]> { return this.get('reports'); },
+  runReport(id: string, params: { from: string; to: string; department?: string }): Promise<ReportResult> { return request('GET', `reports/${enc(id)}${qs(params)}`); },
+  async exportReport(id: string, params: { from: string; to: string; department?: string }) {
+    saveBlob(await request<Blob>('GET', `reports/${enc(id)}${qs({ ...params, format: 'csv' })}`, { blob: true }), `${id}_${params.from}_${params.to}.csv`);
+  },
+  getStaffAssets(employeeId: string): Promise<InventoryItem[]> { return this.get(`employees/${enc(employeeId)}/assets`); },
 
   // ------------------------------------------------------------------ attendance
   getAttendance(params: { from?: string; to?: string } = {}): Promise<AttendanceRecord[]> { return this.get('attendance', params); },

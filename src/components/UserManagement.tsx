@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { confirmDialog } from './Confirm.tsx';
 import toast from 'react-hot-toast';
 import { User, Role, Employee, Department, Shift } from '../types.ts';
 import { apiService } from '../api.ts';
@@ -7,7 +8,7 @@ import { todayYmd, toYmd, formatDate } from '../lib/dates.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
 import Modal from './Modal.tsx';
 import ResetLinkModal from './ResetLinkModal.tsx';
-import { Field, SubmitButton, inputCls } from './ui.tsx';
+import { Field, SubmitButton, inputCls, TableWrap } from './ui.tsx';
 
 interface UserManagementProps {
   currentUser: User;
@@ -100,13 +101,13 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser, onChanged 
   });
 
   const remove = async (u: User) => {
-    if (!window.confirm(`Delete the login of ${u.full_name} (${u.username})?\n\nTheir staff record and history are kept and marked inactive.`)) return;
+    if (!await confirmDialog({ title: `Delete the login of ${u.full_name}?`, body: `${u.username} can no longer sign in. The staff record and history are kept and marked inactive.`, tone: 'danger', confirmLabel: 'Delete' })) return;
     try { await apiService.deleteUser(u.id); toast.success('Account deleted'); await load(); onChanged?.(); }
     catch (err: any) { toast.error(err.message || 'Could not delete the account'); }
   };
 
   const resetPassword = async (u: User) => {
-    if (!window.confirm(`Create a one-time password reset link for ${u.username}?`)) return;
+    if (!await confirmDialog({ title: 'Create a password reset link?', body: `You get a link for ${u.username} that works once, for one hour.`, confirmLabel: 'Create link' })) return;
     try {
       const r = await apiService.adminResetUserPassword(u.id);
       setResetLink({ link: r.link, username: r.username, emailed: r.emailed, email: r.email });
@@ -125,52 +126,51 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser, onChanged 
 
   return (
     <div className="space-y-6 animate-fadeIn">
-      <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-white p-6 sm:p-5 rounded-2xl border border-slate-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-5">
           <div className="w-14 h-14 bg-primary-50 text-primary-600 rounded-2xl flex items-center justify-center text-2xl border border-primary-100"><i className="fas fa-user-shield"></i></div>
           <div>
-            <h3 className="text-xl font-bold text-slate-800 poppins">Accounts</h3>
             <p className="text-slate-500 text-sm">{users.length} login(s). Staff who do not use the system are added in the Staff Directory instead.</p>
           </div>
         </div>
-        <div className="flex gap-3">
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search…" aria-label="Search accounts" className="px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl text-sm w-44" />
-          <button type="button" onClick={() => openForm()} className="px-6 py-3 bg-primary-600 text-white rounded-2xl font-bold text-sm hover:bg-primary-700 transition whitespace-nowrap"><i className="fas fa-user-plus mr-2"></i>New account</button>
+        <div className="flex flex-wrap gap-3">
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search…" aria-label="Search accounts" className="px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm w-44" />
+          <button type="button" onClick={() => openForm()} className="px-4 py-2.5 bg-primary-600 text-white rounded-xl font-bold text-sm hover:bg-primary-700 transition whitespace-nowrap"><i className="fas fa-user-plus mr-2"></i>New account</button>
         </div>
       </div>
 
-      <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+        <TableWrap>
           <table className="w-full text-left text-xs">
-            <thead><tr className="bg-slate-50 text-slate-500 text-[10px] font-bold uppercase tracking-wider">
+            <thead><tr className="bg-slate-50 text-slate-500 text-xs font-bold">
               <th className="px-6 py-4">Name</th><th className="px-6 py-4">Role</th><th className="px-6 py-4">Department</th>
               <th className="px-6 py-4">Reports to</th><th className="px-6 py-4">Joined</th><th className="px-6 py-4">Status</th><th className="px-6 py-4 text-center">Actions</th>
             </tr></thead>
             <tbody className="divide-y divide-slate-50">
               {filtered.map(u => (
                 <tr key={u.id} className="hover:bg-slate-50">
-                  <td className="px-6 py-4"><p className="font-bold text-slate-800">{u.full_name}{u.id === currentUser.id && <span className="ml-2 text-[9px] text-primary-600 font-black uppercase">You</span>}</p><p className="text-[10px] text-slate-400">@{u.username}{u.email ? ` · ${u.email}` : ''}</p></td>
-                  <td className="px-6 py-4"><span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 font-bold text-[10px] uppercase">{roleLabel(u.role)}</span></td>
-                  <td className="px-6 py-4 text-slate-600">{u.department || '—'}{u.designation ? <p className="text-[10px] text-slate-400">{u.designation}</p> : null}</td>
+                  <td className="px-6 py-4"><p className="font-bold text-slate-800">{u.full_name}{u.id === currentUser.id && <span className="ml-2 text-xs text-primary-600 font-bold">You</span>}</p><p className="text-xs text-slate-500">@{u.username}{u.email ? ` · ${u.email}` : ''}</p></td>
+                  <td className="px-6 py-4"><span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 font-bold text-xs">{roleLabel(u.role)}</span></td>
+                  <td className="px-6 py-4 text-slate-600">{u.department || '—'}{u.designation ? <p className="text-xs text-slate-500">{u.designation}</p> : null}</td>
                   <td className="px-6 py-4 text-slate-600">{nameOf(u.manager_id) || nameOf(u.team_lead_id) || '—'}</td>
                   <td className="px-6 py-4 text-slate-600 whitespace-nowrap">{formatDate(u.joining_date)}</td>
                   <td className="px-6 py-4">
-                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase border ${u.is_active !== false ? 'bg-emerald-50 text-emerald-600 border-emerald-100' : 'bg-rose-50 text-rose-600 border-rose-100'}`}>{u.is_active !== false ? 'Active' : 'Disabled'}</span>
-                    {u.force_password_change && <p className="text-[9px] text-amber-600 font-bold mt-1">Must change password</p>}
+                    <span className={`px-2 py-0.5 rounded-full text-xs font-bold border ${u.is_active !== false ? 'bg-emerald-50 text-emerald-700 border-emerald-100' : 'bg-rose-50 text-rose-700 border-rose-100'}`}>{u.is_active !== false ? 'Active' : 'Disabled'}</span>
+                    {u.force_password_change && <p className="text-xs text-amber-700 font-bold mt-1">Must change password</p>}
                   </td>
                   <td className="px-6 py-4">
                     <div className="flex justify-center gap-2">
-                      <button type="button" onClick={() => openForm(u)} title="Edit" className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-100 flex items-center justify-center"><i className="fas fa-edit text-[10px]"></i></button>
-                      <button type="button" onClick={() => resetPassword(u)} title="Password reset link" className="w-8 h-8 rounded-lg bg-primary-50 text-primary-600 hover:bg-primary-100 flex items-center justify-center"><i className="fas fa-key text-[10px]"></i></button>
-                      {u.id !== currentUser.id && <button type="button" onClick={() => remove(u)} title="Delete" className="w-8 h-8 rounded-lg bg-slate-50 text-slate-400 hover:bg-rose-50 hover:text-rose-500 flex items-center justify-center"><i className="fas fa-trash-alt text-[10px]"></i></button>}
+                      <button type="button" onClick={() => openForm(u)} title="Edit" aria-label="Edit" className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 flex items-center justify-center"><i className="fas fa-edit text-xs"></i></button>
+                      <button type="button" onClick={() => resetPassword(u)} title="Password reset link" aria-label="Password reset link" className="w-8 h-8 rounded-lg bg-primary-50 text-primary-600 hover:bg-primary-100 flex items-center justify-center"><i className="fas fa-key text-xs"></i></button>
+                      {u.id !== currentUser.id && <button type="button" onClick={() => remove(u)} title="Delete" aria-label="Delete" className="w-8 h-8 rounded-lg bg-slate-50 text-slate-500 hover:bg-rose-50 hover:text-rose-700 flex items-center justify-center"><i className="fas fa-trash-alt text-xs"></i></button>}
                     </div>
                   </td>
                 </tr>
               ))}
-              {!loading && filtered.length === 0 && <tr><td colSpan={7} className="py-16 text-center text-slate-300 font-bold uppercase tracking-widest text-xs">No accounts found</td></tr>}
+              {!loading && filtered.length === 0 && <tr><td colSpan={7} className="py-16 text-center text-slate-500 font-bold text-xs">No accounts found</td></tr>}
             </tbody>
           </table>
-        </div>
+        </TableWrap>
       </div>
 
       {open && (

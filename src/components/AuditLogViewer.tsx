@@ -65,8 +65,8 @@ const AuditLogViewer: React.FC<AuditLogViewerProps> = ({ onJump }) => {
 
   if (!isAdmin) {
     return (
-      <div className="p-12 text-center bg-white rounded-3xl border border-rose-100">
-        <i className="fas fa-lock text-3xl text-rose-400 mb-4"></i>
+      <div className="p-12 text-center bg-white rounded-2xl border border-rose-100">
+        <i className="fas fa-lock text-3xl text-rose-700 mb-4"></i>
         <p className="text-sm font-bold text-slate-700">Audit logs are restricted to users with the System config permission.</p>
       </div>
     );
@@ -74,29 +74,29 @@ const AuditLogViewer: React.FC<AuditLogViewerProps> = ({ onJump }) => {
 
   return (
     <div className="space-y-6 animate-fadeIn">
-      <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm">
+      <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm">
         <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
-          <input placeholder="Table" value={filters.table} onChange={e => setFilters({ ...filters, table: e.target.value })} className="px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl text-sm" />
-          <input placeholder="User ID" value={filters.user} onChange={e => setFilters({ ...filters, user: e.target.value })} className="px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl text-sm" />
-          <select value={filters.action} onChange={e => setFilters({ ...filters, action: e.target.value })} className="px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl text-sm">
+          <input placeholder="Table" aria-label="Table" value={filters.table} onChange={e => setFilters({ ...filters, table: e.target.value })} className="px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm" />
+          <input placeholder="User ID" aria-label="User ID" value={filters.user} onChange={e => setFilters({ ...filters, user: e.target.value })} className="px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm" />
+          <select aria-label="Action" value={filters.action} onChange={e => setFilters({ ...filters, action: e.target.value })} className="px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm">
             {ACTIONS.map(a => <option key={a} value={a}>{a || 'Any action'}</option>)}
           </select>
-          <input type="date" value={filters.from} onChange={e => setFilters({ ...filters, from: e.target.value })} className="px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl text-sm" />
-          <input type="date" value={filters.to} onChange={e => setFilters({ ...filters, to: e.target.value })} className="px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl text-sm" />
+          <input type="date" aria-label="From date" value={filters.from} onChange={e => setFilters({ ...filters, from: e.target.value })} className="px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm" />
+          <input type="date" aria-label="To date" value={filters.to} onChange={e => setFilters({ ...filters, to: e.target.value })} className="px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm" />
           <div className="flex gap-2">
             <button type="button" onClick={() => fetchEntries(false)} disabled={loading} className="flex-1 px-4 py-3 bg-primary-600 text-white rounded-xl text-xs font-bold hover:bg-primary-700 disabled:opacity-50">
               {loading ? <i className="fas fa-spinner animate-spin"></i> : 'Apply'}
             </button>
-            <button onClick={exportCsv} className="px-4 py-3 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold hover:bg-emerald-600 hover:text-white transition" title="Export CSV">
+            <button type="button" onClick={exportCsv} className="px-4 py-3 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold hover:bg-emerald-700 hover:text-white transition" title="Export CSV" aria-label="Export CSV">
               <i className="fas fa-file-csv"></i>
             </button>
           </div>
         </div>
       </div>
 
-      <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
         <table className="w-full text-left">
-          <thead className="bg-slate-50 text-slate-500 text-[10px] font-bold uppercase tracking-wider">
+          <thead className="bg-slate-50 text-slate-500 text-xs font-bold">
             <tr>
               <th className="px-6 py-4">Timestamp</th>
               <th className="px-6 py-4">User</th>
@@ -115,15 +115,15 @@ const AuditLogViewer: React.FC<AuditLogViewerProps> = ({ onJump }) => {
                   <td className="px-6 py-3 font-mono text-slate-700">{formatDateTime(e.timestamp)}</td>
                   <td className="px-6 py-3 font-bold">{e.user_name || e.user_id}</td>
                   <td className="px-6 py-3">
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                      ['DELETE', 'REJECTED', 'RESET', 'DISPOSE'].includes(e.action) ? 'bg-rose-50 text-rose-600' :
-                      e.action === 'UPDATE' ? 'bg-amber-50 text-amber-600' :
-                      'bg-emerald-50 text-emerald-600'
+                    <span className={`px-2 py-0.5 rounded text-xs font-bold ${
+                      ['DELETE', 'REJECTED', 'RESET', 'DISPOSE'].includes(e.action) ? 'bg-rose-50 text-rose-700' :
+                      e.action === 'UPDATE' ? 'bg-amber-50 text-amber-700' :
+                      'bg-emerald-50 text-emerald-700'
                     }`}>{e.action}</span>
                   </td>
                   <td className="px-6 py-3">
                     {canJump ? (
-                      <button
+                      <button type="button"
                         onClick={() => onJump!(targetTab)}
                         className="text-primary-600 hover:underline font-bold"
                         title={`Open ${e.table_name}`}
@@ -138,13 +138,13 @@ const AuditLogViewer: React.FC<AuditLogViewerProps> = ({ onJump }) => {
               );
             })}
             {entries.length === 0 && !loading && (
-              <tr><td colSpan={5} className="py-16 text-center text-slate-400 italic">No audit entries match those filters.</td></tr>
+              <tr><td colSpan={5} className="py-16 text-center text-slate-500 italic">No audit entries match those filters.</td></tr>
             )}
           </tbody>
         </table>
         {hasMore && (
           <div className="p-4 text-center border-t border-slate-50">
-            <button type="button" onClick={() => fetchEntries(true)} disabled={loading} className="px-4 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-600 disabled:opacity-50">Load older entries</button>
+            <button type="button" onClick={() => fetchEntries(true)} disabled={loading} className="px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-600 disabled:opacity-50">Load older entries</button>
           </div>
         )}
       </div>

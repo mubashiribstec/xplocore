@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { confirmDialog } from './Confirm.tsx';
 import toast from 'react-hot-toast';
 import { PersonalBudget, InventoryItem, Department } from '../types.ts';
 import { apiService } from '../api.ts';
@@ -49,7 +50,7 @@ const BudgetModule: React.FC<BudgetModuleProps> = ({ budgets, items = [], depart
 
   const remove = async (b: PersonalBudget) => {
     const linked = items.filter(i => i.budget_id === b.id).length;
-    if (!window.confirm(`Delete budget "${b.person_name}"?${linked ? ` ${linked} asset(s) charged to it will be unlinked.` : ''}`)) return;
+    if (!await confirmDialog({ title: `Delete the budget ${b.person_name}?`, body: linked ? `${linked} asset${linked === 1 ? '' : 's'} charged to it will be unlinked.` : undefined, tone: 'danger', confirmLabel: 'Delete' })) return;
     try { await apiService.del('budgets', b.id); toast.success('Budget deleted'); onUpdate(); }
     catch (err: any) { toast.error(err.message || 'Could not delete the budget'); }
   };
@@ -65,15 +66,14 @@ const BudgetModule: React.FC<BudgetModuleProps> = ({ budgets, items = [], depart
 
   return (
     <div className="space-y-6 animate-fadeIn">
-      <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-center justify-between gap-6">
+      <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-center justify-between gap-6">
         <div className="flex items-center gap-6">
-          <div className="w-16 h-16 bg-emerald-50 rounded-2xl flex items-center justify-center text-emerald-600 text-3xl border border-emerald-100"><i className="fas fa-wallet"></i></div>
+          <div className="w-11 h-11 bg-emerald-50 rounded-2xl flex items-center justify-center text-emerald-700 text-lg border border-emerald-100"><i className="fas fa-wallet"></i></div>
           <div>
-            <h3 className="text-xl font-bold text-slate-800 poppins">Budgets</h3>
-            <p className="text-slate-500 font-medium text-sm">Spending limits. A purchase charged to a budget is added to its "spent" total automatically.</p>
+            <p className="text-slate-600 text-sm">Spending limits. A purchase charged to a budget is added to its "spent" total automatically.</p>
           </div>
         </div>
-        <button type="button" onClick={() => openForm()} className="px-8 py-4 bg-emerald-600 text-white rounded-2xl font-bold hover:bg-emerald-700 transition flex items-center gap-2">
+        <button type="button" onClick={() => openForm()} className="px-4 py-2.5 bg-emerald-700 text-white rounded-xl font-bold text-sm hover:bg-emerald-700 transition flex items-center gap-2">
           <i className="fas fa-plus-circle"></i> New budget
         </button>
       </div>

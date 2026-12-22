@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { confirmDialog } from './Confirm.tsx';
 import toast from 'react-hot-toast';
 import { User, LeaveRequest, LeaveBalance, LookupOption, SystemSettings, Employee } from '../types.ts';
 import { apiService } from '../api.ts';
@@ -6,7 +7,7 @@ import { can, getSession } from '../lib/permissions.ts';
 import { formatDate, todayYmd, ymdLocal } from '../lib/dates.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
 import Modal from './Modal.tsx';
-import { Field, SubmitButton, StatusBadge, inputCls } from './ui.tsx';
+import { Field, SubmitButton, StatusBadge, inputCls, TableWrap } from './ui.tsx';
 
 interface LeaveModuleProps {
   currentUser: User;
@@ -55,7 +56,7 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, employees }) => 
   const visible = useMemo(() => leaves.filter(l => !statusFilter || l.status === statusFilter), [leaves, statusFilter]);
 
   const decide = async (leave: LeaveRequest, status: Decision) => {
-    if (status === 'CANCELLED' && !window.confirm(`Cancel the approved leave of ${leave.username}? The days are returned to their balance.`)) return;
+    if (status === 'CANCELLED' && !await confirmDialog({ title: `Cancel the approved leave of ${leave.username}?`, body: 'The days go back to their balance.', confirmLabel: 'Cancel the leave', tone: 'danger' })) return;
     setBusyId(leave.id);
     try {
       await apiService.decideLeave(leave.id, status);
@@ -80,7 +81,7 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, employees }) => 
   });
 
   const withdraw = async (leave: LeaveRequest) => {
-    if (!window.confirm(isOwn(leave) ? 'Withdraw this leave request?' : `Delete the leave request of ${leave.username}?`)) return;
+    if (!await confirmDialog({ title: isOwn(leave) ? 'Withdraw this leave request?' : `Delete the leave request of ${leave.username}?`, tone: 'danger', confirmLabel: isOwn(leave) ? 'Withdraw' : 'Delete' })) return;
     try { await apiService.deleteLeaveRequest(leave.id); toast.success('Request removed'); await load(); }
     catch (err: any) { toast.error(err.message || 'Could not remove the request'); }
   };
@@ -89,21 +90,20 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, employees }) => 
 
   return (
     <div className="space-y-8 animate-fadeIn">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-8 rounded-3xl border border-slate-100 shadow-sm">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-100 shadow-sm">
         <div className="flex items-center gap-6">
-          <div className="w-16 h-16 bg-emerald-50 rounded-2xl flex items-center justify-center text-emerald-600 text-3xl border border-emerald-100"><i className="fas fa-calendar-alt"></i></div>
+          <div className="w-11 h-11 bg-emerald-50 rounded-2xl flex items-center justify-center text-emerald-700 text-lg border border-emerald-100"><i className="fas fa-calendar-alt"></i></div>
           <div>
-            <h3 className="text-xl font-bold text-slate-800 poppins">Leave Management</h3>
-            <p className="text-slate-500 font-medium text-sm">{canApprove ? 'Request time off and decide requests from your staff' : 'Request time off and follow your requests'}</p>
+            <p className="text-slate-600 text-sm">{canApprove ? 'Request time off and decide requests from your staff' : 'Request time off and follow your requests'}</p>
           </div>
         </div>
         <div className="flex flex-wrap gap-3">
           {canApprove && (
-            <button type="button" onClick={() => setAllocOpen(true)} className="px-5 py-4 bg-white border border-slate-200 text-slate-700 rounded-2xl font-bold hover:bg-slate-50 transition">
+            <button type="button" onClick={() => setAllocOpen(true)} className="px-4 py-2.5 bg-white border border-slate-200 text-slate-700 rounded-xl font-bold text-sm hover:bg-slate-50 transition">
               <i className="fas fa-sliders-h mr-2"></i> Leave allowances
             </button>
           )}
-          <button type="button" onClick={() => setForm({})} className="px-8 py-4 bg-primary-600 text-white rounded-2xl font-bold hover:bg-primary-700 transition">Apply for leave</button>
+          <button type="button" onClick={() => setForm({})} className="px-4 py-2.5 bg-primary-600 text-white rounded-xl font-bold text-sm hover:bg-primary-700 transition">Apply for leave</button>
         </div>
       </div>
 
@@ -112,23 +112,23 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, employees }) => 
           const pct = b.total_days > 0 ? Math.round((b.used_days / b.total_days) * 100) : 0;
           return (
             <div key={b.leave_type} className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm">
-              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{labelFor(b.leave_type)}</p>
+              <p className="text-xs font-bold text-slate-500">{labelFor(b.leave_type)}</p>
               <div className="mt-2 flex items-end justify-between">
                 <div>
-                  <p className="text-2xl font-black text-slate-800">{b.remaining_days ?? Math.max(0, b.total_days - b.used_days)}</p>
-                  <p className="text-[10px] text-slate-400 font-bold">of {b.total_days} days left{b.pending_days ? ` · ${b.pending_days} pending` : ''}</p>
+                  <p className="text-2xl font-bold text-slate-800">{b.remaining_days ?? Math.max(0, b.total_days - b.used_days)}</p>
+                  <p className="text-xs text-slate-500 font-bold">of {b.total_days} days left{b.pending_days ? ` · ${b.pending_days} pending` : ''}</p>
                 </div>
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${pct >= 80 ? 'bg-rose-50 text-rose-600' : pct >= 50 ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600'}`}>{pct}% used</span>
+                <span className={`text-xs font-bold px-2 py-0.5 rounded ${pct >= 80 ? 'bg-rose-50 text-rose-700' : pct >= 50 ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>{pct}% used</span>
               </div>
             </div>
           );
         })}
       </div>
 
-      <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
         <div className="p-6 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
           <h3 className="font-bold text-slate-800 poppins">Leave Ledger</h3>
-          <select aria-label="Filter by status" value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="px-3 py-2 bg-slate-50 border border-slate-100 rounded-xl text-xs font-bold text-slate-600">
+          <select aria-label="Filter by status" value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-600">
             <option value="">All statuses</option>
             {['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'].map(s => <option key={s} value={s}>{s}</option>)}
           </select>
@@ -137,16 +137,16 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, employees }) => 
           <div className="px-6 py-3 bg-primary-50/40 border-b border-primary-100 flex items-center justify-between">
             <p className="text-xs font-bold text-primary-700"><i className="fas fa-check-circle mr-2"></i>{selected.size} selected</p>
             <div className="flex gap-2">
-              <button type="button" onClick={() => setSelected(new Set())} className="px-3 py-1.5 bg-white border border-slate-200 text-slate-600 rounded-lg text-[10px] font-bold uppercase">Clear</button>
-              <button type="button" onClick={() => bulkDecide('REJECTED')} disabled={bulkBusy} className="px-3 py-1.5 bg-rose-600 text-white rounded-lg text-[10px] font-bold uppercase disabled:opacity-50"><i className="fas fa-times mr-1"></i> Reject</button>
-              <button type="button" onClick={() => bulkDecide('APPROVED')} disabled={bulkBusy} className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-[10px] font-bold uppercase disabled:opacity-50"><i className="fas fa-check mr-1"></i> Approve</button>
+              <button type="button" onClick={() => setSelected(new Set())} className="px-3 py-1.5 bg-white border border-slate-200 text-slate-600 rounded-lg text-xs font-bold">Clear</button>
+              <button type="button" onClick={() => bulkDecide('REJECTED')} disabled={bulkBusy} className="px-3 py-1.5 bg-rose-600 text-white rounded-lg text-xs font-bold disabled:opacity-50"><i className="fas fa-times mr-1"></i> Reject</button>
+              <button type="button" onClick={() => bulkDecide('APPROVED')} disabled={bulkBusy} className="px-3 py-1.5 bg-emerald-700 text-white rounded-lg text-xs font-bold disabled:opacity-50"><i className="fas fa-check mr-1"></i> Approve</button>
             </div>
           </div>
         )}
-        <div className="overflow-x-auto">
+        <TableWrap>
           <table className="w-full text-left">
             <thead>
-              <tr className="bg-slate-50 text-slate-500 text-[10px] font-bold uppercase tracking-wider">
+              <tr className="bg-slate-50 text-slate-500 text-xs font-bold">
                 {canApprove && <th className="pl-6 pr-2 py-5 w-8"></th>}
                 <th className="px-6 py-5">Employee</th><th className="px-6 py-5">Dates</th><th className="px-6 py-5">Days</th>
                 <th className="px-6 py-5">Type</th><th className="px-6 py-5">Reason</th><th className="px-6 py-5">Status</th><th className="px-6 py-5 text-center">Actions</th>
@@ -164,38 +164,38 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, employees }) => 
                         {decidable ? <input type="checkbox" aria-label={`Select request of ${leave.username}`} className="accent-primary-600" checked={selected.has(leave.id)} onChange={() => toggle(leave.id)} /> : <span className="inline-block w-4" />}
                       </td>
                     )}
-                    <td className="px-6 py-4 text-xs font-bold text-slate-800">{leave.username}{isOwn(leave) && <span className="ml-2 text-[9px] text-primary-600 font-black uppercase">You</span>}</td>
+                    <td className="px-6 py-4 text-xs font-bold text-slate-800">{leave.username}{isOwn(leave) && <span className="ml-2 text-xs text-primary-600 font-bold">You</span>}</td>
                     <td className="px-6 py-4 text-xs text-slate-600 whitespace-nowrap">{formatDate(leave.start_date)} → {formatDate(leave.end_date)}</td>
                     <td className="px-6 py-4 text-xs font-bold text-slate-700">{leave.days ?? '-'}</td>
-                    <td className="px-6 py-4"><span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-[10px] font-bold uppercase whitespace-nowrap">{labelFor(leave.leave_type)}</span></td>
+                    <td className="px-6 py-4"><span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-xs font-bold whitespace-nowrap">{labelFor(leave.leave_type)}</span></td>
                     <td className="px-6 py-4 text-xs text-slate-500 max-w-xs truncate" title={leave.reason}>{leave.reason}</td>
                     <td className="px-6 py-4"><StatusBadge status={leave.status} /></td>
                     <td className="px-6 py-4">
                       <div className="flex justify-center gap-2">
                         {decidable && (
                           <>
-                            <button type="button" disabled={busy} onClick={() => decide(leave, 'APPROVED')} title="Approve" className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-100 flex items-center justify-center disabled:opacity-40"><i className="fas fa-check"></i></button>
-                            <button type="button" disabled={busy} onClick={() => decide(leave, 'REJECTED')} title="Reject" className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 flex items-center justify-center disabled:opacity-40"><i className="fas fa-times"></i></button>
+                            <button type="button" disabled={busy} onClick={() => decide(leave, 'APPROVED')} title="Approve" aria-label="Approve" className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 flex items-center justify-center disabled:opacity-40"><i className="fas fa-check"></i></button>
+                            <button type="button" disabled={busy} onClick={() => decide(leave, 'REJECTED')} title="Reject" aria-label="Reject" className="w-8 h-8 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 flex items-center justify-center disabled:opacity-40"><i className="fas fa-times"></i></button>
                           </>
                         )}
                         {leave.status === 'APPROVED' && mayDecide(leave) && (
-                          <button type="button" disabled={busy} onClick={() => decide(leave, 'CANCELLED')} title="Cancel approved leave" className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 flex items-center justify-center disabled:opacity-40"><i className="fas fa-ban text-xs"></i></button>
+                          <button type="button" disabled={busy} onClick={() => decide(leave, 'CANCELLED')} title="Cancel approved leave" aria-label="Cancel approved leave" className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 flex items-center justify-center disabled:opacity-40"><i className="fas fa-ban text-xs"></i></button>
                         )}
                         {((pending && isOwn(leave)) || (canApprove && (pending || leave.status === 'APPROVED') && mayDecide(leave))) && (
-                          <button type="button" onClick={() => setForm({ leave })} title="Edit" className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-100 flex items-center justify-center"><i className="fas fa-edit text-xs"></i></button>
+                          <button type="button" onClick={() => setForm({ leave })} title="Edit" aria-label="Edit" className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 flex items-center justify-center"><i className="fas fa-edit text-xs"></i></button>
                         )}
                         {((pending && isOwn(leave)) || (canApprove && !isOwn(leave)) || isAdmin) && (
-                          <button type="button" onClick={() => withdraw(leave)} title={isOwn(leave) ? 'Withdraw' : 'Delete'} className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white flex items-center justify-center transition"><i className="fas fa-trash-alt text-xs"></i></button>
+                          <button type="button" onClick={() => withdraw(leave)} title={isOwn(leave) ? 'Withdraw' : 'Delete'} aria-label={isOwn(leave) ? 'Withdraw' : 'Delete'} className="w-8 h-8 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white flex items-center justify-center transition"><i className="fas fa-trash-alt text-xs"></i></button>
                         )}
                       </div>
                     </td>
                   </tr>
                 );
               })}
-              {!loading && visible.length === 0 && <tr><td colSpan={canApprove ? 8 : 7} className="py-16 text-center text-slate-300 font-bold uppercase tracking-widest text-xs">No leave requests</td></tr>}
+              {!loading && visible.length === 0 && <tr><td colSpan={canApprove ? 8 : 7} className="py-16 text-center text-slate-500 font-bold text-xs">No leave requests</td></tr>}
             </tbody>
           </table>
-        </div>
+        </TableWrap>
       </div>
 
       {form && (
@@ -320,11 +320,11 @@ const AllowanceModal: React.FC<{ employees: Employee[]; types: LookupOption[]; o
           </Field>
           <Field label="Year"><input type="number" min={2000} max={2100} className={inputCls} value={year} onChange={e => setYear(Number(e.target.value) || year)} /></Field>
         </div>
-        {loading && <p className="text-xs text-slate-400"><i className="fas fa-spinner animate-spin mr-2"></i>Loading…</p>}
+        {loading && <p className="text-xs text-slate-500"><i className="fas fa-spinner animate-spin mr-2"></i>Loading…</p>}
         {!loading && rows.length > 0 && (
           <div className="rounded-2xl border border-slate-100 overflow-hidden">
             <table className="w-full text-left text-xs">
-              <thead><tr className="bg-slate-50 text-slate-500 text-[10px] font-bold uppercase tracking-wider"><th className="px-4 py-3">Type</th><th className="px-4 py-3">Used</th><th className="px-4 py-3">Pending</th><th className="px-4 py-3 w-32">Allowance (days)</th></tr></thead>
+              <thead><tr className="bg-slate-50 text-slate-500 text-xs font-bold"><th className="px-4 py-3">Type</th><th className="px-4 py-3">Used</th><th className="px-4 py-3">Pending</th><th className="px-4 py-3 w-32">Allowance (days)</th></tr></thead>
               <tbody className="divide-y divide-slate-50">
                 {rows.map(r => (
                   <tr key={r.leave_type}>

@@ -6,7 +6,7 @@ everything except the public routes. Errors: `{ "error": "message", "code"?, "re
 | Status | Meaning |
 | --- | --- |
 | 400 | invalid input (message says what) |
-| 401 | not signed in / session ended |
+| 401 | not signed in / session ended (a wrong *current password* is 400) |
 | 403 | no permission, outside data scope, `PASSWORD_CHANGE_REQUIRED`, `LICENSE_REQUIRED` |
 | 404 / 409 | not found / conflict (duplicate, already paid, overlap…) |
 | 413 / 429 | request too large / rate limited |
@@ -25,11 +25,13 @@ Permission column: `—` = any signed-in user, `public` = no login.
 | POST | `/reset-password` | public | `{token, newPassword}` |
 | GET | `/me` | — | `{user, permissions, scope, role}` |
 | POST | `/me` | — | `{full_name?, email?}` |
+| GET | `/home` | — | home screen data; parts the role may not see are `null` |
+| GET | `/my/payslips` | — | own payslips |
 | POST | `/refresh` | — | new token |
 | POST | `/logout` | — | ends all sessions of the user |
 | POST | `/users/change-password` | — | `{currentPassword, newPassword}` → `{token}` |
 | POST | `/license/activate` | `system.settings` | `{license_key}` |
-| POST | `/settings` | `system.settings` | partial update, validated |
+| POST | `/settings` | `system.settings` | partial update, validated; `timezone_confirmed: true` confirms the zone |
 | POST | `/smtp/test` | `system.settings` | `{to}` |
 | GET | `/system-info` | `system.settings` | row counts, versions |
 
@@ -40,7 +42,7 @@ Permission column: `—` = any signed-in user, `public` = no login.
 | GET | `/users` | `hr.users` | no credentials in the response |
 | GET | `/directory` | — | names and reporting lines only |
 | POST | `/users` | `hr.users` | creates the login and its staff record; `employee_id` links an existing record |
-| PUT | `/users/:id` | `hr.users` | partial; `password` optional |
+| PUT | `/users/:id` | `hr.users` | partial; password, e-mail, username and role only for accounts with no more access than the caller |
 | DELETE | `/users/:id` | `hr.users` | staff record is kept, marked inactive |
 | POST | `/users/:id/reset-link` | `hr.users` | one-time link |
 
@@ -59,18 +61,18 @@ For each table below:
 | Table | Read | Write | Notes |
 | --- | --- | --- | --- |
 | `departments` | — | `hr.departments` | rename cascades |
-| `employees` | `hr.view` / `hr.salaries` / `inv.manage` | `hr.employees.manage` | scoped; salary fields need `hr.salaries` |
+| `employees` | `hr.view` / `hr.salaries` / `inv.manage` | `hr.employees.manage` | scoped; salary fields need `hr.salaries`; `leaving_date` ends the employment |
 | `roles` | — | `system.settings` | natural key; `permissions` CSV, `scope` |
 | `attendance` | `hr.attendance` | `hr.attendance.manage` | scoped; staff use check-in / out |
 | `leave_requests` | `hr.leaves` | dedicated routes | scoped |
-| `items` | `inv.view` / `inv.procure` / `inv.maintenance` / `inv.move` | `inv.manage` / `inv.procure` | `image` is set by the upload route |
+| `items` | `inv.view` / `inv.procure` / `inv.maintenance` / `inv.move` | `inv.manage` / `inv.procure` | `image`, holder and sale fields are set by the action routes; stock needs `inv.manage` |
 | `budgets` | `inv.budget` / `inv.procure` | `inv.budget` | `spent_amount` is computed |
 | `gate_passes` | `inv.view` / `inv.move` | `inv.move` | |
-| `movements` | `inv.view` / `inv.move` | read-only | written by asset actions |
+| `movements` | `inv.view` / `inv.move` | read-only | written by asset actions; `?item_id=` for one asset |
 | `suppliers` | `sys.suppliers` / `inv.procure` / `inv.view` / `sys.licenses` | `sys.suppliers` | |
 | `maintenance_logs` | `inv.maintenance` / `inv.view` | `inv.maintenance` | drives asset status |
 | `licenses` | `sys.licenses` | `sys.licenses` | |
-| `salary_history` | `hr.salaries` | dedicated routes | |
+| `salary_history` | `hr.salaries` | dedicated routes | scoped |
 | `attendance_delete_requests` | `hr.attendance` | dedicated routes | |
 | `holidays`, `shifts` | — | `hr.attendance.manage` | natural key |
 | `lookup_options` | — | `system.settings` | natural key |
@@ -91,10 +93,13 @@ For each table below:
 | DELETE | `/leave_requests/:id` | `hr.leaves` | owner withdraws a pending request; approvers delete |
 | GET | `/leave-balances/:id?year=&kind=employee` | `hr.leaves` | own, or in scope for approvers |
 | POST | `/leave-balances` | `hr.leaves.approve` | `{user_id\|employee_id, leave_type, year, total_days}` |
-| GET | `/payroll/preview?month=YYYY-MM` | `hr.salaries` | computed rows with suggested deduction |
+| GET | `/payroll/preview?month=YYYY-MM` | `hr.salaries` | computed rows: `earned_base`, `employed_days`, `no_attendance`, `suggested_deduction` |
 | POST | `/salary_history` | `hr.salaries` | `{employee_id, month, bonus?, deduction?, unpaid_days?, notes?}`; 409 if already paid |
 | DELETE | `/salary_history/:id` | `hr.salaries` | undo a payslip |
 | POST | `/employees/:id/increment` | `hr.salaries` | `{percent?}` |
+| GET | `/employees/:empId/assets` | own, or `hr.view` in scope | assets the person holds |
+| GET | `/reports` | — | reports the caller may run |
+| GET | `/reports/:id?from=&to=&department=&format=csv` | per report | `{columns, rows, totals}` or CSV; at most one year |
 | GET | `/employees/:empId/documents` | own, or `hr.view` in scope | |
 | POST | `/employees/:empId/documents` | `hr.employees.manage` | multipart `file`, `type`; 10 MB |
 | GET | `/employee-documents/:docId` | as list | file download |
@@ -104,6 +109,7 @@ For each table below:
 
 | Method | Path | Permission | Notes |
 | --- | --- | --- | --- |
+| GET | `/people` | `inv.manage` / `inv.move` | id, name, department of active staff |
 | POST | `/items/:id/receive` | `inv.manage` / `inv.procure` | PURCHASED → AVAILABLE |
 | POST | `/items/:id/assign` | `inv.manage` / `inv.move` | `{employee_id \| assignedTo, department?, note?}` |
 | POST | `/items/:id/return` | `inv.manage` / `inv.move` | `{status?: AVAILABLE\|BACKUP\|FAULTY}` |

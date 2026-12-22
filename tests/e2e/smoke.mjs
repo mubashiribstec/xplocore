@@ -39,24 +39,49 @@ const api = (page, method, url, body) => page.evaluate(async ([method, url, body
   });
   return { status: r.status, body: await r.json().catch(() => null) };
 }, [method, url, body]);
+const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+/** Automated accessibility check (WCAG 2 A/AA). Every violation counts as a problem. */
+const a11y = async (page, where) => {
+  // evaluate() runs through the debugger, so the page's strict CSP stays in force.
+  const found = await page.evaluate(async (src) => {
+    if (!window.axe) (0, eval)(src);
+    const r = await window.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa'], resultTypes: ['violations'] });
+    return r.violations.map(v => `${v.id} x${v.nodes.length}: ${v.nodes[0].target.join(' ')} | ${v.nodes[0].html.slice(0, 160)}`);
+  }, AXE);
+  for (const f of found) problems.push(`[a11y ${where}] ${f}`);
+};
+const noOverflow = async (page, where) => {
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  if (over > 1) problems.push(`screen "${where}" is ${over}px wider than the window`);
+};
+const signIn = async (page, user, pw) => {
+  await page.goto(BASE);
+  await page.getByLabel('Username').fill(user);
+  await page.getByLabel('Password', { exact: true }).fill(pw);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+};
+const HOME = /^Good (morning|afternoon|evening)/;
 const openTab = async (page, id) => {
   await page.evaluate(t => { window.location.hash = `/${t}`; }, id);
-  await page.waitForTimeout(700);
+  await page.waitForLoadState('networkidle');
+  await page.waitForTimeout(350);
 };
 const toast = (page, text) => page.getByText(text, { exact: false }).first().waitFor({ timeout: 8000 });
 
 const browser = await chromium.launch();
+// Reduced motion: checks and screenshots must not catch a half-finished fade-in.
+const newContext = async (opts) => { const c = await browser.newContext({ reducedMotion: 'reduce', ...opts }); c.setDefaultTimeout(10000); return c; };
 try {
   // ------------------------------------------------------------ administrator
   console.log('Administrator');
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+  const ctx = await newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   watch(page, 'admin');
   await page.goto(BASE);
-  await page.locator('input').first().fill('admin');
-  await page.locator('input[type=password]').fill('admin');
-  await shot(page, '01-login');
-  await page.getByRole('button', { name: /sign in|login|log in/i }).click();
+  await page.getByLabel('Username').waitFor();
+  await a11y(page, 'login');
+  await shot(page, 'login');
+  await signIn(page, 'admin', 'admin');
 
   step('forced password change');
   await page.getByText('Set a new password to continue').waitFor();
@@ -69,7 +94,7 @@ try {
   const systemId = (await page.locator('.select-all').first().innerText()).trim();
   await page.getByLabel('Activation key').fill(generateLicense(systemId, '2099-12-31'));
   await page.getByRole('button', { name: 'Activate' }).click();
-  await page.getByText('Signed in as').waitFor({ timeout: 10000 });
+  await page.getByText(HOME).waitFor({ timeout: 10000 });
   check(true, 'signed in, password changed, licence active');
 
   step('theme colour is applied');
@@ -93,23 +118,24 @@ try {
   const budget = await api(page, 'POST', '/budgets', { person_name: 'IT Budget', total_limit: 500000, category: 'Operational Expense' });
   check(dep.status === 201 && staff.status === 201 && budget.status === 201, 'department, staff account and budget created');
   await page.reload();
-  await page.getByText('Signed in as').waitFor();
+  await page.getByText(HOME).waitFor();
 
   step('every screen renders');
-  const tabs = ['announcements', 'employees', 'org-chart', 'attendance', 'notifications', 'leaves', 'salaries', 'dashboard', 'items', 'kits',
+  const tabs = ['home', 'my-payslips', 'reports', 'announcements', 'employees', 'org-chart', 'attendance', 'notifications', 'leaves', 'salaries', 'dashboard', 'items', 'kits',
     'purchases', 'reorder', 'budgets', 'gate_pass', 'movements', 'maintenance', 'sales', 'departments', 'suppliers', 'licenses',
     'user-mgmt', 'roles', 'audit-logs', 'system-health', 'settings'];
   for (const t of tabs) {
     await openTab(page, t);
     const broken = await page.getByText('Something went wrong on this screen').count();
     const denied = await page.getByText('Access restricted').count();
+    await a11y(page, t); await noOverflow(page, t); await shot(page, `d-${t}`);
     if (broken || denied) problems.push(`screen "${t}" ${broken ? 'crashed' : 'was denied to the administrator'}`);
   }
   check(!problems.some(p => p.startsWith('screen')), `${tabs.length} screens opened without errors`);
 
   step('add an asset, assign it, return it');
   await openTab(page, 'items');
-  await page.getByRole('button', { name: /New Asset/ }).click();
+  await page.getByRole('button', { name: /New asset/i }).click();
   await page.getByText('Direct Stock Entry').click();
   await page.getByPlaceholder('e.g. ThinkPad T14').fill('<img src=x onerror=alert(1)> Laptop');
   await page.getByRole('button', { name: 'Add to stock' }).click();
@@ -118,10 +144,10 @@ try {
   await page.getByRole('dialog').locator('select').nth(1).selectOption({ index: 1 });
   await page.getByRole('button', { name: 'Assign asset' }).click();
   await toast(page, 'Asset assigned');
-  check(await page.getByText('ASSIGNED').count() > 0, 'asset shows as ASSIGNED');
-  await shot(page, '02-asset-register');
-  page.once('dialog', d => d.accept());
+  check(await page.getByText('Assigned', { exact: true }).count() > 0, 'asset shows as assigned');
+  await shot(page, 'x-asset-register');
   await page.getByTitle('Return to stock').first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Return' }).click();
   await toast(page, 'Returned to stock');
 
   step('print label is safe');
@@ -138,35 +164,64 @@ try {
   await openTab(page, 'attendance');
   await page.getByRole('button', { name: 'Check In' }).click();
   await toast(page, 'Checked in at');
-  await shot(page, '03-attendance');
+  await shot(page, 'x-attendance');
 
   step('payroll preview');
   await openTab(page, 'salaries');
   await page.getByText('Sara').first().waitFor();
   check(await page.getByText('Not set').count() > 0, 'staff without a salary are flagged, not defaulted');
-  await shot(page, '04-payroll');
+  await shot(page, 'x-payroll');
+
+  step('a mid-month joiner is paid for the days employed; staff see the slip');
+  const month = new Date().toISOString().slice(0, 7);
+  const paid = await api(page, 'POST', '/salary_history', { employee_id: staff.body.employee_id, month });
+  check(paid.status === 201, 'salary paid');
+  await openTab(page, 'reports');
+  await page.getByRole('button', { name: 'Payroll' }).last().click();
+  await page.getByText('Net paid').first().waitFor();
+  check(await page.getByText('Sara <b>Khan</b>').count() > 0, 'the payroll report lists the payment');
+  await shot(page, 'x-report');
+
+  step('offboarding shows the assets to collect');
+  const guard = await api(page, 'POST', '/employees', { name: 'Gul Guard', department: 'IT', joining_date: '2024-01-01' });
+  const phone = await api(page, 'POST', '/items', { name: 'Radio', category: 'Peripherals' });
+  await api(page, 'POST', `/items/${phone.body.id}/assign`, { employee_id: guard.body.id });
+  await api(page, 'PUT', `/employees/${guard.body.id}`, { leaving_date: '2099-01-31' });
+  await page.reload(); await openTab(page, 'employees');
+  await page.getByRole('row', { name: /Gul Guard/ }).getByTitle('Details').click();
+  await page.getByText('Collect these assets').waitFor();
+  check(true, 'assets to collect are listed for a leaver');
+  await a11y(page, 'staff details'); await shot(page, 'x-staff-details');
+  await page.keyboard.press('Escape');
+
+  step('settings sections');
+  await openTab(page, 'settings');
+  for (const [name, id] of [['Working time & payroll', 'work'], ['E-mail', 'email'], ['Lists & calendar', 'lists'], ['Licence', 'licence'], ['Data', 'data']]) {
+    await page.getByRole('button', { name, exact: true }).click();
+    await a11y(page, `settings/${id}`); await shot(page, `x-settings-${id}`);
+  }
 
   step('roles show the new permissions and data scope');
   await openTab(page, 'roles');
   await page.getByText('Data scope:').first().waitFor();
-  await shot(page, '05-roles');
+  await shot(page, 'x-roles');
   await openTab(page, 'dashboard');
-  await shot(page, '06-dashboard');
+  await shot(page, 'x-dashboard');
   await ctx.close();
 
   // ------------------------------------------------------------ staff member
-  console.log('Staff member');
-  const sctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+  // Independent of each other, so they run at the same time.
+  const staffPart = async () => {
+  const sctx = await newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
   const sp = await sctx.newPage();
   watch(sp, 'staff');
-  await sp.goto(BASE);
-  await sp.locator('input').first().fill('sara');
-  await sp.locator('input[type=password]').fill(STAFF_PW);
-  await sp.getByRole('button', { name: /sign in|login|log in/i }).click();
-  await sp.getByText('Signed in as').waitFor({ timeout: 10000 });
+  await signIn(sp, 'sara', STAFF_PW);
+  await sp.getByText(HOME).waitFor({ timeout: 10000 });
+  await a11y(sp, 'staff home');
+  await shot(sp, 'x-staff-home');
   const menu = await sp.locator('.fixed.inset-y-0').innerText();
-  check(!/Asset Registry|Payroll|Accounts|Audit Log|Settings/.test(menu), 'staff menu hides inventory, payroll, accounts and system screens');
-  check(/Attendance/.test(menu) && /Leaves/.test(menu), 'staff menu shows attendance and leave');
+  check(!/Asset Register|Payroll|Accounts|Audit Log|Settings/.test(menu), 'staff menu hides inventory, payroll, accounts and system screens');
+  check(/Attendance/.test(menu) && /Leave/.test(menu), 'staff menu shows attendance and leave');
   await openTab(sp, 'items');
   check(await sp.getByText('Access restricted').count() === 1, 'a staff member cannot open the asset register by URL');
   for (const url of ['/users', '/salary_history', '/items', '/audit-logs', '/backup']) {
@@ -175,6 +230,19 @@ try {
   }
   check(!problems.some(p => p.startsWith('staff GET')), 'the API refuses staff access to accounts, payroll, assets, audit log and backup');
   check(await sp.evaluate(() => document.body.innerHTML.includes('Sara &lt;b&gt;Khan')), 'a name containing HTML is shown as text');
+
+  step('own payslip');
+  await openTab(sp, 'my-payslips');
+  check(await sp.getByRole('button', { name: 'Print' }).count() === 1, 'staff see their own payslip');
+
+  step('a wrong current password does not sign the user out');
+  await sp.getByRole('button', { name: 'Change Password' }).click();
+  const cp = sp.getByRole('dialog').locator('input[type=password]');
+  await cp.nth(0).fill('not-my-password'); await cp.nth(1).fill('Another#123'); await cp.nth(2).fill('Another#123');
+  await sp.getByRole('dialog').getByRole('button', { name: /update|change|save/i }).click();
+  await toast(sp, 'Current password is incorrect');
+  check(await sp.getByRole('dialog').count() === 1, 'still signed in after a wrong password');
+  await sp.keyboard.press('Escape');
 
   step('leave request');
   await openTab(sp, 'leaves');
@@ -186,22 +254,23 @@ try {
   await sp.getByRole('dialog').locator('textarea').fill('Family event');
   await sp.getByRole('button', { name: 'Submit request' }).click();
   await toast(sp, 'Request submitted');
-  await shot(sp, '07-staff-leave');
+  await shot(sp, 'x-staff-leave');
   await sctx.close();
+  };
 
   // ------------------------------------------------------------ phone layout
-  const mctx = await browser.newContext({ ...require('playwright').devices['iPhone 13'] });
+  const phonePart = async () => {
+  const mctx = await newContext({ ...require('playwright').devices['iPhone 13'] });
   const mp = await mctx.newPage();
   watch(mp, 'mobile');
-  await mp.goto(BASE);
-  await mp.locator('input').first().fill('admin');
-  await mp.locator('input[type=password]').fill(ADMIN_PW);
-  await mp.getByRole('button', { name: /sign in|login|log in/i }).click();
+  await signIn(mp, 'admin', ADMIN_PW);
   await mp.getByRole('button', { name: 'Open menu' }).waitFor({ timeout: 10000 });
-  const overflow = await mp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  check(overflow <= 1, 'no horizontal overflow on a phone');
-  await shot(mp, '08-mobile');
+  await mp.getByText(HOME).waitFor();
+  for (const t of tabs) { await openTab(mp, t); await noOverflow(mp, `phone ${t}`); await shot(mp, `m-${t}`); }
+  check(!problems.some(p => p.includes('phone ')), 'every screen fits on a phone');
   await mctx.close();
+  };
+  await Promise.all([staffPart(), phonePart()]);
 } catch (e) {
   problems.push(`smoke test stopped: ${e.message.split('\n')[0]}`);
 } finally {

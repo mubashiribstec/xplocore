@@ -329,6 +329,11 @@ for (const [m, mod] of Object.entries(MODULES)) {
     for (const k of ['user_id', 'employee_id', 'itemId', 'category']) {
       if (req.query[k] && columnsOf(m).includes(k)) { where.push(`\`${k}\` = ?`); params.push(String(req.query[k])); }
     }
+    if (m === 'movements' && req.query.item_id) {
+      // Entries from before 2.0 only carry the asset's name.
+      where.push('(item_id = ? OR (item_id IS NULL AND item = (SELECT name FROM items WHERE id = ?)))');
+      params.push(String(req.query.item_id), String(req.query.item_id));
+    }
     const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const orderSql = ORDER[m] ? `ORDER BY ${ORDER[m]}` : '';
     if (req.query.page !== undefined) {

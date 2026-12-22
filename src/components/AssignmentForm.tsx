@@ -43,7 +43,7 @@ const AssignmentForm: React.FC<AssignmentFormProps> = ({ items, people, departme
           {available.map(i => <option key={i.id} value={i.id}>{i.name}{i.serial ? ` · ${i.serial}` : ''} ({i.id}){i.is_kit ? ' · KIT' : ''}</option>)}
         </select>
       </Field>
-      {item?.is_kit && <p className="text-[11px] text-violet-600 font-bold bg-violet-50 border border-violet-100 rounded-xl p-3">This is a kit: every item inside it is assigned together.</p>}
+      {item?.is_kit && <p className="text-xs text-violet-700 font-bold bg-violet-50 border border-violet-100 rounded-xl p-3">This is a kit: every item inside it is assigned together.</p>}
       <Field label="Assign to">
         <select className={inputCls} value={employeeId} onChange={e => { setEmployeeId(e.target.value); setDepartment(''); }}>
           <option value="">— Someone not in the staff list —</option>

@@ -1,7 +1,7 @@
-
 import React, { useState } from 'react';
 import { apiService } from '../api.ts';
 import type { Session } from '../lib/permissions.ts';
+import { Button, Field, inputCls } from './ui.tsx';
 import ForgotPasswordModal from './ForgotPasswordModal.tsx';
 
 interface LoginProps {
@@ -11,11 +11,12 @@ interface LoginProps {
   description?: string;
 }
 
-const Login: React.FC<LoginProps> = ({ onLogin, softwareName, logoIcon = 'fa-warehouse', description = 'Enterprise Resource Planning' }) => {
+const Login: React.FC<LoginProps> = ({ onLogin, softwareName, logoIcon = 'fa-warehouse', description }) => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [showForgot, setShowForgot] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -32,87 +33,28 @@ const Login: React.FC<LoginProps> = ({ onLogin, softwareName, logoIcon = 'fa-war
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
-      <div className="max-w-md w-full bg-white rounded-3xl shadow-xl shadow-slate-200 overflow-hidden animate-fadeIn border border-slate-100">
-        <div className={`bg-primary-600 p-10 text-white text-center relative overflow-hidden`}>
-          <div className="absolute top-0 left-0 w-full h-full bg-[radial-gradient(circle_at_top_right,_var(--tw-gradient-stops))] from-white/10 to-transparent"></div>
-          <div className="relative z-10">
-            <div className="w-16 h-16 bg-white/20 rounded-2xl flex items-center justify-center mx-auto mb-4 backdrop-blur-md border border-white/20">
-              <i className={`fas ${logoIcon} text-3xl`}></i>
-            </div>
-            <h2 className="text-2xl font-bold poppins">{softwareName}</h2>
-            <p className={`text-primary-100 text-sm mt-1 opacity-80`}>{description}</p>
-          </div>
+    <main className="min-h-screen flex items-center justify-center bg-slate-100 p-4">
+      <div className="max-w-md w-full bg-white rounded-2xl shadow-lg overflow-hidden animate-fadeIn border border-slate-200">
+        <div className="bg-primary-700 px-8 py-8 text-white text-center">
+          <span className="w-14 h-14 bg-white/15 rounded-2xl flex items-center justify-center mx-auto mb-4"><i className={`fas ${logoIcon} text-2xl`} aria-hidden="true"></i></span>
+          <h1 className="text-2xl font-bold poppins">{softwareName}</h1>
+          {description && <p className="text-white/90 text-sm mt-1">{description}</p>}
         </div>
-        
-        <div className="p-8 space-y-6">
-          {error && (
-            <div className="p-4 rounded-2xl text-xs font-bold flex flex-col gap-2 animate-fadeIn border bg-rose-50 border-rose-100 text-rose-600">
-              <div className="flex items-center gap-3">
-                <i className="fas fa-exclamation-circle text-lg"></i>
-                <span className="uppercase tracking-widest font-black">System Alert</span>
-              </div>
-              <p className="pl-8 leading-relaxed font-medium">{error}</p>
-            </div>
-          )}
-          
+        <div className="p-6 sm:p-8 space-y-5">
+          {error && <p role="alert" className="p-3 rounded-xl text-sm border bg-rose-50 border-rose-200 text-rose-700">{error}</p>}
           <form onSubmit={handleSubmit} className="space-y-5">
-            <div className="space-y-2">
-              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest ml-1">Account Username</label>
-              <div className="relative">
-                <i className="fas fa-user absolute left-4 top-1/2 -translate-y-1/2 text-slate-300"></i>
-                <input 
-                  type="text" 
-                  required
-                  className={`w-full pl-12 pr-4 py-3.5 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none transition font-medium`}
-                  placeholder="admin"
-                  value={username}
-                  onChange={e => setUsername(e.target.value)}
-                />
-              </div>
+            <Field label="Username"><input name="username" required autoFocus autoComplete="username" autoCapitalize="none" spellCheck={false} className={inputCls} value={username} onChange={e => setUsername(e.target.value)} /></Field>
+            <div className="relative">
+              <Field label="Password"><input name="password" type={showPassword ? 'text' : 'password'} required autoComplete="current-password" className={`${inputCls} pr-12`} value={password} onChange={e => setPassword(e.target.value)} /></Field>
+              <button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword} onClick={() => setShowPassword(v => !v)} className="absolute right-1 bottom-0.5 w-10 h-10 text-slate-500 hover:text-slate-800"><i className={`fas ${showPassword ? 'fa-eye-slash' : 'fa-eye'}`} aria-hidden="true"></i></button>
             </div>
-
-            <div className="space-y-2">
-              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest ml-1">Secure Password</label>
-              <div className="relative">
-                <i className="fas fa-lock absolute left-4 top-1/2 -translate-y-1/2 text-slate-300"></i>
-                <input 
-                  type="password" 
-                  required
-                  className={`w-full pl-12 pr-4 py-3.5 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none transition font-medium`}
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={e => setPassword(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <button 
-              type="submit" 
-              disabled={loading}
-              className={`w-full py-4 bg-primary-600 hover:bg-primary-700 text-white rounded-2xl font-bold transition shadow-lg shadow-primary-100 flex items-center justify-center gap-3 disabled:opacity-50`}
-            >
-              {loading ? <i className="fas fa-spinner animate-spin"></i> : <><i className="fas fa-sign-in-alt"></i> <span>Sign In to Dashboard</span></>}
-            </button>
+            <Button type="submit" busy={loading} className="w-full py-3">Sign in</Button>
           </form>
-
-          <div className="text-center pt-2 space-y-2">
-            <button
-              type="button"
-              onClick={() => setShowForgot(true)}
-              className={`text-xs font-bold text-primary-600 hover:underline`}
-            >
-              Forgot password?
-            </button>
-            <p className="text-[10px] text-slate-400 font-medium leading-relaxed uppercase tracking-tighter">
-              Authorized Personnel Only <br/>
-              Access is monitored and recorded
-            </p>
-          </div>
+          <p className="text-center"><button type="button" onClick={() => setShowForgot(true)} className="text-sm font-semibold text-primary-700 hover:underline p-2">Forgot password?</button></p>
         </div>
       </div>
       {showForgot && <ForgotPasswordModal onClose={() => setShowForgot(false)} />}
-    </div>
+    </main>
   );
 };
 

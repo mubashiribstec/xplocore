@@ -1,288 +1,111 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { InventoryItem, ItemStatus, Movement } from '../types.ts';
+import { apiService } from '../api.ts';
+import { isInStock, isWithPerson, lowStock } from '../lib/stock.ts';
+import { daysBetween, formatDateTime, todayYmd } from '../lib/dates.ts';
+import { Button, Card, EmptyRow, EmptyState, StatusBadge, TableWrap } from './ui.tsx';
 
-import React, { useMemo } from 'react';
-import { DashboardStats, Movement, InventoryItem } from '../types.ts';
-import { lowStock } from '../lib/stock.ts';
-import { daysBetween, todayYmd, formatDateTime } from '../lib/dates.ts';
-
-// --- Inline SVG status donut ---
-const StatusDonut: React.FC<{ stats: DashboardStats }> = ({ stats }) => {
-  const slices = [
-    { label: 'Assigned', value: stats.assigned, color: 'fill-blue-500' },
-    { label: 'Backup',   value: stats.backup,   color: 'fill-amber-500' },
-    { label: 'Faulty',   value: stats.faulty,   color: 'fill-rose-500' }
-  ].filter(s => s.value > 0);
-  const total = slices.reduce((a, s) => a + s.value, 0) || 1;
-  const r = 60;
-  const C = 2 * Math.PI * r;
-  let acc = 0;
+const Donut: React.FC<{ slices: { label: string; value: number; stroke: string; dot: string }[] }> = ({ slices }) => {
+  const total = slices.reduce((a, s) => a + s.value, 0);
+  const R = 60, C = 2 * Math.PI * R;
+  let used = 0;
   return (
-    <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm">
-      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-4">Asset Status Mix</p>
-      <div className="flex items-center gap-6">
-        <svg viewBox="-80 -80 160 160" className="w-32 h-32">
-          <circle r={r} cx={0} cy={0} className="fill-none stroke-slate-100" strokeWidth={16} />
-          {slices.map((s, i) => {
-            const len = (s.value / total) * C;
-            const el = (
-              <circle
-                key={i}
-                r={r} cx={0} cy={0}
-                fill="none"
-                strokeWidth={16}
-                className={s.color.replace('fill-', 'stroke-')}
-                strokeDasharray={`${len} ${C - len}`}
-                strokeDashoffset={-acc}
-                transform="rotate(-90)"
-              />
-            );
-            acc += len;
-            return el;
-          })}
-          <text textAnchor="middle" dy="0.35em" className="fill-slate-800 font-bold text-lg">{total}</text>
-        </svg>
-        <div className="flex-1 space-y-2">
-          {slices.map(s => (
-            <div key={s.label} className="flex items-center justify-between text-xs">
-              <div className="flex items-center gap-2">
-                <span className={`w-3 h-3 rounded ${s.color.replace('fill-', 'bg-')}`} />
-                <span className="font-bold text-slate-700">{s.label}</span>
-              </div>
-              <span className="font-bold text-slate-500">{s.value} <span className="text-slate-300">({Math.round((s.value / total) * 100)}%)</span></span>
-            </div>
-          ))}
-          {slices.length === 0 && <p className="text-xs text-slate-400 italic">No data yet.</p>}
-        </div>
-      </div>
+    <div className="flex items-center gap-6">
+      <svg viewBox="-80 -80 160 160" className="w-32 h-32 shrink-0" role="img" aria-label={slices.map(s => `${s.label}: ${s.value}`).join(', ')}>
+        <circle r={R} className="fill-none stroke-slate-100" strokeWidth={16} />
+        {slices.map(s => {
+          const len = total ? (s.value / total) * C : 0;
+          const el = <circle key={s.label} r={R} fill="none" strokeWidth={16} className={s.stroke} strokeDasharray={`${len} ${C - len}`} strokeDashoffset={-used} transform="rotate(-90)" />;
+          used += len;
+          return el;
+        })}
+        <text textAnchor="middle" dy="0.35em" className="fill-slate-800 font-bold text-2xl">{total}</text>
+      </svg>
+      <ul className="flex-1 space-y-2 text-sm">
+        {slices.map(s => <li key={s.label} className="flex justify-between gap-3"><span className="flex items-center gap-2 text-slate-700"><span className={`w-3 h-3 rounded ${s.dot}`} />{s.label}</span><span className="font-semibold text-slate-800">{s.value}</span></li>)}
+      </ul>
     </div>
   );
 };
 
-// --- Inline SVG horizontal bar chart of items per category ---
-const CategoryBarChart: React.FC<{ items: InventoryItem[] }> = ({ items }) => {
-  const byCat = useMemo(() => {
-    const m = new Map<string, number>();
-    items.forEach(i => {
-      const k = i.category || 'Other';
-      m.set(k, (m.get(k) || 0) + 1);
-    });
-    return Array.from(m.entries()).sort((a, b) => b[1] - a[1]).slice(0, 6);
-  }, [items]);
-  const max = Math.max(1, ...byCat.map(([, n]) => n));
+const Bars: React.FC<{ rows: [string, number][] }> = ({ rows }) => {
+  const max = Math.max(1, ...rows.map(([, n]) => n));
   return (
-    <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm h-full">
-      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-4">Inventory by Category</p>
-      {byCat.length === 0 ? (
-        <p className="text-xs text-slate-400 italic">No data yet.</p>
-      ) : (
-        <div className="space-y-3">
-          {byCat.map(([cat, n]) => {
-            const pct = (n / max) * 100;
-            return (
-              <div key={cat} className="text-xs">
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-bold text-slate-700">{cat}</span>
-                  <span className="font-bold text-slate-500">{n}</span>
-                </div>
-                <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                  <div className={`h-full bg-primary-500 transition-all duration-700`} style={{ width: `${pct}%` }} />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
+    <ul className="space-y-3">
+      {rows.map(([name, n]) => (
+        <li key={name} className="text-sm">
+          <div className="flex justify-between mb-1"><span className="text-slate-700">{name}</span><span className="font-semibold text-slate-800">{n}</span></div>
+          <div className="h-2 rounded-full bg-slate-100 overflow-hidden"><div className="h-full bg-primary-500 rounded-full" style={{ width: `${(n / max) * 100}%` }} /></div>
+        </li>
+      ))}
+    </ul>
   );
 };
+const topBy = (items: InventoryItem[], key: (i: InventoryItem) => string) => {
+  const m = new Map<string, number>();
+  items.forEach(i => m.set(key(i), (m.get(key(i)) || 0) + 1));
+  return Array.from(m).sort((a, b) => b[1] - a[1]).slice(0, 6);
+};
 
-interface DashboardProps {
-  stats: DashboardStats;
-  movements: Movement[];
-  items: InventoryItem[];
-  onFullAudit: () => void;
-  onCheckIn: () => void;
-  onManageDepartments?: () => void;
-}
+/** Overview of the asset register. `items` are all assets that are neither kits, sold nor scrapped. */
+const Dashboard: React.FC<{ items: InventoryItem[]; onNavigate: (tab: string) => void }> = ({ items, onNavigate }) => {
+  const [recent, setRecent] = useState<Movement[] | null>(null);
+  useEffect(() => { apiService.getPaginated<Movement>('movements', 1, 6).then(r => setRecent(r.data)).catch(() => setRecent([])); }, []);
 
-const Dashboard: React.FC<DashboardProps> = ({ stats, movements, items, onFullAudit, onCheckIn, onManageDepartments }) => {
-  // Warranties ending within the next 7 days (today included).
-  const warrantyAlerts = useMemo(() => items.filter(i => {
-    if (!i.warranty) return false;
-    const left = daysBetween(todayYmd(), i.warranty);
-    return left >= 0 && left <= 7;
-  }).length, [items]);
-
-  // Same definition of "low stock" as the sidebar badge and the reorder list.
-  const lowStockCategories = useMemo(() => lowStock(items), [items]);
-  const statCards = [
-    { label: 'Total Assets', value: stats.purchased, icon: 'fa-shopping-cart', color: 'primary' },
-    { label: 'Assigned', value: stats.assigned, icon: 'fa-user-check', color: 'blue' },
-    { label: 'In Stock', value: stats.backup, icon: 'fa-box', color: 'amber' },
-    { label: 'Faulty', value: stats.faulty, icon: 'fa-tools', color: 'rose' },
+  const n = useMemo(() => ({
+    assigned: items.filter(isWithPerson).length, stock: items.filter(isInStock).length,
+    faulty: items.filter(i => i.status === ItemStatus.FAULTY).length, ordered: items.filter(i => i.status === ItemStatus.PURCHASED).length
+  }), [items]);
+  const low = useMemo(() => lowStock(items), [items]);
+  const warranty = useMemo(() => items.filter(i => { const d = i.warranty ? daysBetween(todayYmd(), i.warranty) : -1; return d >= 0 && d <= 30; }).length, [items]);
+  const cards: [string, number, string, string][] = [
+    ['Assigned', n.assigned, 'fa-user-check', 'bg-blue-50 text-blue-700'], ['In stock', n.stock, 'fa-box', 'bg-amber-50 text-amber-700'],
+    ['Faulty', n.faulty, 'fa-tools', 'bg-rose-50 text-rose-700'], ['On order', n.ordered, 'fa-truck', 'bg-slate-100 text-slate-600']
   ];
 
-  // Logic to get unique departments and their asset counts
-  const sortedDepts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    items.forEach(item => { const dept = item.department || 'Unassigned'; counts[dept] = (counts[dept] || 0) + 1; });
-    return Object.entries(counts).sort(([, a], [, b]) => b - a).slice(0, 4);
-  }, [items]);
-
   return (
-    <div className="space-y-8 animate-fadeIn">
-      {/* Dynamic Header Card */}
-      <div className={`bg-gradient-to-r from-primary-600 to-primary-800 p-8 rounded-[2.5rem] text-white shadow-2xl shadow-primary-100 flex flex-col md:flex-row items-center justify-between gap-6 overflow-hidden relative`}>
-        <div className="absolute top-0 right-0 w-64 h-64 bg-white/5 rounded-full -mr-20 -mt-20 blur-3xl"></div>
-        <div className="relative z-10">
-          <h2 className="text-3xl font-bold poppins mb-2">Inventory Overview</h2>
-          <p className="text-primary-100 font-medium opacity-80 max-w-md">{stats.purchased} active asset(s): {stats.assigned} assigned, {stats.backup} in stock, {stats.faulty} faulty.</p>
-        </div>
-        <button 
-          onClick={onCheckIn}
-          className="relative z-10 px-8 py-4 bg-white text-primary-600 rounded-2xl font-bold text-sm hover:shadow-xl transition transform active:scale-95 whitespace-nowrap"
-        >
-          <i className="fas fa-user-clock mr-2"></i> Attendance Log
-        </button>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-        {statCards.map((card, idx) => (
-          <div key={idx} className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm hover:shadow-md transition group">
-            <div className="flex items-center gap-4">
-              <div className={`w-14 h-14 rounded-2xl flex items-center justify-center text-xl bg-${card.color}-50 text-${card.color}-600 border border-${card.color}-100 group-hover:scale-110 transition`}>
-                <i className={`fas ${card.icon}`}></i>
-              </div>
-              <div>
-                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{card.label}</p>
-                <h3 className="text-2xl font-bold text-slate-800 poppins">{card.value.toLocaleString()}</h3>
-              </div>
-            </div>
+    <div className="space-y-5">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {cards.map(([label, value, icon, tone]) => (
+          <div key={label} className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
+            <span className={`w-11 h-11 rounded-xl hidden sm:flex items-center justify-center ${tone}`}><i className={`fas ${icon}`} aria-hidden="true"></i></span>
+            <div><p className="text-sm text-slate-500">{label}</p><p className="text-2xl font-bold text-slate-800 poppins">{value.toLocaleString()}</p></div>
           </div>
         ))}
       </div>
 
-      {items.length > 0 && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <StatusDonut stats={stats} />
-          <div className="lg:col-span-2">
-            <CategoryBarChart items={items} />
-          </div>
+      {!items.length ? <Card><EmptyState icon="fa-cube" title="No assets yet" hint="Add an asset or record a purchase to get started." action={<Button onClick={() => onNavigate('items')}>Open the asset register</Button>} /></Card> : (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+          <Card title="Status">
+            <Donut slices={[
+              { label: 'Assigned', value: n.assigned, stroke: 'stroke-blue-500', dot: 'bg-blue-500' }, { label: 'In stock', value: n.stock, stroke: 'stroke-amber-500', dot: 'bg-amber-500' },
+              { label: 'Faulty', value: n.faulty, stroke: 'stroke-rose-500', dot: 'bg-rose-500' }, { label: 'On order', value: n.ordered, stroke: 'stroke-slate-400', dot: 'bg-slate-400' }]} />
+          </Card>
+          <Card title="By category"><Bars rows={topBy(items, i => i.category || 'Other')} /></Card>
+          <Card title="By department"><Bars rows={topBy(items, i => i.department || 'No department')} /></Card>
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Activity & Department View */}
-        <div className="lg:col-span-2 space-y-8">
-            <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm overflow-hidden">
-                <div className="p-8 border-b border-slate-50 flex items-center justify-between bg-slate-50/30">
-                    <h3 className="text-lg font-bold text-slate-800 poppins">Transaction Ledger</h3>
-                    <button onClick={onFullAudit} className={`text-primary-600 text-xs font-bold hover:underline`}>View Full Audit</button>
-                </div>
-                <div className="overflow-x-auto">
-                    <table className="w-full text-left">
-                      <thead>
-                          <tr className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">
-                              <th className="px-8 py-5">Asset</th>
-                              <th className="px-8 py-5">Movement</th>
-                              <th className="px-8 py-5">Status</th>
-                          </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-50">
-                          {movements.slice(0, 5).map(m => (
-                            <tr key={m.id} className="hover:bg-slate-50/50 transition">
-                                <td className="px-8 py-4">
-                                    <p className="text-xs font-bold text-slate-800">{m.item}</p>
-                                    <p className="text-[10px] text-slate-400">{formatDateTime(m.date)}</p>
-                                </td>
-                                <td className="px-8 py-4">
-                                    <span className="text-[11px] font-medium text-slate-600 flex items-center gap-2">
-                                      {m.from} <i className={`fas fa-long-arrow-right text-primary-400`}></i> {m.to}
-                                    </span>
-                                </td>
-                                <td className="px-8 py-4">
-                                  <span className={`px-2 py-0.5 rounded-lg text-[9px] font-bold uppercase ${
-                                      m.status.includes('ASSIGN') ? 'bg-blue-50 text-blue-600' : 'bg-emerald-50 text-emerald-600'
-                                  }`}>
-                                      {m.status}
-                                  </span>
-                                </td>
-                            </tr>
-                          ))}
-                      </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
+      {(low.length > 0 || warranty > 0) && (
+        <Card title="Needs attention" icon="fa-triangle-exclamation">
+          <ul className="space-y-2 text-sm text-slate-700">
+            {low.map(c => <li key={c.category}><b>{c.category}</b>: {c.available} in stock, minimum {c.threshold}</li>)}
+            {warranty > 0 && <li>{warranty} {warranty === 1 ? 'warranty ends' : 'warranties end'} within 30 days</li>}
+          </ul>
+        </Card>
+      )}
 
-        {/* Department Prominence Sidebar */}
-        <div className="space-y-6">
-            <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm">
-                <div className="flex items-center justify-between mb-6">
-                  <h4 className="font-bold text-slate-800 poppins">Department Assets</h4>
-                  <i className="fas fa-sitemap text-slate-300"></i>
-                </div>
-                <div className="space-y-4">
-                  {sortedDepts.map(([name, count]: any) => (
-                    <div key={name} className="group">
-                      <div className="flex justify-between items-center mb-1.5">
-                        <span className="text-xs font-bold text-slate-600 group-hover:text-primary-600 transition">{name}</span>
-                        <span className="text-[10px] font-black text-slate-400">{count} Items</span>
-                      </div>
-                      <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
-                        <div 
-                          className={`h-full bg-primary-500 transition-all duration-1000`} 
-                          style={{ width: `${(count / items.length) * 100}%` }}
-                        ></div>
-                      </div>
-                    </div>
-                  ))}
-                  {sortedDepts.length === 0 && (
-                    <p className="text-xs text-slate-400 italic text-center py-4">No department data available.</p>
-                  )}
-                </div>
-                {onManageDepartments && (
-                  <button
-                    onClick={onManageDepartments}
-                    className="w-full mt-6 py-3 bg-slate-50 text-slate-600 rounded-xl text-[10px] font-bold uppercase hover:bg-slate-100 transition border border-slate-100"
-                  >
-                    Manage Departments
-                  </button>
-                )}
-            </div>
-
-            <div className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm flex items-center gap-4">
-               <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border ${warrantyAlerts > 0 ? 'bg-rose-50 text-rose-500 border-rose-100' : 'bg-emerald-50 text-emerald-500 border-emerald-100'}`}>
-                  <i className="fas fa-clock"></i>
-               </div>
-               <div>
-                  <h5 className="text-xs font-bold text-slate-800">Warranty Alerts</h5>
-                  <p className="text-[10px] text-slate-400 font-medium">{warrantyAlerts > 0 ? `${warrantyAlerts} item(s) expiring within 7 days` : 'No items expiring this week'}</p>
-               </div>
-            </div>
-
-            {lowStockCategories.length > 0 && (
-              <div className="bg-white p-6 rounded-[2.5rem] border border-amber-100 shadow-sm">
-                <div className="flex items-center gap-3 mb-3">
-                  <div className="w-12 h-12 rounded-2xl flex items-center justify-center border bg-amber-50 text-amber-500 border-amber-100">
-                    <i className="fas fa-cubes-stacked"></i>
-                  </div>
-                  <div>
-                    <h5 className="text-xs font-bold text-slate-800">Low-Stock Alerts</h5>
-                    <p className="text-[10px] text-slate-400 font-medium">{lowStockCategories.length} category(ies) at or below threshold</p>
-                  </div>
-                </div>
-                <div className="space-y-1 mt-2 max-h-32 overflow-y-auto custom-scrollbar">
-                  {lowStockCategories.map(c => (
-                    <div key={c.category} className="flex items-center justify-between text-[11px] py-1 px-2 bg-amber-50/40 rounded-lg">
-                      <span className="font-bold text-slate-700">{c.category}</span>
-                      <span className="font-bold text-amber-700">{c.available} / {c.threshold} in stock</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-        </div>
-      </div>
+      <Card flush title="Latest movements" actions={<Button size="sm" tone="secondary" onClick={() => onNavigate('movements')}>See all</Button>}>
+        <TableWrap>
+          <table className="data-table">
+            <thead><tr><th>When</th><th>Asset</th><th>From</th><th>To</th><th>What happened</th></tr></thead>
+            <tbody>
+              {recent?.map(m => <tr key={m.id}><td className="whitespace-nowrap">{formatDateTime(m.date)}</td><td className="font-semibold text-slate-800">{m.item}</td><td>{m.from || '—'}</td><td>{m.to || '—'}</td><td><StatusBadge status={m.status} /></td></tr>)}
+              {recent && !recent.length && <EmptyRow span={5} icon="fa-exchange-alt" title="No movements yet" />}
+            </tbody>
+          </table>
+        </TableWrap>
+      </Card>
     </div>
   );
 };

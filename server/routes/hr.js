@@ -154,7 +154,8 @@ router.get('/employees/:empId/assets', h(async (req, res) => {
   await docAccess(req, req.params.empId, false);
   res.json(rowsOut('items', await query(
     `SELECT id, name, serial, category, status, assignmentDate, is_kit FROM items
-      WHERE assigned_employee_id = ? AND status IN ('ASSIGNED', 'IN-USE') ORDER BY assignmentDate`, [req.params.empId]
+      WHERE (assigned_employee_id = ? OR (assigned_employee_id IS NULL AND assignedTo = (SELECT name FROM employees WHERE id = ?)))
+        AND status IN ('ASSIGNED', 'IN-USE') ORDER BY assignmentDate`, [req.params.empId, req.params.empId]
   )));
 }));
 

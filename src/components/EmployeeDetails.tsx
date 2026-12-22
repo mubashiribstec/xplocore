@@ -1,164 +1,60 @@
-import { parseDate } from '../lib/dates.ts';
-import React, { useMemo } from 'react';
-import { Employee, InventoryItem, ItemStatus, User } from '../types.ts';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Employee, InventoryItem, User } from '../types.ts';
+import { apiService } from '../api.ts';
+import { formatDate, parseDate } from '../lib/dates.ts';
 import EmployeeDocumentsPanel from './EmployeeDocumentsPanel.tsx';
+import { StatusBadge } from './ui.tsx';
 
-interface EmployeeDetailsProps {
-  employee: Employee;
-  items: InventoryItem[];
-  linkedUser?: User;
-  allUsers?: User[];
-  currentUser?: User;
-}
+interface EmployeeDetailsProps { employee: Employee; linkedUser?: User; allUsers: User[] }
 
-const EmployeeDetails: React.FC<EmployeeDetailsProps> = ({ employee, items, linkedUser, allUsers = [] }) => {
-  const assignedItems = items.filter(item => item.assignedTo === employee.name);
+/** Whole years and months between two dates, in words. */
+const tenureText = (from?: string | null, to?: string | null) => {
+  const start = parseDate(from), end = parseDate(to) || new Date();
+  if (!start) return 'Not available';
+  let months = (end.getFullYear() - start.getFullYear()) * 12 + end.getMonth() - start.getMonth();
+  if (end.getDate() < start.getDate()) months--;            // the last month is not complete yet
+  if (months < 1) return 'Less than a month';
+  const y = Math.floor(months / 12), m = months % 12;
+  return [y && `${y} year${y === 1 ? '' : 's'}`, m && `${m} month${m === 1 ? '' : 's'}`].filter(Boolean).join(', ');
+};
 
-  const getStatusBadge = (status: ItemStatus) => {
-    switch (status) {
-      case ItemStatus.IN_USE: return 'bg-emerald-50 text-emerald-600 border-emerald-100';
-      case ItemStatus.ASSIGNED: return 'bg-blue-50 text-blue-600 border-blue-100';
-      case ItemStatus.FAULTY: return 'bg-rose-50 text-rose-600 border-rose-100';
-      default: return 'bg-slate-50 text-slate-600 border-slate-100';
-    }
-  };
-
-  const tenure = useMemo(() => {
-    if (!employee.joining_date) return 'Not available';
-    const start = parseDate(employee.joining_date);
-    if (!start) return 'Not available';
-    const end = new Date();
-
-    let years = end.getFullYear() - start.getFullYear();
-    let months = end.getMonth() - start.getMonth();
-    if (end.getDate() < start.getDate()) months--;          // the current month is not complete yet
-
-    if (months < 0) {
-      years--;
-      months += 12;
-    }
-    
-    const parts = [];
-    if (years > 0) parts.push(`${years} ${years === 1 ? 'year' : 'years'}`);
-    if (months > 0) parts.push(`${months} ${months === 1 ? 'month' : 'months'}`);
-    
-    return parts.length > 0 ? parts.join(', ') : 'Less than a month';
-  }, [employee.joining_date]);
-
-  const teamLead = allUsers.find(u => u.id === linkedUser?.team_lead_id || u.id === employee.team_lead_id);
-  const manager = allUsers.find(u => u.id === linkedUser?.manager_id || u.id === employee.manager_id);
+const EmployeeDetails: React.FC<EmployeeDetailsProps> = ({ employee, linkedUser, allUsers }) => {
+  const [assets, setAssets] = useState<InventoryItem[] | null>(null);
+  useEffect(() => { apiService.getStaffAssets(employee.id).then(setAssets).catch(() => setAssets(null)); }, [employee.id]);
+  const nameOf = (id?: string | null) => allUsers.find(u => u.id === id)?.full_name || '—';
+  const facts = useMemo<[string, React.ReactNode][]>(() => [
+    ['Staff ID', employee.id], ['E-mail', employee.email || '—'], ['Department', employee.department || '—'], ['Job title', employee.role || '—'],
+    ['Joined', formatDate(employee.joining_date)], [employee.leaving_date ? 'Leaves / left' : 'With us for', employee.leaving_date ? `${formatDate(employee.leaving_date)}${employee.leaving_reason ? ` (${employee.leaving_reason})` : ''}` : tenureText(employee.joining_date)],
+    ['Login', linkedUser ? linkedUser.username : 'No login']
+  ], [employee, linkedUser]);
+  const leaving = !!employee.leaving_date || employee.is_active === false;
 
   return (
-    <div className="space-y-8">
-      {/* Employee Header */}
-      <div className="flex items-start gap-6">
-        <div className="w-24 h-24 bg-primary-600 rounded-3xl flex items-center justify-center text-white text-4xl shadow-lg shadow-primary-100">
-          <i className="fas fa-user"></i>
-        </div>
-        <div className="flex-1">
-          <h2 className="text-2xl font-bold text-slate-800 poppins mb-1">{employee.name}</h2>
-          <p className="text-slate-500 font-medium text-sm flex flex-col gap-1">
-            <span className="flex items-center gap-2">
-              <i className="fas fa-envelope text-slate-300 w-4"></i> {employee.email}
-            </span>
-            <span className="flex items-center gap-2">
-              <i className="fas fa-id-badge text-slate-300 w-4"></i> {employee.id}
-            </span>
-          </p>
-          <div className="mt-3 flex gap-2">
-            <span className="px-3 py-1 bg-slate-100 text-slate-600 rounded-lg text-[10px] font-bold uppercase tracking-wider border border-slate-200">
-              {employee.department}
-            </span>
-            <span className="px-3 py-1 bg-primary-50 text-primary-600 rounded-lg text-[10px] font-bold uppercase tracking-wider border border-primary-100">
-              {employee.role}
-            </span>
-          </div>
-        </div>
+    <div className="space-y-6">
+      <div className="flex items-center gap-4">
+        <span className="w-14 h-14 shrink-0 bg-primary-100 text-primary-700 rounded-2xl flex items-center justify-center text-xl font-bold" aria-hidden="true">{employee.name?.trim().charAt(0).toUpperCase() || '?'}</span>
+        <div className="min-w-0"><p className="text-xl font-bold text-slate-800 poppins">{employee.name}</p><StatusBadge status={employee.is_active === false ? 'INACTIVE' : 'ACTIVE'} /></div>
       </div>
-
-      {/* Milestones & Tenure */}
-      <div className="bg-emerald-50/50 p-6 rounded-3xl border border-emerald-100 flex items-center justify-between">
-        <div className="flex items-center gap-4">
-           <div className="w-12 h-12 bg-emerald-600 rounded-2xl flex items-center justify-center text-white text-xl">
-              <i className="fas fa-birthday-cake"></i>
-           </div>
-           <div>
-              <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-widest">Joining Milestone</p>
-              <p className="font-bold text-emerald-900">{employee.joining_date || 'N/A'}</p>
-           </div>
-        </div>
-        <div className="text-right">
-           <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-widest">Total Service Tenure</p>
-           <p className="text-lg font-black text-emerald-900">{tenure}</p>
-        </div>
-      </div>
-
-      {/* Reporting Hierarchy */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="p-5 bg-white rounded-2xl border border-primary-50 shadow-sm flex items-center gap-4">
-           <div className="w-12 h-12 bg-primary-50 text-primary-600 rounded-xl flex items-center justify-center text-xl">
-              <i className="fas fa-user-tie"></i>
-           </div>
-           <div>
-              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Team Lead</p>
-              <p className="font-bold text-slate-800">{teamLead?.full_name || 'No TL Assigned'}</p>
-           </div>
-        </div>
-        <div className="p-5 bg-white rounded-2xl border border-amber-50 shadow-sm flex items-center gap-4">
-           <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-xl flex items-center justify-center text-xl">
-              <i className="fas fa-user-shield"></i>
-           </div>
-           <div>
-              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Manager</p>
-              <p className="font-bold text-slate-800">{manager?.full_name || 'No Manager Assigned'}</p>
-           </div>
-        </div>
-      </div>
-
-      {/* Assigned Assets Section */}
-      <div className="border-t border-slate-100 pt-8">
-        <div className="flex items-center justify-between mb-6">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-primary-50 text-primary-600 rounded-xl flex items-center justify-center">
-              <i className="fas fa-laptop"></i>
-            </div>
-            <h3 className="text-lg font-bold text-slate-800 poppins">Assigned Assets</h3>
-          </div>
-          <span className="px-3 py-1 bg-slate-100 text-slate-500 text-[10px] font-bold rounded-full uppercase tracking-widest">
-            {assignedItems.length} Items Total
-          </span>
-        </div>
-
-        {assignedItems.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {assignedItems.map(item => (
-              <div key={item.id} className="p-4 bg-white border border-slate-100 rounded-2xl shadow-sm hover:shadow-md transition group">
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 bg-slate-50 text-slate-400 rounded-xl flex items-center justify-center group-hover:bg-primary-600 group-hover:text-white transition">
-                    <i className={`fas ${item.category === 'Computers' ? 'fa-laptop' : 'fa-box'}`}></i>
-                  </div>
-                  <div className="flex-1">
-                    <p className="text-sm font-bold text-slate-800">{item.name}</p>
-                    <p className="text-[10px] font-semibold text-slate-400">{item.id} • {item.serial}</p>
-                    <div className="mt-2 flex items-center justify-between">
-                      <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase border ${getStatusBadge(item.status)}`}>
-                        {item.status.replace('-', ' ')}
-                      </span>
-                      <p className="text-[10px] text-slate-400">Since: {item.purchaseDate}</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
+      <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 p-5 bg-slate-50 rounded-2xl">
+        {[...facts, ['Team lead', nameOf(linkedUser?.team_lead_id || employee.team_lead_id)] as [string, React.ReactNode], ['Manager', nameOf(linkedUser?.manager_id || employee.manager_id)] as [string, React.ReactNode]].map(([k, v]) => (
+          <div key={k}><dt className="text-xs text-slate-600">{k}</dt><dd className="text-sm font-semibold text-slate-800 break-words">{v}</dd></div>
+        ))}
+      </dl>
+      {assets && (
+        <section>
+          <h3 className="font-bold text-slate-800 mb-3">Assigned assets ({assets.length})</h3>
+          {leaving && assets.length > 0 && <p className="mb-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900">This person is leaving or has left. Collect these assets and return them to stock.</p>}
+          {!assets.length && <p className="text-sm text-slate-500">Nothing is assigned to this person.</p>}
+          <ul className="divide-y divide-slate-100">
+            {assets.map(a => (
+              <li key={a.id} className="py-3 flex items-center justify-between gap-3">
+                <div><p className="text-sm font-semibold text-slate-800">{a.name}</p><p className="text-xs text-slate-500">{a.id}{a.serial ? ` · ${a.serial}` : ''}{a.assignmentDate ? ` · since ${formatDate(a.assignmentDate)}` : ''}</p></div>
+                <StatusBadge status={a.status} />
+              </li>
             ))}
-          </div>
-        ) : (
-          <div className="p-12 text-center bg-slate-50 rounded-3xl border border-dashed border-slate-200">
-            <i className="fas fa-box-open text-3xl text-slate-300 mb-3"></i>
-            <p className="text-sm font-bold text-slate-400 uppercase tracking-widest">No hardware assets currently assigned.</p>
-          </div>
-        )}
-      </div>
-
+          </ul>
+        </section>
+      )}
       <EmployeeDocumentsPanel employeeId={employee.id} />
     </div>
   );

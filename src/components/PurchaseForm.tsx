@@ -106,7 +106,7 @@ const PurchaseForm: React.FC<PurchaseFormProps> = ({ onSubmit, suppliers, depart
           <input type="date" className={inputCls} value={f.warranty} onChange={set('warranty')} />
           <span className="flex gap-2 pt-1">
             {[12, 24, 36].map(m => (
-              <button key={m} type="button" onClick={() => setF({ ...f, warranty: addMonths(f.purchaseDate, m) })} className="px-2 py-1 rounded-lg bg-slate-100 text-slate-600 text-[10px] font-bold hover:bg-slate-200">+{m / 12} yr</button>
+              <button key={m} type="button" onClick={() => setF({ ...f, warranty: addMonths(f.purchaseDate, m) })} className="px-2 py-1 rounded-lg bg-slate-100 text-slate-600 text-xs font-bold hover:bg-slate-200">+{m / 12} yr</button>
             ))}
           </span>
         </Field>
@@ -117,7 +117,7 @@ const PurchaseForm: React.FC<PurchaseFormProps> = ({ onSubmit, suppliers, depart
               <option key={b.id} value={b.id}>{b.person_name || b.category || b.id} · {money(Number(b.total_limit || 0) - Number(b.spent_amount || 0), currencySymbol)} remaining</option>
             ))}
           </select>
-          {overBudget && <span className="block text-[11px] font-bold text-rose-600 ml-1">This cost exceeds what is left in the budget ({money(remaining, currencySymbol)}).</span>}
+          {overBudget && <span className="block text-xs font-bold text-rose-700 ml-1">This cost exceeds what is left in the budget ({money(remaining, currencySymbol)}).</span>}
         </Field>
         <Field label="Low-stock alert at" hint="Alert when available units in this category fall to this number (0 = off)">
           <input type="number" min={0} step={1} className={inputCls} value={f.low_stock_threshold} onChange={set('low_stock_threshold')} />
@@ -126,7 +126,7 @@ const PurchaseForm: React.FC<PurchaseFormProps> = ({ onSubmit, suppliers, depart
       </div>
 
       <details className="rounded-2xl border border-slate-100 bg-slate-50/50 p-4" open={!!(f.cpu || f.ram || f.storage || f.description)}>
-        <summary className="text-xs font-bold text-slate-500 uppercase tracking-wider cursor-pointer">Specifications & notes</summary>
+        <summary className="text-xs font-bold text-slate-500 cursor-pointer">Specifications & notes</summary>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
           <Field label="CPU"><input className={inputCls} value={f.cpu} onChange={set('cpu')} /></Field>
           <Field label="RAM"><input className={inputCls} value={f.ram} onChange={set('ram')} /></Field>

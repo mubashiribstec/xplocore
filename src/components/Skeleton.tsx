@@ -8,7 +8,7 @@ export const SkeletonLine: React.FC<{ className?: string }> = ({ className = '' 
 
 /** A card placeholder used while initial data is loading. */
 export const CardSkeleton: React.FC<{ rows?: number }> = ({ rows = 3 }) => (
-  <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm space-y-3 animate-pulse">
+  <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm space-y-3 animate-pulse">
     <div className="flex items-center gap-3">
       <div className="w-10 h-10 bg-slate-100 rounded-xl" />
       <div className="flex-1 space-y-2">

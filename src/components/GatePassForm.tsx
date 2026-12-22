@@ -39,7 +39,7 @@ const GatePassForm: React.FC<GatePassFormProps> = ({ items, onSubmit, initialDat
       {!editing && (
         <div className="flex gap-2 bg-slate-100 p-1 rounded-xl w-fit">
           {(['OUT', 'IN'] as const).map(t => (
-            <button key={t} type="button" onClick={() => setF({ ...f, type: t })} className={`px-5 py-2 rounded-lg text-xs font-bold uppercase transition ${f.type === t ? 'bg-primary-600 text-white' : 'text-slate-500'}`}>
+            <button key={t} type="button" onClick={() => setF({ ...f, type: t })} className={`px-4 py-2.5 rounded-lg text-sm font-bold transition ${f.type === t ? 'bg-primary-600 text-white' : 'text-slate-500'}`}>
               <i className={`fas ${t === 'OUT' ? 'fa-arrow-right-from-bracket' : 'fa-arrow-right-to-bracket'} mr-2`}></i>{t === 'OUT' ? 'Going out' : 'Coming in'}
             </button>
           ))}

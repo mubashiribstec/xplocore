@@ -42,6 +42,7 @@
   [data-theme="teal"] { --p-50: var(--color-teal-50); --p-100: var(--color-teal-100); --p-200: var(--color-teal-200); --p-300: var(--color-teal-300); --p-400: var(--color-teal-400); --p-500: var(--color-teal-500); --p-600: var(--color-teal-600); --p-700: var(--color-teal-700); --p-800: var(--color-teal-800); --p-900: var(--color-teal-900); }
   [data-theme="slate"] { --p-50: var(--color-slate-50); --p-100: var(--color-slate-100); --p-200: var(--color-slate-200); --p-300: var(--color-slate-300); --p-400: var(--color-slate-400); --p-500: var(--color-slate-500); --p-600: var(--color-slate-600); --p-700: var(--color-slate-700); --p-800: var(--color-slate-800); --p-900: var(--color-slate-900); }
 
+  :focus-visible { outline: 2px solid var(--p-600); outline-offset: 2px; }
   body { font-family: var(--font-sans); overflow-x: hidden; background-color: #f8fafc; }
   h1, h2, h3, h4, .poppins { font-family: var(--font-poppins); }
   /* Tailwind 4 no longer sets a pointer on buttons. */
@@ -51,5 +52,35 @@
 .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
 .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+
+/* One look for every table (see TableWrap in components/ui.tsx). */
+@layer components {
+  .data-table { width: 100%; text-align: left; font-size: 0.875rem; color: var(--color-slate-600); }
+  .data-table th { padding: 0.75rem 1rem; font-size: 0.75rem; font-weight: 600; color: var(--color-slate-600); background: var(--color-slate-50); white-space: nowrap; }
+  .data-table td { padding: 0.75rem 1rem; border-top: 1px solid var(--color-slate-100); vertical-align: middle; }
+  .data-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .data-table tfoot td { font-weight: 700; color: var(--color-slate-800); background: var(--color-slate-50); }
+
+  /* Scrolls sideways; a shadow at the edge shows that there is more. */
+  .table-wrap {
+    overflow-x: auto;
+    background: linear-gradient(to right, #fff 30%, transparent) left / 32px 100% no-repeat local, linear-gradient(to left, #fff 30%, transparent) right / 32px 100% no-repeat local,
+      linear-gradient(to right, rgb(15 23 42 / .14), transparent) left / 12px 100% no-repeat scroll, linear-gradient(to left, rgb(15 23 42 / .14), transparent) right / 12px 100% no-repeat scroll, #fff;
+  }
+}
+/* Phones: each row becomes a card with the column names as labels. */
+@media (max-width: 639px) {
+  .table-stack table, .table-stack tbody, .table-stack tfoot, .table-stack tr { display: block; }
+  .table-stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table-stack tr { padding: 0.75rem 1rem; border-top: 1px solid var(--color-slate-200); }
+  .table-stack td { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.3rem 0 !important; border: 0 !important; text-align: right !important; white-space: normal !important; max-width: none !important; }
+  .table-stack td::before { content: attr(data-label); flex-shrink: 0; font-size: 0.75rem; font-weight: 600; color: var(--color-slate-500); text-align: left; }
+  .table-stack td:empty { display: none; }
+  .table-stack td[data-full] { display: block; text-align: center !important; }
+  .table-stack td[data-full]::before { content: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
 
 @media print { .no-print { display: none !important; } }

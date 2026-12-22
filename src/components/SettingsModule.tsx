@@ -1,9 +1,10 @@
-
 import React, { useState } from 'react';
 import toast from 'react-hot-toast';
-import { SystemSettings, THEME_COLORS } from '../types.ts';
+import { SystemSettings } from '../types.ts';
 import { apiService } from '../api.ts';
 import { formatDate } from '../lib/dates.ts';
+import { confirmDialog, promptDialog } from './Confirm.tsx';
+import { Button, Card, ColorPicker, Field, FieldGroup, Tabs, inputCls } from './ui.tsx';
 import HolidayManager from './HolidayManager.tsx';
 import ShiftManager from './ShiftManager.tsx';
 import LookupManager from './LookupManager.tsx';
@@ -11,593 +12,237 @@ import LookupManager from './LookupManager.tsx';
 interface SettingsModuleProps {
   settings: SystemSettings;
   onUpdate: (settings: SystemSettings) => void;
-  onNavigate?: (tab: string) => void;
 }
 
-const LOGO_ICONS = [
-  'fa-user-shield', 'fa-warehouse', 'fa-building', 'fa-cube',
-  'fa-briefcase', 'fa-shield-alt', 'fa-cogs', 'fa-rocket', 'fa-bolt'
+const LOGO_ICONS: [string, string][] = [
+  ['fa-user-shield', 'Shield with person'], ['fa-warehouse', 'Warehouse'], ['fa-building', 'Building'], ['fa-cube', 'Cube'], ['fa-briefcase', 'Briefcase'],
+  ['fa-shield-alt', 'Shield'], ['fa-cogs', 'Gears'], ['fa-rocket', 'Rocket'], ['fa-bolt', 'Bolt']
 ];
-
 const COMMON_TIMEZONES = [
-  'UTC',
-  'Asia/Karachi', 'Asia/Kolkata', 'Asia/Dhaka', 'Asia/Dubai',
-  'Asia/Singapore', 'Asia/Tokyo', 'Asia/Shanghai',
-  'Europe/London', 'Europe/Berlin', 'Europe/Paris',
-  'America/New_York', 'America/Chicago', 'America/Los_Angeles',
-  'Australia/Sydney'
+  'UTC', 'Asia/Karachi', 'Asia/Kolkata', 'Asia/Dhaka', 'Asia/Dubai', 'Asia/Singapore', 'Asia/Tokyo', 'Asia/Shanghai',
+  'Europe/London', 'Europe/Berlin', 'Europe/Paris', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Australia/Sydney'
 ];
 
-const EDITABLE = [
-  'software_name', 'software_description', 'software_logo', 'primary_color', 'min_checkout_hours',
-  'working_hours_start', 'working_hours_end', 'currency_symbol', 'timezone', 'default_leave_days', 'id_prefix',
-  'smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_password', 'smtp_from', 'public_url',
-  'pf_amount', 'pf_percent_of_base', 'pf_eligible_after_months', 'annual_increment_percent', 'default_probation_months'
+type Tab = 'general' | 'work' | 'email' | 'lists' | 'licence' | 'data';
+const TABS: { value: Tab; label: string; icon: string }[] = [
+  { value: 'general', label: 'General', icon: 'fa-sliders-h' }, { value: 'work', label: 'Working time & payroll', icon: 'fa-business-time' },
+  { value: 'email', label: 'E-mail', icon: 'fa-envelope' }, { value: 'lists', label: 'Lists & calendar', icon: 'fa-list-check' },
+  { value: 'licence', label: 'Licence', icon: 'fa-key' }, { value: 'data', label: 'Data', icon: 'fa-database' }
 ];
-const NUMERIC = ['min_checkout_hours', 'default_leave_days', 'smtp_port', 'pf_amount', 'pf_percent_of_base', 'pf_eligible_after_months', 'annual_increment_percent', 'default_probation_months'];
+// Each tab saves only its own fields.
+const FIELDS: Partial<Record<Tab, (keyof SystemSettings)[]>> = {
+  general: ['software_name', 'software_description', 'software_logo', 'primary_color', 'currency_symbol', 'timezone', 'id_prefix'],
+  work: ['working_hours_start', 'working_hours_end', 'min_checkout_hours', 'default_leave_days', 'pf_amount', 'pf_percent_of_base', 'pf_eligible_after_months', 'annual_increment_percent', 'default_probation_months'],
+  email: ['smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_password', 'smtp_from', 'public_url'],
+  data: ['audit_retention_days', 'notification_retention_days']
+};
 
-const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onNavigate }) => {
-  const [formData, setFormData] = useState<SystemSettings>({ ...settings });
-  const [newKey, setNewKey] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [activating, setActivating] = useState(false);
-  const [wiping, setWiping] = useState(false);
-  const [smtpTesting, setSmtpTesting] = useState(false);
-  const [smtpTestTo, setSmtpTestTo] = useState('');
-  const [backupBusy, setBackupBusy] = useState(false);
-  const [holidayOpen, setHolidayOpen] = useState(false);
-  const [shiftOpen, setShiftOpen] = useState(false);
-  const [lookupOpen, setLookupOpen] = useState(false);
-  const [restoreBusy, setRestoreBusy] = useState(false);
+const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate }) => {
+  const [tab, setTab] = useState<Tab>('general');
+  const [form, setForm] = useState<SystemSettings>({ ...settings });
   const [zoneChosen, setZoneChosen] = useState(false);
+  const [busy, setBusy] = useState('');
+  const [testTo, setTestTo] = useState('');
+  const [newKey, setNewKey] = useState('');
+  const [dialog, setDialog] = useState<'' | 'holidays' | 'shifts' | 'lookups'>('');
 
+  const set = (patch: Partial<SystemSettings>) => setForm(prev => ({ ...prev, ...patch }));
+  const text = (k: keyof SystemSettings) => ({ value: String(form[k] ?? ''), onChange: (e: React.ChangeEvent<HTMLInputElement>) => set({ [k]: e.target.value }) });
+  /** An emptied number stays empty while typing and is not sent, so the server keeps its value. */
+  const number = (k: keyof SystemSettings) => ({ type: 'number', min: 0, className: inputCls, ...text(k) });
+  const apply = (fresh: SystemSettings) => { onUpdate(fresh); setForm(prev => ({ ...prev, ...fresh })); };
 
-  // Only real settings are sent (not computed fields such as the licence status),
-  // and empty numbers are left out so the server keeps its current value.
-  const payload = (): Partial<SystemSettings> => {
+  const run = async (key: string, fn: () => Promise<string | void>) => {
+    setBusy(key);
+    try { const done = await fn(); if (done) toast.success(done, { duration: 6000 }); }
+    catch (e: any) { toast.error(e.message || 'That did not work', { duration: 8000 }); }
+    finally { setBusy(''); }
+  };
+  const save = async () => {
     const out: Record<string, unknown> = {};
-    for (const k of EDITABLE) {
-      const v = (formData as any)[k];
-      if (v === undefined) continue;
-      if (NUMERIC.includes(k) && (v === null || v === '')) continue;
+    for (const k of FIELDS[tab] || []) {
+      const v = form[k];
+      if (v === undefined || v === null || (v === '' && typeof settings[k] === 'number')) continue;
       // An untouched default zone is not a choice; do not let another setting confirm it.
       if (k === 'timezone' && !settings.timezone_confirmed && !zoneChosen) continue;
       out[k] = v;
     }
-    if (zoneChosen) out.timezone_confirmed = true;
-    return out as Partial<SystemSettings>;
+    if (tab === 'general' && zoneChosen) out.timezone_confirmed = true;
+    apply(await apiService.updateSettings(out as Partial<SystemSettings>));
   };
-  const apply = (fresh: SystemSettings) => { onUpdate(fresh); setFormData(prev => ({ ...prev, ...fresh })); };
+  const onSave = (e: React.FormEvent) => { e.preventDefault(); run('save', async () => { await save(); return 'Settings saved'; }); };
+  const saveBar = <div className="flex justify-end pt-5 mt-5 border-t border-slate-100"><Button type="submit" icon="fa-save" busy={busy === 'save'}>Save</Button></div>;
 
-  const handleTestSmtp = async () => {
-    if (!smtpTestTo) { toast.error('Enter a recipient first'); return; }
-    setSmtpTesting(true);
-    try {
-      apply(await apiService.updateSettings(payload()));      // test what is in the form
-      await apiService.testSmtp(smtpTestTo);
-      toast.success('Test email sent');
-    } catch (err: any) {
-      toast.error(err.message || 'SMTP test failed');
-    } finally { setSmtpTesting(false); }
-  };
-
-  const handleBackup = async () => {
-    setBackupBusy(true);
-    try {
-      await apiService.downloadBackup();
-      toast.success('Backup downloaded. It contains password hashes and the SMTP password — store it safely.', { duration: 7000 });
-    } catch (err: any) {
-      toast.error(err.message || 'Backup failed');
-    } finally { setBackupBusy(false); }
-  };
-
-  const handleRestore = async (file: File) => {
-    if (!window.confirm(`Restore "${file.name}"?\n\nThis replaces ALL current data with the backup. If anything in the file is invalid, nothing is changed.`)) return;
-    setRestoreBusy(true);
-    try {
+  const restore = async (file: File) => {
+    if (!await confirmDialog({ title: 'Replace all data with this backup?', body: `${file.name}\n\nEverything entered since that backup is lost. If anything in the file is invalid, nothing is changed.`, tone: 'danger', confirmLabel: 'Restore' })) return;
+    run('restore', async () => {
       let backup: any;
-      try { backup = JSON.parse(await file.text()); } catch { throw new Error('This file is not valid JSON'); }
-      const result = await apiService.restoreBackup(backup);
-      const total = Object.values(result.restored || {}).reduce((a: number, n: any) => a + Number(n), 0);
-      toast.success(`Restored ${total} rows. Reloading…`);
-      // Accounts and sessions come from the backup now, so start clean.
-      setTimeout(() => window.location.reload(), 1500);
-    } catch (err: any) {
-      toast.error(err.message || 'Restore failed', { duration: 10000 });
-    } finally { setRestoreBusy(false); }
+      try { backup = JSON.parse(await file.text()); } catch { throw new Error('This file is not a backup (not valid JSON)'); }
+      await apiService.restoreBackup(backup);
+      setTimeout(() => window.location.reload(), 1500);       // accounts and sessions now come from the backup
+      return 'Backup restored. Reloading…';
+    });
   };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      apply(await apiService.updateSettings(payload()));
-      toast.success('Settings saved');
-    } catch (err: any) {
-      toast.error(err.message || 'Save failed');
-    } finally { setSaving(false); }
-  };
-
-  const handleApplyLicense = async () => {
-    if (!newKey.trim()) return;
-    setActivating(true);
-    try {
-      apply(await apiService.activateLicense(newKey.trim()));
-      setNewKey('');
-      toast.success('License activated');
-    } catch (err: any) {
-      toast.error(err.message || 'Invalid license key');
-    } finally { setActivating(false); }
-  };
-
-  // Deletes staff, assets, attendance, leave, payroll and every other account.
-  // Settings, the licence, roles, lists, shifts and holidays are kept.
-  const handleWipeData = async () => {
-    if (!window.confirm('Factory reset deletes ALL staff, assets, attendance, leave, payroll and every account except yours.\n\nDownload a backup first. Continue?')) return;
-    if (window.prompt("Type RESET to confirm:") !== 'RESET') { toast.error('Reset cancelled'); return; }
-    const password = window.prompt('Enter your password to authorise the reset:');
-    if (!password) { toast.error('Reset cancelled'); return; }
-    setWiping(true);
-    try {
-      await apiService.factoryReset(password);
-      toast.success('All operational data was deleted. Reloading…');
-      setTimeout(() => window.location.reload(), 1200);
-    } catch (err: any) {
-      toast.error(err.message || 'Reset failed');
-    } finally { setWiping(false); }
+  const wipe = async () => {
+    if (!await promptDialog({
+      title: 'Delete all data?', tone: 'danger', confirmLabel: 'Continue',
+      body: 'This deletes all staff, assets, attendance, leave, payroll and every account except yours. Settings, licence, roles, lists, shifts and holidays are kept.\n\nDownload a backup first.',
+      input: { label: 'Type RESET to continue', match: 'RESET' }
+    })) return;
+    const password = await promptDialog({ title: 'Confirm with your password', tone: 'danger', confirmLabel: 'Delete all data', input: { label: 'Your password', type: 'password' } });
+    if (!password) return;
+    run('wipe', async () => { await apiService.factoryReset(password); setTimeout(() => window.location.reload(), 1200); return 'All operational data was deleted. Reloading…'; });
   };
 
   const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const zones = Array.from(new Set([formData.timezone || 'UTC', browserZone, ...COMMON_TIMEZONES]));
+  const zones = Array.from(new Set([form.timezone || 'UTC', browserZone, ...COMMON_TIMEZONES]));
+  const grid = 'grid grid-cols-1 sm:grid-cols-2 gap-5';
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 animate-fadeIn max-w-6xl mx-auto pb-20 poppins">
-      <div className="lg:col-span-2 space-y-8">
-        {/* Branding & identity */}
-        <form onSubmit={handleSubmit} className="bg-white rounded-[32px] border border-slate-100 shadow-sm overflow-hidden">
-          <div className="p-8 border-b border-slate-50 flex items-center gap-4">
-             <div className={`w-12 h-12 bg-primary-50 rounded-2xl flex items-center justify-center text-primary-600 border border-primary-100`}>
-                <i className="fas fa-paint-brush"></i>
-             </div>
-             <div>
-                <h3 className="text-xl font-bold text-slate-800">Software Identity</h3>
-                <p className="text-xs text-slate-400 font-bold uppercase tracking-widest">Branding, theme, and copy</p>
-             </div>
-          </div>
-          <div className="p-8 space-y-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-500">Platform Name</label>
-                  <input type="text" className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl font-bold" value={formData.software_name || ''} onChange={e => setFormData({ ...formData, software_name: e.target.value })} />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-500">Theme Color</label>
-                  <div className="grid grid-cols-9 gap-2">
-                    {THEME_COLORS.map(c => (
-                      <button key={c} type="button"
-                        onClick={() => setFormData({ ...formData, primary_color: c })}
-                        className={`h-10 rounded-xl border-2 bg-${c}-500 ${formData.primary_color === c ? 'ring-2 ring-offset-2 ring-slate-400 border-white' : 'border-transparent opacity-60 hover:opacity-100'}`}
-                        title={c}
-                      >
-                        {formData.primary_color === c && <i className="fas fa-check text-white text-xs"></i>}
+    <div className="space-y-5 max-w-4xl">
+      <Tabs label="Settings section" value={tab} onChange={(t: Tab) => setTab(t)} options={TABS} />
+
+      {tab === 'general' && (
+        <form onSubmit={onSave}>
+          <Card>
+            <div className="space-y-5">
+              <div className={grid}>
+                <Field label="Name"><input required maxLength={100} className={inputCls} {...text('software_name')} /></Field>
+                <Field label="Tagline" hint="Shown on the sign-in page"><input maxLength={255} className={inputCls} {...text('software_description')} /></Field>
+                <ColorPicker label="Colour" value={form.primary_color} onChange={c => set({ primary_color: c })} />
+                <FieldGroup label="Icon">
+                  <div className="flex flex-wrap gap-2">
+                    {LOGO_ICONS.map(([icon, name]) => (
+                      <button key={icon} type="button" title={name} aria-label={name} aria-pressed={form.software_logo === icon} onClick={() => set({ software_logo: icon })}
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center transition ${form.software_logo === icon ? 'bg-primary-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>
+                        <i className={`fas ${icon}`} aria-hidden="true"></i>
                       </button>
                     ))}
                   </div>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-500">Tagline / Description</label>
-                <input type="text" className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl" value={formData.software_description || ''} onChange={e => setFormData({ ...formData, software_description: e.target.value })} placeholder="Enterprise resource planning" />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-500">Logo Icon</label>
-                <div className="grid grid-cols-9 gap-2">
-                  {LOGO_ICONS.map(icon => (
-                    <button key={icon} type="button"
-                      onClick={() => setFormData({ ...formData, software_logo: icon })}
-                      className={`h-12 rounded-xl border flex items-center justify-center text-lg transition ${formData.software_logo === icon ? `bg-primary-600 text-white border-transparent shadow-lg shadow-primary-100` : 'bg-slate-50 border-slate-100 text-slate-500 hover:bg-slate-100'}`}
-                      title={icon}
-                    >
-                      <i className={`fas ${icon}`}></i>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="pt-6 border-t border-slate-50 grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-500">Currency Symbol</label>
-                  <input type="text" maxLength={6} className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl font-bold" value={formData.currency_symbol || ''} onChange={e => setFormData({ ...formData, currency_symbol: e.target.value })} placeholder="Rs." />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-500">Timezone</label>
-                  <select className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl" value={formData.timezone || 'UTC'} onChange={e => { setZoneChosen(true); setFormData({ ...formData, timezone: e.target.value }); }}>
-                    {zones.map(tz => <option key={tz} value={tz}>{tz}{tz === browserZone ? ' (this device)' : ''}</option>)}
+                </FieldGroup>
+                <Field label="Time zone" hint={settings.timezone_confirmed ? 'Check-in times use this zone' : 'Not confirmed yet: choose your zone and save'}>
+                  <select className={inputCls} value={form.timezone || 'UTC'} onChange={e => { setZoneChosen(true); set({ timezone: e.target.value }); }}>
+                    {zones.map(z => <option key={z} value={z}>{z}{z === browserZone ? ' (this device)' : ''}</option>)}
                   </select>
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-500">Asset tag prefix</label>
-                  <input type="text" maxLength={10} pattern="[A-Za-z0-9]{1,10}" title="Letters and digits only" className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl font-bold uppercase" value={formData.id_prefix || ''} onChange={e => setFormData({ ...formData, id_prefix: e.target.value.toUpperCase() })} placeholder="IBS" />
-                  <p className="text-[10px] text-slate-400">New assets are numbered {(formData.id_prefix || 'IBS')}-AST-000001</p>
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-500">Default Leave Days (per type / year)</label>
-                  <input type="number" min={0} className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl font-bold" value={formData.default_leave_days ?? 20} onChange={e => setFormData({ ...formData, default_leave_days: Number(e.target.value) })} />
-                </div>
+                </Field>
+                <Field label="Currency symbol"><input maxLength={6} className={inputCls} {...text('currency_symbol')} /></Field>
+                <Field label="Asset tag prefix" hint={`New assets are numbered ${form.id_prefix || 'IBS'}-AST-000001`}><input maxLength={10} pattern="[A-Za-z0-9]{1,10}" title="Letters and digits only" className={inputCls} {...text('id_prefix')} /></Field>
               </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-500">Working Hours Start</label>
-                  <input type="time" className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl font-bold" value={formData.working_hours_start || '09:00'} onChange={e => setFormData({ ...formData, working_hours_start: e.target.value })} />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-500">Working Hours End</label>
-                  <input type="time" className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl font-bold" value={formData.working_hours_end || '17:00'} onChange={e => setFormData({ ...formData, working_hours_end: e.target.value })} />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-500">Min. Hours between in/out</label>
-                  <input type="number" step="0.25" min={0} className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl font-bold" value={formData.min_checkout_hours ?? 0.5} onChange={e => setFormData({ ...formData, min_checkout_hours: Number(e.target.value) })} />
-                </div>
-              </div>
-
-              <div className="pt-6 border-t border-slate-50">
-                <p className="text-[10px] font-black text-emerald-600 uppercase tracking-widest mb-3">Payroll rules</p>
-                <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-500">PF flat amount</label>
-                    <input type="number" min={0} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-2xl font-bold" value={formData.pf_amount ?? 2000} onChange={e => setFormData({ ...formData, pf_amount: Number(e.target.value) })} />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-500">PF % of base</label>
-                    <input type="number" step="0.5" min={0} max={50} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-2xl font-bold" value={formData.pf_percent_of_base ?? 0} onChange={e => setFormData({ ...formData, pf_percent_of_base: Number(e.target.value) })} />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-500">PF after (months)</label>
-                    <input type="number" min={0} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-2xl font-bold" value={formData.pf_eligible_after_months ?? 3} onChange={e => setFormData({ ...formData, pf_eligible_after_months: Number(e.target.value) })} />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-500">Annual increment %</label>
-                    <input type="number" step="0.5" min={0} max={100} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-2xl font-bold" value={formData.annual_increment_percent ?? 10} onChange={e => setFormData({ ...formData, annual_increment_percent: Number(e.target.value) })} />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-500">Probation (months)</label>
-                    <input type="number" min={0} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-2xl font-bold" value={formData.default_probation_months ?? 3} onChange={e => setFormData({ ...formData, default_probation_months: Number(e.target.value) })} />
-                  </div>
-                </div>
-                <p className="text-[10px] text-slate-400 font-bold mt-2">
-                  Percent-of-base overrides the flat amount when greater than zero.
-                </p>
-              </div>
-          </div>
-          <div className="p-8 border-t border-slate-50 flex justify-end">
-            <button type="submit" disabled={saving} className={`px-10 py-4 bg-primary-600 text-white rounded-2xl font-bold shadow-lg shadow-primary-100 transition disabled:opacity-50`}>
-              {saving ? <i className="fas fa-spinner animate-spin"></i> : 'Save Settings'}
-            </button>
-          </div>
+            </div>
+            {saveBar}
+          </Card>
         </form>
+      )}
 
-        {/* SMTP / Email */}
-        <div className="bg-white rounded-[32px] border border-slate-100 shadow-sm overflow-hidden">
-          <div className="p-8 border-b border-slate-50 flex items-center gap-4">
-             <div className="w-12 h-12 bg-blue-50 rounded-2xl flex items-center justify-center text-blue-600 border border-blue-100">
-                <i className="fas fa-envelope"></i>
-             </div>
-             <div>
-                <h3 className="text-xl font-bold text-slate-800">Email (SMTP)</h3>
-                <p className="text-xs text-slate-400 font-bold uppercase tracking-widest">Password reset & outbound notifications</p>
-             </div>
+      {tab === 'work' && (
+        <form onSubmit={onSave}>
+          <Card>
+            <h2 className="font-bold text-slate-800 mb-4">Working time and leave</h2>
+            <div className={grid}>
+              <Field label="Work starts" hint="Used for everyone without their own shift"><input type="time" className={inputCls} {...text('working_hours_start')} /></Field>
+              <Field label="Work ends"><input type="time" className={inputCls} {...text('working_hours_end')} /></Field>
+              <Field label="Shortest time between check-in and check-out (hours)"><input step="0.25" {...number('min_checkout_hours')} /></Field>
+              <Field label="Leave days per year" hint="Default for each leave type"><input {...number('default_leave_days')} /></Field>
+            </div>
+            <h2 className="font-bold text-slate-800 mb-4 mt-8">Payroll</h2>
+            <div className={grid}>
+              <Field label="Provident fund: fixed amount per month"><input {...number('pf_amount')} /></Field>
+              <Field label="Provident fund: percent of salary" hint="When above 0, used instead of the fixed amount"><input step="0.5" max={50} {...number('pf_percent_of_base')} /></Field>
+              <Field label="Provident fund starts after (months)"><input {...number('pf_eligible_after_months')} /></Field>
+              <Field label="Probation (months)" hint="Default for new staff"><input {...number('default_probation_months')} /></Field>
+              <Field label="Yearly increment (percent)"><input step="0.5" max={100} {...number('annual_increment_percent')} /></Field>
+            </div>
+            {saveBar}
+          </Card>
+        </form>
+      )}
+
+      {tab === 'email' && (
+        <form onSubmit={onSave}>
+          <Card>
+            <p className="text-sm text-slate-600 mb-5">Used for password-reset links and notifications. Without it, an administrator can still create reset links under Accounts.</p>
+            <div className={grid}>
+              <Field label="Mail server (SMTP host)"><input className={inputCls} placeholder="smtp.example.com" {...text('smtp_host')} /></Field>
+              <Field label="Port"><input {...number('smtp_port')} /></Field>
+              <Field label="Username"><input autoComplete="off" className={inputCls} {...text('smtp_user')} /></Field>
+              <Field label="Password"><input type="password" autoComplete="new-password" className={inputCls} {...text('smtp_password')} /></Field>
+              <Field label="Sender address"><input className={inputCls} placeholder="XploCore <no-reply@example.com>" {...text('smtp_from')} /></Field>
+              <Field label="Encryption">
+                <select className={inputCls} value={form.smtp_secure ? '1' : '0'} onChange={e => set({ smtp_secure: e.target.value === '1' })}><option value="0">STARTTLS (usually port 587)</option><option value="1">TLS (usually port 465)</option></select>
+              </Field>
+              <Field label="Address of this website" className="sm:col-span-2" hint="Used in the links sent by e-mail"><input type="url" className={inputCls} placeholder="https://hr.example.com" {...text('public_url')} /></Field>
+            </div>
+            {saveBar}
+          </Card>
+          <Card title="Test" className="mt-5">
+            <div className="flex flex-col sm:flex-row gap-3">
+              <input type="email" aria-label="Send the test to" placeholder="you@example.com" className={inputCls} value={testTo} onChange={e => setTestTo(e.target.value)} />
+              <Button tone="secondary" icon="fa-paper-plane" disabled={!testTo} busy={busy === 'test'} onClick={() => run('test', async () => { await save(); await apiService.testSmtp(testTo); return 'Settings saved and test e-mail sent'; })}>Save and send test</Button>
+            </div>
+          </Card>
+        </form>
+      )}
+
+      {tab === 'lists' && (
+        <Card>
+          <ul className="divide-y divide-slate-100">
+            {([['holidays', 'fa-calendar-day', 'Holidays', 'Not counted as working days in attendance, leave and payroll.'],
+              ['shifts', 'fa-business-time', 'Shifts', 'Working hours, working days and grace time. Assign them under Accounts or in the staff record.'],
+              ['lookups', 'fa-list-check', 'Dropdown options', 'Leave types, asset categories, document types and other choices in forms.']] as const).map(([id, icon, title, hint]) => (
+              <li key={id} className="py-4 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
+                <div className="flex gap-3"><i className={`fas ${icon} text-primary-600 mt-1 w-5 text-center`} aria-hidden="true"></i><div><p className="font-semibold text-slate-800">{title}</p><p className="text-sm text-slate-500">{hint}</p></div></div>
+                <Button tone="secondary" onClick={() => setDialog(id)}>Manage {title.toLowerCase()}</Button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      {tab === 'licence' && (
+        <Card>
+          <dl className={grid}>
+            <div><dt className="text-sm text-slate-500">System ID</dt><dd className="mt-1 flex items-center gap-2 font-mono text-sm text-slate-800 break-all">{settings.system_id}
+              <Button size="sm" tone="secondary" icon="fa-copy" onClick={() => run('copy', async () => { await navigator.clipboard.writeText(settings.system_id || ''); return 'System ID copied'; })}>Copy</Button></dd></div>
+            <div><dt className="text-sm text-slate-500">Valid until</dt><dd className="mt-1 font-semibold text-slate-800">{formatDate(settings.license_expiry, 'Unknown')}</dd></div>
+          </dl>
+          <div className="mt-6 space-y-3">
+            <Field label="New licence key"><textarea rows={4} className={`${inputCls} font-mono`} value={newKey} onChange={e => setNewKey(e.target.value)} /></Field>
+            <Button icon="fa-check" disabled={!newKey.trim()} busy={busy === 'key'} onClick={() => run('key', async () => { apply(await apiService.activateLicense(newKey.trim())); setNewKey(''); return 'Licence activated'; })}>Activate</Button>
           </div>
-          <div className="p-8 space-y-5">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="md:col-span-2 space-y-1.5">
-                <label className="text-xs font-bold text-slate-500">SMTP Host</label>
-                <input type="text" value={formData.smtp_host || ''} onChange={e => setFormData({ ...formData, smtp_host: e.target.value })} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" placeholder="smtp.gmail.com" />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-500">Port</label>
-                <input type="number" value={formData.smtp_port ?? 587} onChange={e => setFormData({ ...formData, smtp_port: Number(e.target.value) })} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold" />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-500">Username</label>
-                <input type="text" value={formData.smtp_user || ''} onChange={e => setFormData({ ...formData, smtp_user: e.target.value })} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-500">Password</label>
-                <input type="password" value={formData.smtp_password || ''} onChange={e => setFormData({ ...formData, smtp_password: e.target.value })} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-mono" placeholder="Leave as •••• to keep current" />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="md:col-span-2 space-y-1.5">
-                <label className="text-xs font-bold text-slate-500">From address</label>
-                <input type="text" value={formData.smtp_from || ''} onChange={e => setFormData({ ...formData, smtp_from: e.target.value })} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" placeholder='"XploCore" <no-reply@company.com>' />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-500">Secure (TLS)</label>
-                <button
-                  type="button"
-                  onClick={() => setFormData({ ...formData, smtp_secure: !formData.smtp_secure })}
-                  className={`w-full px-4 py-3 rounded-xl font-bold text-sm ${formData.smtp_secure ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-50 text-slate-500 border border-slate-200'}`}
-                >
-                  {formData.smtp_secure ? 'ON (465)' : 'OFF (STARTTLS)'}
-                </button>
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-500">Public URL (for password-reset links)</label>
-              <input type="text" value={formData.public_url || ''} onChange={e => setFormData({ ...formData, public_url: e.target.value })} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" placeholder="https://hr.company.com" />
-            </div>
-            <div className="pt-3 border-t border-slate-50 flex flex-col md:flex-row gap-3">
-              <input type="email" value={smtpTestTo} onChange={e => setSmtpTestTo(e.target.value)} className="flex-1 px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl text-sm" placeholder="test-recipient@example.com" />
-              <button type="button" onClick={handleTestSmtp} disabled={smtpTesting} className="px-6 py-3 bg-blue-600 text-white rounded-xl font-bold text-sm hover:bg-blue-700 disabled:opacity-50">
-                {smtpTesting ? <i className="fas fa-spinner animate-spin"></i> : 'Send test email'}
-              </button>
-            </div>
-          </div>
-        </div>
+        </Card>
+      )}
 
-        {/* License */}
-        <div className="bg-white rounded-[32px] border border-slate-100 shadow-sm overflow-hidden">
-           <div className="p-8 border-b border-slate-100 flex items-center gap-4 bg-primary-50/20">
-              <div className="w-12 h-12 bg-white rounded-2xl flex items-center justify-center text-primary-600 shadow-sm border border-primary-100">
-                 <i className="fas fa-fingerprint"></i>
-              </div>
-              <div>
-                 <h3 className="text-xl font-bold text-slate-800">Secure Licensing</h3>
-                 <p className="text-xs text-slate-400 font-bold uppercase tracking-widest">Yearly Access Verification</p>
-              </div>
-           </div>
-           <div className="p-8 space-y-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                 <div>
-                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">System ID</label>
-                    <div className="font-mono font-bold text-slate-700 bg-slate-50 p-4 rounded-2xl border border-slate-100 mt-2 flex items-center justify-between">
-                      <span className="select-all">{settings.system_id}</span>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try { await navigator.clipboard.writeText(settings.system_id || ''); toast.success('System ID copied'); }
-                          catch { toast.error('Copy failed'); }
-                        }}
-                        className="ml-3 text-slate-400 hover:text-primary-600"
-                        title="Copy"
-                      >
-                        <i className="fas fa-copy"></i>
-                      </button>
-                    </div>
-                 </div>
-                 <div>
-                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Active Until</label>
-                    <p className="font-bold text-slate-700 bg-emerald-50 p-4 rounded-2xl border border-emerald-100 mt-2">{formatDate(settings.license_expiry, 'Unknown')}</p>
-                 </div>
-              </div>
-
-              <div className="space-y-4 pt-4 border-t border-slate-50">
-                 <label className="text-xs font-bold text-slate-500">Apply New Signed License Key</label>
-                 <textarea
-                   rows={4}
-                   className="w-full p-4 bg-slate-50 border border-slate-200 rounded-2xl outline-none focus:ring-2 focus:ring-primary-500 font-mono text-xs"
-                   placeholder="Paste new signed key here..."
-                   value={newKey}
-                   onChange={e => setNewKey(e.target.value)}
-                 />
-                 <button
-                   onClick={handleApplyLicense}
-                   disabled={activating || !newKey}
-                   className="w-full py-4 bg-primary-600 text-white rounded-2xl font-bold hover:bg-primary-700 transition disabled:opacity-50"
-                 >
-                   {activating ? <i className="fas fa-spinner animate-spin"></i> : 'Verify & Activate Key'}
-                 </button>
-              </div>
-           </div>
-        </div>
-      </div>
-
-      <div className="space-y-8">
-        <div className="bg-white p-8 rounded-[32px] border border-slate-100 shadow-sm">
-            <div className="flex items-center gap-4 mb-6">
-                <div className={`w-10 h-10 bg-primary-50 text-primary-600 rounded-xl flex items-center justify-center`}>
-                    <i className="fas fa-user-tag"></i>
-                </div>
-                <div>
-                    <h4 className="font-bold text-slate-800">Access Control</h4>
-                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Permissions Hub</p>
-                </div>
-            </div>
-            <p className="text-xs text-slate-500 leading-relaxed mb-4">
-                Manage organizational roles and custom permission levels.
-            </p>
-            <button
-                onClick={() => onNavigate?.('roles')}
-                className="w-full py-3 bg-slate-50 text-primary-600 rounded-2xl font-bold text-xs hover:bg-primary-50 transition border border-primary-100"
-            >
-                Configure Global Roles
-            </button>
-        </div>
-
-        <div className="bg-white p-8 rounded-[32px] border border-slate-100 shadow-sm">
-            <div className="flex items-center gap-4 mb-6">
-                <div className="w-10 h-10 bg-amber-50 text-amber-600 rounded-xl flex items-center justify-center">
-                    <i className="fas fa-clipboard-list"></i>
-                </div>
-                <div>
-                    <h4 className="font-bold text-slate-800">Audit Log</h4>
-                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Compliance trail</p>
-                </div>
-            </div>
-            <p className="text-xs text-slate-500 leading-relaxed mb-4">
-                Review every create / update / delete action across the system, filtered by user or table.
-            </p>
-            <button
-                onClick={() => onNavigate?.('audit-logs')}
-                className="w-full py-3 bg-slate-50 text-amber-600 rounded-2xl font-bold text-xs hover:bg-amber-50 transition border border-amber-100"
-            >
-                Open Audit Log Viewer
-            </button>
-        </div>
-
-        <div className="bg-white p-8 rounded-[32px] border border-slate-100 shadow-sm">
-            <div className="flex items-center gap-4 mb-6">
-                <div className="w-10 h-10 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center">
-                    <i className="fas fa-database"></i>
-                </div>
-                <div>
-                    <h4 className="font-bold text-slate-800">Backup & Restore</h4>
-                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Full JSON snapshot</p>
-                </div>
-            </div>
-            <p className="text-xs text-slate-500 leading-relaxed mb-4">
-                Download a complete snapshot of every table, or upload a previous backup to restore.
-            </p>
-            <div className="space-y-3">
-              <button
-                  onClick={handleBackup}
-                  disabled={backupBusy}
-                  className="w-full py-3 bg-blue-50 text-blue-600 rounded-2xl font-bold text-xs hover:bg-blue-100 transition border border-blue-100 disabled:opacity-50"
-              >
-                  {backupBusy ? <i className="fas fa-spinner animate-spin"></i> : <><i className="fas fa-download mr-2"></i> Download backup (.json)</>}
-              </button>
-              <label className="block w-full py-3 bg-amber-50 text-amber-700 rounded-2xl font-bold text-xs hover:bg-amber-100 transition border border-amber-100 text-center cursor-pointer disabled:opacity-50">
-                {restoreBusy ? <i className="fas fa-spinner animate-spin"></i> : <><i className="fas fa-upload mr-2"></i> Restore from backup</>}
-                <input
-                  type="file"
-                  accept="application/json"
-                  className="hidden"
-                  disabled={restoreBusy}
-                  onChange={e => { const f = e.target.files?.[0]; if (f) handleRestore(f); e.target.value = ''; }}
-                />
+      {tab === 'data' && (
+        <>
+          <Card title="Backup">
+            <p className="text-sm text-slate-600 mb-4">The backup file holds every record, including password hashes and the mail password. Store it safely. Uploaded files (documents and photos) are not part of it.</p>
+            <div className="flex flex-wrap gap-3">
+              <Button icon="fa-download" busy={busy === 'backup'} onClick={() => run('backup', async () => { await apiService.downloadBackup(); return 'Backup downloaded'; })}>Download backup</Button>
+              <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold border border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer focus-within:ring-2 focus-within:ring-primary-500">
+                <i className={`fas ${busy === 'restore' ? 'fa-spinner animate-spin' : 'fa-upload'}`} aria-hidden="true"></i> Restore a backup
+                <input type="file" accept="application/json,.json" className="sr-only" disabled={!!busy} onChange={e => { const f = e.target.files?.[0]; if (f) restore(f); e.target.value = ''; }} />
               </label>
             </div>
-        </div>
+          </Card>
+          <form onSubmit={onSave}>
+            <Card title="Automatic clean-up">
+              <div className={grid}>
+                <Field label="Keep the audit log for (days)" hint="0 = keep forever"><input {...number('audit_retention_days')} /></Field>
+                <Field label="Keep read alerts for (days)" hint="0 = keep forever"><input {...number('notification_retention_days')} /></Field>
+              </div>
+              {saveBar}
+            </Card>
+          </form>
+          <Card title="Start again" className="border-rose-200">
+            <p className="text-sm text-slate-600 mb-4">Deletes staff, assets, attendance, leave, payroll and all accounts except yours. Useful to clear practice data before going live.</p>
+            <Button tone="danger" icon="fa-trash-alt" busy={busy === 'wipe'} onClick={wipe}>Delete all data</Button>
+          </Card>
+        </>
+      )}
 
-        <div className="bg-white p-8 rounded-[32px] border border-slate-100 shadow-sm">
-            <div className="flex items-center gap-4 mb-6">
-                <div className="w-10 h-10 bg-violet-50 text-violet-600 rounded-xl flex items-center justify-center">
-                    <i className="fas fa-list-check"></i>
-                </div>
-                <div>
-                    <h4 className="font-bold text-slate-800">Dropdown options</h4>
-                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Leave types, categories, document types…</p>
-                </div>
-            </div>
-            <p className="text-xs text-slate-500 leading-relaxed mb-4">
-                Add, hide, or rename any dropdown value used across HR and inventory
-                forms — no code changes needed.
-            </p>
-            <button
-                onClick={() => setLookupOpen(true)}
-                className="w-full py-3 bg-slate-50 text-violet-600 rounded-2xl font-bold text-xs hover:bg-violet-50 transition border border-violet-100"
-            >
-                Manage dropdown options
-            </button>
-        </div>
-
-        <div className="bg-white p-8 rounded-[32px] border border-slate-100 shadow-sm">
-            <div className="flex items-center gap-4 mb-6">
-                <div className="w-10 h-10 bg-cyan-50 text-cyan-600 rounded-xl flex items-center justify-center">
-                    <i className="fas fa-business-time"></i>
-                </div>
-                <div>
-                    <h4 className="font-bold text-slate-800">Shift profiles</h4>
-                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Working hours per shift</p>
-                </div>
-            </div>
-            <p className="text-xs text-slate-500 leading-relaxed mb-4">
-                Define named shifts (morning, evening, night) with start/end times
-                and grace periods. Assign per employee in Accounts.
-            </p>
-            <button
-                onClick={() => setShiftOpen(true)}
-                className="w-full py-3 bg-slate-50 text-cyan-600 rounded-2xl font-bold text-xs hover:bg-cyan-50 transition border border-cyan-100"
-            >
-                Manage shifts
-            </button>
-        </div>
-
-        <div className="bg-white p-8 rounded-[32px] border border-slate-100 shadow-sm">
-            <div className="flex items-center gap-4 mb-6">
-                <div className="w-10 h-10 bg-rose-50 text-rose-600 rounded-xl flex items-center justify-center">
-                    <i className="fas fa-calendar-day"></i>
-                </div>
-                <div>
-                    <h4 className="font-bold text-slate-800">Holiday calendar</h4>
-                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Public & company holidays</p>
-                </div>
-            </div>
-            <p className="text-xs text-slate-500 leading-relaxed mb-4">
-                Days marked here are highlighted on the attendance matrix and
-                excluded from absence counts.
-            </p>
-            <button
-                onClick={() => setHolidayOpen(true)}
-                className="w-full py-3 bg-slate-50 text-rose-600 rounded-2xl font-bold text-xs hover:bg-rose-50 transition border border-rose-100"
-            >
-                Manage holidays
-            </button>
-        </div>
-
-        <div className="bg-white p-8 rounded-[32px] border border-slate-100 shadow-sm">
-            <div className="flex items-center gap-4 mb-6">
-                <div className="w-10 h-10 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center">
-                    <i className="fas fa-heartbeat"></i>
-                </div>
-                <div>
-                    <h4 className="font-bold text-slate-800">System Health</h4>
-                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">DB, runtime & SMTP</p>
-                </div>
-            </div>
-            <p className="text-xs text-slate-500 leading-relaxed mb-4">
-                Live row counts, DB size, process uptime, SMTP status.
-            </p>
-            <button
-                onClick={() => onNavigate?.('system-health')}
-                className="w-full py-3 bg-slate-50 text-emerald-600 rounded-2xl font-bold text-xs hover:bg-emerald-50 transition border border-emerald-100"
-            >
-                Open System Health
-            </button>
-        </div>
-
-        <div className="bg-rose-50/30 p-8 rounded-[32px] border border-rose-100 shadow-sm">
-            <div className="flex items-center gap-4 mb-6">
-                <div className="w-10 h-10 bg-rose-50 text-rose-600 rounded-xl flex items-center justify-center border border-rose-100">
-                    <i className="fas fa-exclamation-triangle"></i>
-                </div>
-                <div>
-                    <h4 className="font-bold text-slate-800">System Operations</h4>
-                    <p className="text-[10px] text-rose-500 font-bold uppercase tracking-widest">Danger Zone</p>
-                </div>
-            </div>
-            <p className="text-xs text-slate-500 leading-relaxed mb-6">
-                Perform a factory reset to wipe all existing data. Useful for clearing practice data before going live.
-            </p>
-            <button
-                onClick={handleWipeData}
-                disabled={wiping}
-                className="w-full py-3 bg-white text-rose-600 rounded-2xl font-bold text-xs hover:bg-rose-500 hover:text-white transition border border-rose-200 shadow-sm disabled:opacity-50"
-            >
-                {wiping ? <i className="fas fa-spinner animate-spin"></i> : 'Factory reset (delete all data)'}
-            </button>
-        </div>
-      </div>
-
-      <HolidayManager
-        isOpen={holidayOpen}
-        onClose={() => setHolidayOpen(false)}
-        onChanged={() => { /* could trigger an app-wide refresh if needed */ }}
-      />
-      <ShiftManager
-        isOpen={shiftOpen}
-        onClose={() => setShiftOpen(false)}
-        onChanged={() => { /* shifts read on demand */ }}
-      />
-      <LookupManager
-        isOpen={lookupOpen}
-        onClose={() => setLookupOpen(false)}
-      />
+      <HolidayManager isOpen={dialog === 'holidays'} onClose={() => setDialog('')} />
+      <ShiftManager isOpen={dialog === 'shifts'} onClose={() => setDialog('')} onChanged={() => {}} />
+      <LookupManager isOpen={dialog === 'lookups'} onClose={() => setDialog('')} />
     </div>
   );
 };

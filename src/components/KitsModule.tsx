@@ -1,5 +1,6 @@
 
 import React, { useMemo, useState } from 'react';
+import { confirmDialog } from './Confirm.tsx';
 import toast from 'react-hot-toast';
 import { InventoryItem, ItemStatus, SystemSettings } from '../types.ts';
 import { apiService } from '../api.ts';
@@ -71,7 +72,7 @@ const KitsModule: React.FC<Props> = ({ items, settings, onUpdate, canManage = fa
   };
 
   const handleRemoveMember = async (member: InventoryItem) => {
-    if (!window.confirm(`Detach "${member.name}" from this kit?`)) return;
+    if (!await confirmDialog({ title: 'Take this item out of the kit?', body: member.name, confirmLabel: 'Take out' })) return;
     try {
       await apiService.update('items', member.id, { kit_parent_id: null });
       toast.success('Member detached');
@@ -86,7 +87,7 @@ const KitsModule: React.FC<Props> = ({ items, settings, onUpdate, canManage = fa
     const msg = memberCount > 0
       ? `Delete kit "${kit.name}"? Its ${memberCount} member(s) will be detached (not deleted).`
       : `Delete kit "${kit.name}"?`;
-    if (!window.confirm(msg)) return;
+    if (!await confirmDialog({ title: 'Delete this kit?', body: msg, tone: 'danger', confirmLabel: 'Delete' })) return;
     try {
       await apiService.genericDelete('items', kit.id);
       toast.success('Kit deleted');
@@ -98,33 +99,32 @@ const KitsModule: React.FC<Props> = ({ items, settings, onUpdate, canManage = fa
 
   return (
     <div className="space-y-6 animate-fadeIn">
-      <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div className="flex items-center gap-6">
-          <div className={`w-16 h-16 bg-primary-50 text-primary-600 rounded-2xl flex items-center justify-center text-3xl border border-primary-100`}>
+          <div className={`w-11 h-11 bg-primary-50 text-primary-600 rounded-2xl flex items-center justify-center text-lg border border-primary-100`}>
             <i className="fas fa-cubes-stacked"></i>
           </div>
           <div>
-            <h3 className="text-xl font-bold text-slate-800 poppins">Asset Kits</h3>
-            <p className="text-slate-500 font-medium">Bundle related assets (e.g. laptop + charger + bag).</p>
+            <p className="text-slate-600 text-sm">Bundle related assets (e.g. laptop + charger + bag).</p>
           </div>
         </div>
         <button
           type="button"
           hidden={!canManage}
           onClick={() => setCreateOpen(true)}
-          className={`px-6 py-3 bg-primary-600 text-white rounded-2xl font-bold text-sm hover:bg-primary-700 shadow-lg shadow-primary-100 transition`}
+          className={`px-4 py-2.5 bg-primary-600 text-white rounded-xl font-bold text-sm hover:bg-primary-700 transition`}
         >
           <i className="fas fa-plus mr-2"></i> Create kit
         </button>
       </div>
 
       {kits.length === 0 ? (
-        <div className="p-16 bg-white rounded-3xl border border-slate-100 text-center flex flex-col items-center gap-4">
-          <div className="w-20 h-20 bg-slate-50 text-slate-300 rounded-full flex items-center justify-center text-3xl">
+        <div className="p-16 bg-white rounded-2xl border border-slate-100 text-center flex flex-col items-center gap-4">
+          <div className="w-14 h-14 bg-slate-50 text-slate-500 rounded-full flex items-center justify-center text-3xl">
             <i className="fas fa-cubes-stacked"></i>
           </div>
-          <p className="text-sm font-bold text-slate-500 uppercase tracking-widest">No kits yet</p>
-          <p className="text-xs text-slate-400 max-w-md">
+          <p className="text-sm font-bold text-slate-500">No kits yet</p>
+          <p className="text-xs text-slate-500 max-w-md">
             Create a kit to group items that are usually issued together — the kit
             keeps an aggregated cost view and lets you track members.
           </p>
@@ -135,7 +135,7 @@ const KitsModule: React.FC<Props> = ({ items, settings, onUpdate, canManage = fa
             const members = childrenOf(kit.id);
             const totalCost = members.reduce((acc, m) => acc + (Number(m.cost) || 0), 0);
             return (
-              <div key={kit.id} className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
+              <div key={kit.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
                 <div className="p-6 border-b border-slate-50 flex items-start justify-between gap-3">
                   <div className="flex items-start gap-3 min-w-0">
                     <div className={`w-12 h-12 bg-primary-50 text-primary-600 rounded-2xl flex items-center justify-center text-lg shrink-0`}>
@@ -143,21 +143,21 @@ const KitsModule: React.FC<Props> = ({ items, settings, onUpdate, canManage = fa
                     </div>
                     <div className="min-w-0">
                       <h4 className="text-sm font-bold text-slate-800 truncate">{kit.name}</h4>
-                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{kit.id}</p>
+                      <p className="text-xs font-bold text-slate-500">{kit.id}</p>
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{members.length} member(s)</p>
-                    <p className="text-sm font-black text-slate-800">{currency} {totalCost.toLocaleString()}</p>
+                    <p className="text-xs font-bold text-slate-500">{members.length} member(s)</p>
+                    <p className="text-sm font-bold text-slate-800">{currency} {totalCost.toLocaleString()}</p>
                   </div>
                 </div>
                 <div className="divide-y divide-slate-50 max-h-72 overflow-y-auto">
                   {members.length === 0 ? (
-                    <p className="text-xs text-slate-400 italic text-center py-6">No members yet.</p>
+                    <p className="text-xs text-slate-500 italic text-center py-6">No members yet.</p>
                   ) : members.map(m => (
                     <div key={m.id} className="px-6 py-3 flex items-center justify-between gap-3 hover:bg-slate-50">
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 bg-slate-50 rounded-lg overflow-hidden flex items-center justify-center text-slate-400">
+                        <div className="w-9 h-9 bg-slate-50 rounded-lg overflow-hidden flex items-center justify-center text-slate-500">
                           {m.image ? (
                             <ItemImage itemId={m.id} version={m.image} className="w-full h-full object-cover" fallback={<i className="fas fa-box text-xs"></i>} />
                           ) : (
@@ -166,7 +166,7 @@ const KitsModule: React.FC<Props> = ({ items, settings, onUpdate, canManage = fa
                         </div>
                         <div className="min-w-0">
                           <p className="text-xs font-bold text-slate-800 truncate">{m.name}</p>
-                          <p className="text-[10px] text-slate-400">{[m.serial, String(m.status || '').replace('-', ' ')].filter(Boolean).join(' · ')}</p>
+                          <p className="text-xs text-slate-500">{[m.serial, String(m.status || '').replace('-', ' ')].filter(Boolean).join(' · ')}</p>
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
@@ -175,8 +175,8 @@ const KitsModule: React.FC<Props> = ({ items, settings, onUpdate, canManage = fa
                           type="button"
                           hidden={!canManage}
                           onClick={() => handleRemoveMember(m)}
-                          className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 text-xs"
-                          title="Remove from kit"
+                          className="w-8 h-8 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs"
+                          title="Remove from kit" aria-label="Remove from kit"
                         >
                           <i className="fas fa-unlink"></i>
                         </button>
@@ -188,14 +188,14 @@ const KitsModule: React.FC<Props> = ({ items, settings, onUpdate, canManage = fa
                   <button
                     type="button"
                     onClick={() => setAddingTo(kit)}
-                    className="px-3 py-1.5 bg-primary-50 text-primary-600 rounded-lg text-[10px] font-bold uppercase border border-primary-100 hover:bg-primary-100"
+                    className="px-3 py-1.5 bg-primary-50 text-primary-600 rounded-lg text-xs font-bold border border-primary-100 hover:bg-primary-100"
                   >
                     <i className="fas fa-plus mr-1"></i> Add member
                   </button>
                   <button
                     type="button"
                     onClick={() => handleDeleteKit(kit)}
-                    className="px-3 py-1.5 bg-rose-50 text-rose-600 rounded-lg text-[10px] font-bold uppercase border border-rose-100 hover:bg-rose-100"
+                    className="px-3 py-1.5 bg-rose-50 text-rose-700 rounded-lg text-xs font-bold border border-rose-100 hover:bg-rose-100"
                   >
                     <i className="fas fa-trash-alt mr-1"></i> Delete kit
                   </button>
@@ -209,19 +209,19 @@ const KitsModule: React.FC<Props> = ({ items, settings, onUpdate, canManage = fa
       {createOpen && (
         <Modal title="Create kit" onClose={() => setCreateOpen(false)}>
           <form onSubmit={handleCreateKit} className="space-y-4">
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Kit name</label>
+            <label className="block space-y-1">
+              <span className="text-xs font-bold text-slate-500">Kit name</span>
               <input
                 required
                 value={newName}
                 onChange={e => setNewName(e.target.value)}
                 placeholder="e.g. Onboarding laptop kit"
-                className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl"
+                className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl"
               />
-            </div>
+            </label>
             <div className="flex gap-3 pt-2">
               <button type="button" onClick={() => setCreateOpen(false)} className="flex-1 py-3 bg-slate-100 text-slate-600 rounded-2xl font-bold">Cancel</button>
-              <button type="submit" disabled={busy} className="flex-1 py-3 bg-primary-600 text-white rounded-2xl font-bold disabled:opacity-50">
+              <button type="submit" disabled={busy} className="flex-1 py-3 bg-primary-600 text-white rounded-xl font-bold disabled:opacity-50">
                 {busy ? <i className="fas fa-spinner animate-spin"></i> : 'Create kit'}
               </button>
             </div>
@@ -235,9 +235,9 @@ const KitsModule: React.FC<Props> = ({ items, settings, onUpdate, canManage = fa
             <p className="text-xs text-slate-500">Pick an asset that isn't already part of a kit:</p>
             <div className="max-h-72 overflow-y-auto space-y-2">
               {looseItems.length === 0 ? (
-                <p className="text-xs text-slate-400 italic text-center py-6">No eligible assets.</p>
+                <p className="text-xs text-slate-500 italic text-center py-6">No eligible assets.</p>
               ) : looseItems.map(m => (
-                <button
+                <button type="button"
                   key={m.id}
                   onClick={() => handleAddMember(addingTo, m)}
                   disabled={busy}
@@ -245,9 +245,9 @@ const KitsModule: React.FC<Props> = ({ items, settings, onUpdate, canManage = fa
                 >
                   <div>
                     <p className="text-xs font-bold text-slate-800">{m.name}</p>
-                    <p className="text-[10px] text-slate-400">{m.id} · {m.category}</p>
+                    <p className="text-xs text-slate-500">{m.id} · {m.category}</p>
                   </div>
-                  <i className="fas fa-arrow-right text-slate-400"></i>
+                  <i className="fas fa-arrow-right text-slate-500"></i>
                 </button>
               ))}
             </div>

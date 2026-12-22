@@ -33,19 +33,19 @@ const ResetLinkModal: React.FC<ResetLinkModalProps> = ({ link, username, emailed
           The user will be able to choose a new password.
         </p>
         {emailed && email && (
-          <div className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-xl p-3">
+          <div className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-xl p-3">
             <i className="fas fa-paper-plane mr-2"></i>
             We also emailed the link to <span className="font-mono">{email}</span>.
           </div>
         )}
-        <div className="bg-slate-50 border border-slate-100 rounded-xl p-3 font-mono text-[11px] break-all select-all">
+        <div className="bg-slate-50 border border-slate-100 rounded-xl p-3 font-mono text-xs break-all select-all">
           {link}
         </div>
         <div className="flex gap-3">
-          <button onClick={onClose} className="flex-1 py-3 bg-slate-100 text-slate-600 rounded-2xl font-bold">Close</button>
-          <button
+          <button type="button" onClick={onClose} className="flex-1 py-3 bg-slate-100 text-slate-600 rounded-2xl font-bold">Close</button>
+          <button type="button"
             onClick={copy}
-            className={`flex-1 py-3 ${copied ? 'bg-emerald-600' : 'bg-primary-600'} text-white rounded-2xl font-bold`}
+            className={`flex-1 py-3 ${copied ? 'bg-emerald-600' : 'bg-primary-600'} text-white rounded-xl font-bold`}
           >
             {copied ? <><i className="fas fa-check mr-2"></i>Copied</> : <><i className="fas fa-copy mr-2"></i>Copy link</>}
           </button>

@@ -1,5 +1,6 @@
 
 import React, { useEffect, useState } from 'react';
+import { confirmDialog } from './Confirm.tsx';
 import toast from 'react-hot-toast';
 import { apiService } from '../api.ts';
 import { Shift, THEME_COLORS } from '../types.ts';
@@ -52,7 +53,7 @@ const ShiftManager: React.FC<ShiftManagerProps> = ({ isOpen, onClose, onChanged 
   };
 
   const handleDelete = async (s: Shift) => {
-    if (!window.confirm(`Delete shift "${s.label}"? Users assigned to this shift will fall back to the org default.`)) return;
+    if (!await confirmDialog({ title: `Delete the shift ${s.label}?`, body: 'Everyone on it goes back to the default working hours.', tone: 'danger', confirmLabel: 'Delete' })) return;
     try {
       await apiService.genericDelete('shifts', s.id);
       toast.success('Shift deleted');
@@ -74,15 +75,15 @@ const ShiftManager: React.FC<ShiftManagerProps> = ({ isOpen, onClose, onChanged 
     <Modal title="Shift profiles" onClose={onClose}>
       {!editing ? (
         <div className="space-y-3">
-          <button
+          <button type="button"
             onClick={() => setEditing(emptyForm())}
-            className="w-full py-3 bg-primary-600 text-white rounded-2xl font-bold"
+            className="w-full py-3 bg-primary-600 text-white rounded-xl font-bold text-sm"
           >
             <i className="fas fa-plus mr-2"></i> New shift
           </button>
           <div className="space-y-2 max-h-72 overflow-y-auto">
             {shifts.length === 0 && (
-              <p className="text-xs text-slate-400 italic text-center py-6">
+              <p className="text-xs text-slate-500 italic text-center py-6">
                 No shifts yet. Create one to override the org-wide working hours per employee.
               </p>
             )}
@@ -93,15 +94,15 @@ const ShiftManager: React.FC<ShiftManagerProps> = ({ isOpen, onClose, onChanged 
                     <span className={`inline-block w-2.5 h-2.5 rounded mr-2 bg-${s.color || 'slate'}-500`} />
                     {s.label}
                   </p>
-                  <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">
+                  <p className="text-xs text-slate-500 font-bold">
                     {s.start_time}–{s.end_time} · +{s.grace_minutes}m grace · {dayNames(s.working_days || '')}
                   </p>
                 </div>
                 <div className="flex gap-1">
-                  <button onClick={() => setEditing({ ...s })} className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-100">
+                  <button type="button" onClick={() => setEditing({ ...s })} className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100">
                     <i className="fas fa-edit text-xs"></i>
                   </button>
-                  <button onClick={() => handleDelete(s)} className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100">
+                  <button type="button" onClick={() => handleDelete(s)} className="w-8 h-8 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100">
                     <i className="fas fa-trash-alt text-xs"></i>
                   </button>
                 </div>
@@ -111,26 +112,26 @@ const ShiftManager: React.FC<ShiftManagerProps> = ({ isOpen, onClose, onChanged 
         </div>
       ) : (
         <form onSubmit={handleSave} className="space-y-4">
-          <div className="space-y-1">
-            <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Label</label>
-            <input required value={editing.label} onChange={e => setEditing({ ...editing, label: e.target.value })} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" placeholder="e.g. Morning shift" />
-          </div>
+          <label className="block space-y-1">
+            <span className="text-xs font-bold text-slate-500">Label</span>
+            <input required value={editing.label} onChange={e => setEditing({ ...editing, label: e.target.value })} className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl" placeholder="e.g. Morning shift" />
+          </label>
           <div className="grid grid-cols-3 gap-3">
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Start</label>
-              <input required type="time" value={editing.start_time} onChange={e => setEditing({ ...editing, start_time: e.target.value })} className="w-full px-3 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold" />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">End</label>
-              <input required type="time" value={editing.end_time} onChange={e => setEditing({ ...editing, end_time: e.target.value })} className="w-full px-3 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold" />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Grace (min)</label>
-              <input required type="number" min={0} value={editing.grace_minutes} onChange={e => setEditing({ ...editing, grace_minutes: Number(e.target.value) })} className="w-full px-3 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold" />
-            </div>
+            <label className="block space-y-1">
+              <span className="text-xs font-bold text-slate-500">Start</span>
+              <input required type="time" value={editing.start_time} onChange={e => setEditing({ ...editing, start_time: e.target.value })} className="w-full px-3 py-3 bg-white border border-slate-300 rounded-xl font-bold" />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-xs font-bold text-slate-500">End</span>
+              <input required type="time" value={editing.end_time} onChange={e => setEditing({ ...editing, end_time: e.target.value })} className="w-full px-3 py-3 bg-white border border-slate-300 rounded-xl font-bold" />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-xs font-bold text-slate-500">Grace (min)</span>
+              <input required type="number" min={0} value={editing.grace_minutes} onChange={e => setEditing({ ...editing, grace_minutes: Number(e.target.value) })} className="w-full px-3 py-3 bg-white border border-slate-300 rounded-xl font-bold" />
+            </label>
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Working days</label>
+            <p className="text-xs font-bold text-slate-500">Working days</p>
             <div className="grid grid-cols-7 gap-1">
               {DAYS.map(([n, d]) => {
                 const active = editing.working_days.split(',').filter(Boolean).map(Number).includes(n);
@@ -144,7 +145,7 @@ const ShiftManager: React.FC<ShiftManagerProps> = ({ isOpen, onClose, onChanged 
             </div>
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Color</label>
+            <p className="text-xs font-bold text-slate-500">Color</p>
             <div className="grid grid-cols-9 gap-2">
               {THEME_COLORS.map(c => (
                 <button key={c} type="button" onClick={() => setEditing({ ...editing, color: c })}
@@ -156,7 +157,7 @@ const ShiftManager: React.FC<ShiftManagerProps> = ({ isOpen, onClose, onChanged 
           </div>
           <div className="flex gap-3 pt-2">
             <button type="button" onClick={() => setEditing(null)} className="flex-1 py-3 bg-slate-100 text-slate-600 rounded-2xl font-bold">Cancel</button>
-            <button type="submit" disabled={busy} className="flex-1 py-3 bg-primary-600 text-white rounded-2xl font-bold disabled:opacity-50">
+            <button type="submit" disabled={busy} className="flex-1 py-3 bg-primary-600 text-white rounded-xl font-bold disabled:opacity-50">
               {busy ? <i className="fas fa-spinner animate-spin"></i> : 'Save shift'}
             </button>
           </div>

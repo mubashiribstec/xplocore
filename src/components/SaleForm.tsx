@@ -1,3 +1,4 @@
+import { confirmDialog } from './Confirm.tsx';
 import React, { useState } from 'react';
 import { InventoryItem } from '../types.ts';
 import { todayYmd } from '../lib/dates.ts';
@@ -21,7 +22,7 @@ const SaleForm: React.FC<SaleFormProps> = ({ item, onSubmit, currencySymbol = 'R
     e.preventDefault();
     if (!item) return;
     const what = mode === 'SOLD' ? `Sell "${item.name}" to ${f.buyerName} for ${money(f.salePrice, currencySymbol)}?` : `Scrap "${item.name}"?`;
-    if (!window.confirm(`${what}\n\nThis removes it from the asset register and cannot be undone.`)) return;
+    if (!await confirmDialog({ title: what, body: 'This removes it from the active register and cannot be undone.', tone: 'danger' })) return;
     await onSubmit(mode === 'SOLD'
       ? { mode, salePrice: Number(f.salePrice) || 0, buyerName: f.buyerName.trim(), buyerContact: f.buyerContact.trim(), saleDate: f.saleDate, note: f.note }
       : { mode, note: f.note });
@@ -37,7 +38,7 @@ const SaleForm: React.FC<SaleFormProps> = ({ item, onSubmit, currencySymbol = 'R
       </div>
       <div className="flex gap-2 bg-slate-100 p-1 rounded-xl w-fit">
         {(['SOLD', 'SCRAPPED'] as const).map(m => (
-          <button key={m} type="button" onClick={() => setMode(m)} className={`px-5 py-2 rounded-lg text-xs font-bold uppercase transition ${mode === m ? (m === 'SOLD' ? 'bg-primary-600 text-white' : 'bg-rose-600 text-white') : 'text-slate-500'}`}>
+          <button key={m} type="button" onClick={() => setMode(m)} className={`px-4 py-2.5 rounded-lg text-sm font-bold transition ${mode === m ? (m === 'SOLD' ? 'bg-primary-600 text-white' : 'bg-rose-600 text-white') : 'text-slate-500'}`}>
             {m === 'SOLD' ? 'Sell' : 'Scrap'}
           </button>
         ))}

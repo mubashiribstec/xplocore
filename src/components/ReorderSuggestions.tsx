@@ -93,42 +93,41 @@ const ReorderSuggestions: React.FC<Props> = ({ items, settings, onCreatePurchase
 
   return (
     <div className="space-y-6 animate-fadeIn">
-      <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div className="flex items-center gap-6">
-          <div className={`w-16 h-16 bg-primary-50 text-primary-600 rounded-2xl flex items-center justify-center text-3xl border border-primary-100`}>
+          <div className={`w-11 h-11 bg-primary-50 text-primary-600 rounded-2xl flex items-center justify-center text-lg border border-primary-100`}>
             <i className="fas fa-cart-plus"></i>
           </div>
           <div>
-            <h3 className="text-xl font-bold text-slate-800 poppins">Reorder Suggestions</h3>
-            <p className="text-slate-500 font-medium">
+            <p className="text-slate-600 text-sm">
               Categories whose available stock has fallen to or below the configured threshold.
             </p>
           </div>
         </div>
         {suggestions.length > 0 && (
           <div className="bg-amber-50 px-6 py-3 rounded-2xl border border-amber-100">
-            <p className="text-xs font-bold text-amber-500 uppercase tracking-wider">Estimated total to restock</p>
-            <p className="text-xl font-black text-amber-700">{currency} {totalCost.toLocaleString()}</p>
+            <p className="text-xs font-bold text-amber-700">Estimated total to restock</p>
+            <p className="text-xl font-bold text-amber-700">{currency} {totalCost.toLocaleString()}</p>
           </div>
         )}
       </div>
 
       {suggestions.length === 0 ? (
-        <div className="p-16 bg-white rounded-3xl border border-slate-100 text-center flex flex-col items-center gap-4">
-          <div className="w-20 h-20 bg-emerald-50 text-emerald-500 rounded-full flex items-center justify-center text-3xl">
+        <div className="p-16 bg-white rounded-2xl border border-slate-100 text-center flex flex-col items-center gap-4">
+          <div className="w-14 h-14 bg-emerald-50 text-emerald-700 rounded-full flex items-center justify-center text-3xl">
             <i className="fas fa-check-double"></i>
           </div>
-          <p className="text-sm font-bold text-slate-500 uppercase tracking-widest">Stock levels healthy</p>
-          <p className="text-xs text-slate-400 max-w-md">
+          <p className="text-sm font-bold text-slate-500">Stock levels healthy</p>
+          <p className="text-xs text-slate-500 max-w-md">
             Set a <strong>Low-stock alert</strong> threshold on individual items (in the Purchase
             form) so reorder suggestions appear here once stock falls.
           </p>
         </div>
       ) : (
-        <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
+        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
           <table className="w-full text-left">
             <thead>
-              <tr className="bg-slate-50 text-slate-500 text-[10px] font-bold uppercase tracking-wider">
+              <tr className="bg-slate-50 text-slate-500 text-xs font-bold">
                 <th className="px-6 py-4">Category</th>
                 <th className="px-6 py-4 text-right">Available / Threshold</th>
                 <th className="px-6 py-4 text-right">Short by</th>
@@ -144,21 +143,21 @@ const ReorderSuggestions: React.FC<Props> = ({ items, settings, onCreatePurchase
                 <tr key={s.category} className="hover:bg-slate-50/50 transition">
                   <td className="px-6 py-4 text-xs font-bold text-slate-800">{s.category}</td>
                   <td className="px-6 py-4 text-right text-xs font-bold text-slate-700">
-                    <span className="text-rose-600">{s.available}</span>
-                    <span className="text-slate-300"> / {s.threshold}</span>
+                    <span className="text-rose-700">{s.available}</span>
+                    <span className="text-slate-500"> / {s.threshold}</span>
                   </td>
-                  <td className="px-6 py-4 text-right text-xs font-bold text-rose-600">{s.shortBy}</td>
+                  <td className="px-6 py-4 text-right text-xs font-bold text-rose-700">{s.shortBy}</td>
                   <td className="px-6 py-4 text-right text-xs font-bold text-primary-600">
                     {s.suggestedQty}
-                    {s.onOrder > 0 && <span className="block text-[10px] font-medium text-slate-400">{s.onOrder} already on order</span>}
+                    {s.onOrder > 0 && <span className="block text-xs font-medium text-slate-500">{s.onOrder} already on order</span>}
                   </td>
                   <td className="px-6 py-4 text-xs font-medium text-slate-600">
-                    {s.topSupplier || <span className="text-slate-300 italic">No history</span>}
+                    {s.topSupplier || <span className="text-slate-500 italic">No history</span>}
                   </td>
                   <td className="px-6 py-4 text-right text-xs font-bold text-slate-700">
-                    {s.unitCost > 0 ? `${currency} ${s.unitCost.toLocaleString()}` : <span className="text-slate-300">—</span>}
+                    {s.unitCost > 0 ? `${currency} ${s.unitCost.toLocaleString()}` : <span className="text-slate-500">—</span>}
                   </td>
-                  <td className="px-6 py-4 text-right text-xs font-black text-slate-800">
+                  <td className="px-6 py-4 text-right text-xs font-bold text-slate-800">
                     {s.totalCost > 0 ? `${currency} ${s.totalCost.toLocaleString()}` : '—'}
                   </td>
                   <td className="px-6 py-4 text-center">
@@ -166,7 +165,7 @@ const ReorderSuggestions: React.FC<Props> = ({ items, settings, onCreatePurchase
                       type="button"
                       disabled={s.suggestedQty === 0}
                       onClick={() => handleCreate(s)}
-                      className={`px-3 py-1.5 bg-primary-600 text-white rounded-lg text-[10px] font-bold uppercase tracking-wider hover:bg-primary-700 transition disabled:opacity-40`}
+                      className={`px-3 py-1.5 bg-primary-600 text-white rounded-lg text-xs font-bold hover:bg-primary-700 transition disabled:opacity-40`}
                     >
                       <i className="fas fa-plus mr-1"></i> Create PO
                     </button>

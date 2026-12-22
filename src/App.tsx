@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useCallback, useMemo, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
+import { ConfirmHost, confirmDialog } from './components/Confirm.tsx';
+import { Button } from './components/ui.tsx';
 import { Toaster, toast } from 'react-hot-toast';
 import Sidebar from './components/Sidebar.tsx';
 import Login from './components/Login.tsx';
@@ -10,13 +12,13 @@ import PageSkeleton from './components/Skeleton.tsx';
 import ErrorBoundary from './components/ErrorBoundary.tsx';
 import SelfProfileModal from './components/SelfProfileModal.tsx';
 import {
-  User, Department, Employee, InventoryItem, Movement, Supplier, License,
-  MaintenanceLog, ItemStatus, DashboardStats, PersonalBudget, GatePassRecord, SystemSettings, PersonRef
+  User, Department, Employee, InventoryItem, Supplier, License,
+  MaintenanceLog, ItemStatus, PersonalBudget, GatePassRecord, SystemSettings, PersonRef
 } from './types.ts';
 import { apiService, hasToken } from './api.ts';
 import { Session, setSession as storeSession, can } from './lib/permissions.ts';
-import { isActiveAsset, isInStock, isWithPerson, lowStock } from './lib/stock.ts';
-import { ALL_TABS, TAB_BY_ID } from './nav.ts';
+import { isActiveAsset, lowStock } from './lib/stock.ts';
+import { TAB_BY_ID } from './nav.ts';
 
 // Screens are loaded on demand so the first paint only ships the shell.
 const SettingsModule = lazy(() => import('./components/SettingsModule.tsx'));
@@ -54,6 +56,10 @@ const SaleForm = lazy(() => import('./components/SaleForm.tsx'));
 const GatePassForm = lazy(() => import('./components/GatePassForm.tsx'));
 const SalesList = lazy(() => import('./components/SalesList.tsx'));
 const GatePassList = lazy(() => import('./components/GatePassList.tsx'));
+const Home = lazy(() => import('./components/Home.tsx'));
+const MyPayslips = lazy(() => import('./components/MyPayslips.tsx'));
+const Reports = lazy(() => import('./components/Reports.tsx'));
+const LedgerList = lazy(() => import('./components/LedgerList.tsx'));
 
 // Modal type -> API collection
 const STORE_NAME: Record<string, string> = {
@@ -68,7 +74,7 @@ const MODAL_TITLE: Record<string, string> = {
 };
 // Saving one collection can change others (budget totals, asset status, ledger).
 const ALSO_REFRESH: Record<string, string[]> = {
-  items: ['budgets', 'movements'], maintenance_logs: ['items', 'movements'], gate_passes: ['movements'],
+  items: ['budgets'], maintenance_logs: ['items'],
   departments: ['employees', 'directory', 'items'], employees: ['directory', 'people'], suppliers: ['items', 'licenses']
 };
 // What each collection needs before the client even asks for it.
@@ -76,7 +82,6 @@ const COLLECTION_READ: Record<string, string | string[] | null> = {
   directory: null, departments: null,
   employees: ['hr.view', 'hr.salaries', 'inv.manage'],
   items: ['inv.view', 'inv.procure', 'inv.maintenance', 'inv.move'],
-  movements: ['inv.view', 'inv.move'],
   suppliers: ['sys.suppliers', 'inv.procure', 'inv.view', 'sys.licenses'],
   licenses: 'sys.licenses',
   maintenance_logs: ['inv.maintenance', 'inv.view'],
@@ -85,20 +90,31 @@ const COLLECTION_READ: Record<string, string | string[] | null> = {
   people: ['inv.manage', 'inv.move']
 };
 
+// Collections each screen (and the forms opened from it) works with. They are
+// loaded when the screen is first opened; screens not listed load their own data.
+const TAB_DATA: Record<string, string[]> = {
+  employees: ['employees', 'directory', 'departments'], 'org-chart': ['employees', 'directory'],
+  attendance: ['employees', 'directory'], leaves: ['employees', 'directory'],
+  dashboard: ['items'], items: ['items', 'departments', 'suppliers', 'budgets', 'people'],
+  purchases: ['items', 'budgets', 'departments', 'suppliers'], reorder: ['items', 'suppliers', 'budgets', 'departments'],
+  kits: ['items'], maintenance: ['maintenance_logs', 'items'], suppliers: ['suppliers'], licenses: ['licenses', 'suppliers'],
+  budgets: ['budgets', 'items', 'departments'], sales: ['items'], gate_pass: ['gate_passes', 'items'],
+  departments: ['departments', 'directory'], reports: ['departments']
+};
+
 const DEFAULT_SETTINGS: SystemSettings = {
   id: 'GLOBAL', software_name: 'XploCore', primary_color: 'indigo', is_db_connected: false,
   currency_symbol: 'Rs.', working_hours_start: '09:00', working_hours_end: '17:00', timezone: 'UTC', default_leave_days: 20
 };
 
 const tabFromHash = () => decodeURIComponent(window.location.hash.replace(/^#\/?/, ''));
-const firstAllowedTab = () => ALL_TABS.find(t => t.permission && can(t.permission))?.id || 'announcements';
 
 const AccessDenied: React.FC<{ tab: string }> = ({ tab }) => {
   const need = TAB_BY_ID[tab]?.permission;
   return (
-    <div className="p-16 bg-white rounded-3xl border border-rose-100 text-center flex flex-col items-center gap-4 animate-fadeIn">
-      <div className="w-20 h-20 bg-rose-50 text-rose-500 rounded-full flex items-center justify-center text-3xl"><i className="fas fa-lock"></i></div>
-      <p className="text-sm font-bold text-slate-700 uppercase tracking-widest">Access restricted</p>
+    <div className="p-16 bg-white rounded-2xl border border-rose-100 text-center flex flex-col items-center gap-4 animate-fadeIn">
+      <div className="w-14 h-14 bg-rose-50 text-rose-700 rounded-full flex items-center justify-center text-3xl"><i className="fas fa-lock"></i></div>
+      <p className="text-sm font-bold text-slate-700">Access restricted</p>
       <p className="text-xs text-slate-500 max-w-md">
         Your role does not include the <span className="font-mono text-slate-700">{Array.isArray(need) ? need.join(' / ') : need}</span> permission
         required for this screen. Ask an administrator if you should have it.
@@ -118,9 +134,11 @@ type ModalState = { open: boolean; type: string; data?: any; isNew?: boolean };
 const App: React.FC = () => {
   const [session, setSessionState] = useState<Session | null>(null);
   const [settings, setSettings] = useState<SystemSettings>(DEFAULT_SETTINGS);
-  const [activeTab, setActiveTabState] = useState<string>('announcements');
+  const [activeTab, setActiveTabState] = useState<string>('home');
   const [isInitialized, setIsInitialized] = useState(false);
-  const [dataLoading, setDataLoading] = useState(false);
+  const [loaded, setLoaded] = useState<Set<string>>(new Set());
+  const requested = useRef(new Set<string>());
+  const [homeLowStock, setHomeLowStock] = useState(0);
   const [isActivating, setIsActivating] = useState(false);
   const [activationKey, setActivationKey] = useState('');
   const [showChangePassword, setShowChangePassword] = useState(false);
@@ -134,7 +152,6 @@ const App: React.FC = () => {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [items, setItems] = useState<InventoryItem[]>([]);
-  const [movements, setMovements] = useState<Movement[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [licenses, setLicenses] = useState<License[]>([]);
   const [maintenance, setMaintenance] = useState<MaintenanceLog[]>([]);
@@ -162,24 +179,24 @@ const App: React.FC = () => {
 
   // ---------------------------------------------------------------- data
   const setters: Record<string, (rows: any[]) => void> = useMemo(() => ({
-    directory: setAllUsers, employees: setEmployees, departments: setDepartments, items: setItems, movements: setMovements,
+    directory: setAllUsers, employees: setEmployees, departments: setDepartments, items: setItems,
     suppliers: setSuppliers, licenses: setLicenses, maintenance_logs: setMaintenance, budgets: setBudgets, gate_passes: setGatePasses, people: setPeople
   }), []);
 
-  /** Reload the named collections (only those the role may read). One failure never blanks the rest. */
-  const refresh = useCallback(async (names: string[] = Object.keys(COLLECTION_READ)) => {
+  /** Load collections (only those the role may read). One failure never blanks the rest. */
+  const load = useCallback(async (names: string[]) => {
     const wanted = Array.from(new Set(names)).filter(n => n in COLLECTION_READ && can(COLLECTION_READ[n]));
+    wanted.forEach(n => requested.current.add(n));
     const results = await Promise.allSettled(wanted.map(n => apiService.get<any>(n)));
     results.forEach((r, i) => {
-      if (r.status === 'fulfilled') setters[wanted[i]](r.value || []);
-      else console.warn(`Could not load ${wanted[i]}:`, r.reason?.message);
+      if (r.status === 'fulfilled') { setters[wanted[i]](r.value || []); return; }
+      requested.current.delete(wanted[i]);                     // try again when the screen is reopened
+      toast.error(`Could not load ${wanted[i].replace(/_/g, ' ')}: ${r.reason?.message || 'unknown error'}`, { id: `load-${wanted[i]}` });
     });
+    setLoaded(prev => new Set([...prev, ...names]));
   }, [setters]);
-
-  const fetchCoreData = useCallback(async () => {
-    setDataLoading(true);
-    try { await refresh(); } finally { setDataLoading(false); }
-  }, [refresh]);
+  /** Reload collections after a change; ones no screen has opened yet are left alone. */
+  const refresh = useCallback((names: string[]) => load(names.filter(n => requested.current.has(n))), [load]);
 
   // ---------------------------------------------------------------- startup
   useEffect(() => {
@@ -199,13 +216,19 @@ const App: React.FC = () => {
   useEffect(() => { document.title = settings.software_name || 'XploCore'; }, [settings.software_name]);
   useEffect(() => { if (mustChangePassword) setShowChangePassword(true); }, [mustChangePassword]);
 
-  // Land on the tab in the URL if allowed, otherwise the first one the role can open.
+  // Land on the tab in the URL if allowed, otherwise on Home.
   useEffect(() => {
     if (!ready) return;
     const wanted = tabFromHash();
-    setActiveTab(wanted && TAB_BY_ID[wanted] && can(TAB_BY_ID[wanted].permission) ? wanted : firstAllowedTab());
-    fetchCoreData();
-  }, [ready, userId, permissionKey, fetchCoreData, setActiveTab]);
+    setActiveTab(wanted && TAB_BY_ID[wanted] && can(TAB_BY_ID[wanted].permission) ? wanted : 'home');
+    requested.current.clear();                                 // another account or changed permissions: start clean
+    setLoaded(new Set());
+  }, [ready, userId, permissionKey, setActiveTab]);
+  useEffect(() => {
+    if (!ready) return;
+    const missing = (TAB_DATA[activeTab] || []).filter(n => !requested.current.has(n));
+    if (missing.length) load(missing);
+  }, [ready, userId, permissionKey, activeTab, load]);
 
   useEffect(() => {
     const onHash = () => { const t = tabFromHash(); if (t && TAB_BY_ID[t]) setActiveTabState(t); };
@@ -215,6 +238,9 @@ const App: React.FC = () => {
 
   const clearData = useCallback(() => {
     Object.values(setters).forEach(set => set([]));
+    requested.current.clear();
+    setLoaded(new Set());
+    setHomeLowStock(0);
     setMgmtModal({ open: false, type: '' });
     setViewModal({ open: false, type: '' });
   }, [setters]);
@@ -252,14 +278,7 @@ const App: React.FC = () => {
   // ---------------------------------------------------------------- derived
   const activeAssets = useMemo(() => items.filter(isActiveAsset), [items]);
   const registerItems = useMemo(() => items.filter(i => i.status !== ItemStatus.SOLD && i.status !== ItemStatus.SCRAPPED), [items]);
-  const lowStockCount = useMemo(() => lowStock(items).length, [items]);
-  const dashboardStats: DashboardStats = useMemo(() => ({
-    purchased: activeAssets.length,
-    assigned: activeAssets.filter(isWithPerson).length,
-    backup: activeAssets.filter(isInStock).length,
-    faulty: activeAssets.filter(i => i.status === ItemStatus.FAULTY).length
-  }), [activeAssets]);
-
+  const lowStockCount = useMemo(() => (loaded.has('items') ? lowStock(items).length : homeLowStock), [items, loaded, homeLowStock]);
   // ---------------------------------------------------------------- generic save / delete
   const closeMgmt = () => setMgmtModal(m => ({ ...m, open: false }));
   const afterChange = async (store: string) => refresh([store, ...(ALSO_REFRESH[store] || [])]);
@@ -282,7 +301,7 @@ const App: React.FC = () => {
   };
 
   const handleDeleteGeneric = async (type: string, id: string) => {
-    if (!window.confirm(`Delete this ${(MODAL_TITLE[type] || type).toLowerCase()}? This cannot be undone.`)) return;
+    if (!await confirmDialog({ title: `Delete this ${(MODAL_TITLE[type] || type).toLowerCase()}?`, body: 'This cannot be undone.', tone: 'danger', confirmLabel: 'Delete' })) return;
     try {
       const store = STORE_NAME[type];
       await apiService.genericDelete(store, id);
@@ -293,7 +312,7 @@ const App: React.FC = () => {
 
   /** Run an asset action (receive / return / …) and refresh what it touches. */
   const itemAction = async (fn: () => Promise<any>, done: string) => {
-    try { await fn(); toast.success(done); closeMgmt(); await refresh(['items', 'movements', 'gate_passes']); return true; }
+    try { await fn(); toast.success(done); closeMgmt(); await refresh(['items', 'gate_passes']); return true; }
     catch (err: any) { toast.error(err.message || 'Action failed'); return false; }
   };
 
@@ -317,7 +336,7 @@ const App: React.FC = () => {
   // ---------------------------------------------------------------- screens
   const renderModule = () => {
     const tab = TAB_BY_ID[activeTab];
-    if (!tab) return <div className="p-20 text-center text-slate-400 poppins">Select a screen from the menu.</div>;
+    if (!tab) return <div className="p-20 text-center text-slate-500 poppins">Select a screen from the menu.</div>;
     if (!can(tab.permission)) return <AccessDenied tab={activeTab} />;
     const manageStaff = can('hr.employees.manage');
     const manageAssets = can('inv.manage');
@@ -346,25 +365,28 @@ const App: React.FC = () => {
       case 'org-chart': return <OrgChart employees={employees} allUsers={allUsers} />;
       case 'system-health': return <SystemHealthDashboard />;
 
-      case 'dashboard': return <Dashboard stats={dashboardStats} movements={movements} items={activeAssets} onFullAudit={() => setActiveTab('movements')} onCheckIn={() => setActiveTab('attendance')} onManageDepartments={() => setActiveTab('departments')} />;
+      case 'home': return <Home currentUser={currentUser!} settings={settings} onNavigate={setActiveTab} onLowStock={setHomeLowStock} />;
+      case 'my-payslips': return <MyPayslips currentUser={currentUser!} settings={settings} />;
+      case 'reports': return <Reports departments={departments} settings={settings} />;
+      case 'dashboard': return <Dashboard items={activeAssets} onNavigate={setActiveTab} />;
       case 'items': return (
         <InventoryTable
           items={registerItems} currencySymbol={cur} canManage={manageAssets} canMove={can(['inv.manage', 'inv.move'])}
-          onUpdate={() => refresh(['items', 'budgets', 'movements'])}
+          onUpdate={() => refresh(['items', 'budgets'])}
           onEdit={(i) => setMgmtModal({ open: true, type: 'Purchase', data: i })}
           onView={(i) => setViewModal({ open: true, type: 'Details', data: i })}
           onAddAsset={() => setMgmtModal({ open: true, type: 'AssetEntry' })}
           onAssign={(i) => setMgmtModal({ open: true, type: 'Assignment', data: i })}
-          onReturn={(i) => { if (window.confirm(`Return "${i.name}" from ${i.assignedTo || 'its holder'} to stock?`)) itemAction(() => apiService.returnItem(i.id), 'Returned to stock'); }}
+          onReturn={async (i) => { if (await confirmDialog({ title: `Return ${i.name} to stock?`, body: i.assignedTo ? `It is with ${i.assignedTo} now.` : undefined, confirmLabel: 'Return' })) itemAction(() => apiService.returnItem(i.id), 'Returned to stock'); }}
           onReceive={(i) => itemAction(() => apiService.receiveItem(i.id), 'Received into stock')}
           onDispose={(i) => setMgmtModal({ open: true, type: 'Dispose', data: i })}
         />
       );
-      case 'purchases': return <PurchaseModule items={items} onUpdate={() => refresh(['items', 'budgets', 'movements'])} budgets={budgets} departments={departments} suppliers={suppliers} currencySymbol={cur} />;
+      case 'purchases': return <PurchaseModule items={items} onUpdate={() => refresh(['items', 'budgets'])} budgets={budgets} departments={departments} suppliers={suppliers} currencySymbol={cur} />;
       case 'reorder': return <ReorderSuggestions items={items} suppliers={suppliers} settings={settings} onCreatePurchase={(seed) => setMgmtModal({ open: true, type: 'Purchase', data: seed, isNew: true })} />;
-      case 'kits': return <KitsModule items={items} settings={settings} canManage={manageAssets} onUpdate={() => refresh(['items', 'movements'])} />;
-      case 'movements': return <GenericListView title="Transaction Ledger" icon="fa-exchange-alt" items={movements} columns={['date', 'item', 'from', 'to', 'employee', 'status', 'note']} module="movements" canExport />;
-      case 'maintenance': return <MaintenanceList logs={maintenance} items={items} onUpdate={() => refresh(['maintenance_logs', 'items', 'movements'])} onAdd={() => setMgmtModal({ open: true, type: 'Maintenance' })} onEdit={(l) => setMgmtModal({ open: true, type: 'Maintenance', data: l })} onDelete={(item) => handleDeleteGeneric('Maintenance', String(item.id))} currencySymbol={cur} />;
+      case 'kits': return <KitsModule items={items} settings={settings} canManage={manageAssets} onUpdate={() => refresh(['items'])} />;
+      case 'movements': return <LedgerList />;
+      case 'maintenance': return <MaintenanceList logs={maintenance} items={items} onUpdate={() => refresh(['maintenance_logs', 'items'])} onAdd={() => setMgmtModal({ open: true, type: 'Maintenance' })} onEdit={(l) => setMgmtModal({ open: true, type: 'Maintenance', data: l })} onDelete={(item) => handleDeleteGeneric('Maintenance', String(item.id))} currencySymbol={cur} />;
       case 'suppliers': return <SupplierList suppliers={suppliers} onAdd={() => setMgmtModal({ open: true, type: 'Supplier' })} onEdit={(s) => setMgmtModal({ open: true, type: 'Supplier', data: s })} onUpdate={() => refresh(['suppliers', 'items'])} />;
       case 'licenses': return <LicenseList licenses={licenses} suppliers={suppliers} onAdd={() => setMgmtModal({ open: true, type: 'License' })} onEdit={(l) => setMgmtModal({ open: true, type: 'License', data: l })} onUpdate={() => refresh(['licenses'])} />;
       case 'budgets': return <BudgetModule budgets={budgets} items={items} departments={departments} onUpdate={() => refresh(['budgets', 'items'])} currencySymbol={cur} />;
@@ -378,7 +400,7 @@ const App: React.FC = () => {
           onDelete={(item) => handleDeleteGeneric('GatePass', item.id)}
         />
       );
-      case 'settings': return <SettingsModule settings={settings} onUpdate={(s) => setSettings(prev => ({ ...prev, ...s }))} onNavigate={setActiveTab} />;
+      case 'settings': return <SettingsModule settings={settings} onUpdate={(s) => setSettings(prev => ({ ...prev, ...s }))} />;
       case 'departments': return (
         <GenericListView
           title="Departments & Teams" icon="fa-sitemap" items={departments} columns={['id', 'name', 'manager', 'head', 'budget_allocated']}
@@ -394,7 +416,7 @@ const App: React.FC = () => {
 
   if (!isInitialized) return <Spinner />;
 
-  const toaster = <Toaster position="top-right" toastOptions={{ duration: 4000 }} />;
+  const toaster = <><Toaster position="bottom-right" toastOptions={{ duration: 4000 }} /><ConfirmHost /></>;
   const params = new URLSearchParams(window.location.search);
   const resetToken = window.location.pathname === '/reset' ? params.get('token') : null;
 
@@ -405,7 +427,7 @@ const App: React.FC = () => {
     </>
   );
 
-  if (!currentUser) return <>{toaster}<Login onLogin={handleLogin} softwareName={settings.software_name} logoIcon={settings.software_logo} /></>;
+  if (!currentUser) return <>{toaster}<Login onLogin={handleLogin} softwareName={settings.software_name} logoIcon={settings.software_logo} description={settings.software_description} /></>;
 
   if (mustChangePassword) return (
     <>
@@ -419,8 +441,8 @@ const App: React.FC = () => {
     <>
       {toaster}
       <div className="min-h-screen bg-slate-900 flex items-center justify-center p-6 poppins">
-        <div className="max-w-xl w-full bg-white rounded-[40px] p-10 text-center shadow-2xl">
-          <div className="w-20 h-20 bg-rose-50 text-rose-500 rounded-3xl flex items-center justify-center mx-auto mb-6 text-3xl"><i className="fas fa-lock"></i></div>
+        <div className="max-w-xl w-full bg-white rounded-2xl p-10 text-center shadow-2xl">
+          <div className="w-14 h-14 bg-rose-50 text-rose-700 rounded-2xl flex items-center justify-center mx-auto mb-6 text-3xl"><i className="fas fa-lock"></i></div>
           <h2 className="text-2xl font-bold mb-2">Software Activation</h2>
           <p className="text-slate-500 mb-6 text-sm">
             {settings.license_reason && settings.license_reason !== 'Unlicensed' ? `Licence problem: ${settings.license_reason}. ` : 'This installation is not activated yet. '}
@@ -435,7 +457,7 @@ const App: React.FC = () => {
               </button>
             </>
           ) : <p className="text-sm text-slate-500">Please ask your administrator to activate the system.</p>}
-          <button type="button" onClick={handleLogout} className="mt-4 text-xs font-bold text-slate-400 hover:text-slate-600">Sign out</button>
+          <button type="button" onClick={handleLogout} className="mt-4 text-xs font-bold text-slate-500 hover:text-slate-600">Sign out</button>
         </div>
       </div>
     </>
@@ -455,30 +477,16 @@ const App: React.FC = () => {
         badges={{ items: lowStockCount, reorder: lowStockCount }}
         mobileOpen={mobileSidebarOpen} onMobileClose={() => setMobileSidebarOpen(false)}
       />
-      <main className="flex-1 min-w-0 lg:ml-64 p-4 sm:p-6 lg:p-12">
-        {dataLoading && <div className="fixed top-0 left-0 w-full h-1 bg-primary-600 animate-pulse z-50"></div>}
+      <main className="flex-1 min-w-0 lg:ml-64 p-4 sm:p-6 lg:p-8">
         <div className="max-w-[1440px] mx-auto">
-          <header className="mb-10 flex flex-col md:flex-row md:items-end justify-between gap-6 animate-fadeIn">
-            <div className="space-y-1">
-              <div className="flex items-center gap-3">
-                <button type="button" onClick={() => setMobileSidebarOpen(true)} aria-label="Open menu" className="lg:hidden w-9 h-9 rounded-xl bg-white border border-slate-200 text-slate-600 flex items-center justify-center hover:bg-slate-50 shadow-sm">
-                  <i className="fas fa-bars"></i>
-                </button>
-                <div className="w-2 h-8 bg-primary-600 rounded-full"></div>
-                <h1 className="text-2xl md:text-3xl font-black text-slate-800 poppins tracking-tight">{title}</h1>
-              </div>
-              <div className="flex items-center gap-3 pl-5">
-                <span className="px-2.5 py-1 bg-primary-600 text-white rounded-lg text-[10px] font-black uppercase tracking-widest">{currentUser.department || 'All departments'}</span>
-                <p className="text-xs text-slate-400 font-bold uppercase tracking-widest">{session!.role.label}</p>
-              </div>
+          <header className="mb-5 flex flex-wrap items-center justify-between gap-3 min-h-11">
+            <div className="flex items-center gap-3 min-w-0">
+              <button type="button" onClick={() => setMobileSidebarOpen(true)} aria-label="Open menu" className="lg:hidden w-10 h-10 shrink-0 rounded-xl bg-white border border-slate-300 text-slate-700 flex items-center justify-center">
+                <i className="fas fa-bars" aria-hidden="true"></i>
+              </button>
+              <h1 className="text-2xl font-bold text-slate-800 poppins truncate">{title}</h1>
             </div>
-            <div className="flex items-center gap-4 bg-white px-6 py-4 rounded-[2rem] border border-slate-100 shadow-sm">
-              <div className="w-12 h-12 bg-slate-50 text-slate-400 rounded-2xl flex items-center justify-center text-xl border border-slate-100"><i className="fas fa-user-circle"></i></div>
-              <div className="hidden sm:block">
-                <p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] leading-none mb-1">Signed in as</p>
-                <p className="text-sm font-bold text-slate-800">{currentUser.full_name}</p>
-              </div>
-            </div>
+            <div id="page-actions" className="flex flex-wrap items-center gap-2"></div>
           </header>
           {can('system.settings') && <LicenseBanner expiry={settings.license_expiry} onAction={() => setActiveTab('settings')} />}
           {showTzBanner && (
@@ -489,14 +497,14 @@ const App: React.FC = () => {
                 Detected: <b>{Intl.DateTimeFormat().resolvedOptions().timeZone}</b>.
               </p>
               <div className="flex gap-2">
-                <button type="button" onClick={confirmTimezone} className="px-4 py-2 rounded-xl bg-amber-600 text-white font-bold text-xs">Use this zone</button>
-                <button type="button" onClick={() => setActiveTab('settings')} className="px-4 py-2 rounded-xl bg-white border border-amber-200 font-bold text-xs">Choose another</button>
+                <Button size="sm" onClick={confirmTimezone}>Use this zone</Button>
+                <Button size="sm" tone="secondary" onClick={() => setActiveTab('settings')}>Choose another</Button>
               </div>
             </div>
           )}
           <ErrorBoundary key={activeTab} compact>
             <Suspense fallback={<PageSkeleton />}>
-              {dataLoading && !allUsers.length && !items.length && !employees.length ? <PageSkeleton /> : renderModule()}
+              {(TAB_DATA[activeTab] || []).every(n => loaded.has(n)) ? renderModule() : <PageSkeleton />}
             </Suspense>
           </ErrorBoundary>
         </div>
@@ -536,12 +544,11 @@ const App: React.FC = () => {
           <Suspense fallback={<PageSkeleton />}>
             {viewModal.type === 'Employee' && (
               <EmployeeDetails
-                employee={viewModal.data} allUsers={allUsers} currentUser={currentUser}
-                items={items.filter(i => i.assigned_employee_id ? i.assigned_employee_id === viewModal.data.id : (!!i.assignedTo && i.assignedTo === viewModal.data.name))}
+                employee={viewModal.data} allUsers={allUsers}
                 linkedUser={allUsers.find(u => u.id === viewModal.data.user_id)}
               />
             )}
-            {viewModal.type === 'Details' && <ItemDetails item={items.find(i => i.id === viewModal.data.id) || viewModal.data} movements={movements} currencySymbol={settings.currency_symbol} onChanged={() => refresh(['items'])} />}
+            {viewModal.type === 'Details' && <ItemDetails item={items.find(i => i.id === viewModal.data.id) || viewModal.data} currencySymbol={settings.currency_symbol} onChanged={() => refresh(['items'])} />}
           </Suspense>
         </Modal>
       )}

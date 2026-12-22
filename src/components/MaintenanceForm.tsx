@@ -48,10 +48,10 @@ const MaintenanceForm: React.FC<MaintenanceFormProps> = ({ items, onSubmit, init
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="space-y-2">
-          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Asset Reference</label>
+        <label className="block space-y-2">
+          <span className="text-xs font-bold text-slate-500 ml-1">Asset Reference</span>
           <select
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
+            className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
             value={formData.itemId}
             onChange={(e) => setFormData({ ...formData, itemId: e.target.value })}
             required
@@ -63,37 +63,37 @@ const MaintenanceForm: React.FC<MaintenanceFormProps> = ({ items, onSubmit, init
               <option key={i.id} value={i.id}>{i.name}{i.serial ? ` (${i.serial})` : ''}</option>
             ))}
           </select>
-        </div>
-        <div className="space-y-2">
-          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Issue Category</label>
+        </label>
+        <label className="block space-y-2">
+          <span className="text-xs font-bold text-slate-500 ml-1">Issue Category</span>
           <select
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
+            className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
             value={formData.issueType}
             onChange={(e) => setFormData({ ...formData, issueType: e.target.value })}
           >
             {issueTypes.map(t => <option key={t} value={t}>{t}</option>)}
           </select>
-        </div>
+        </label>
       </div>
 
       <div className="p-5 bg-slate-50 rounded-2xl border border-slate-100 space-y-4">
          <div className="flex items-center justify-between">
             <div>
                <p className="text-xs font-bold text-slate-800">Repair Assessment</p>
-               <p className="text-[10px] text-slate-400 font-medium">Is this asset fixable or should it be scrapped?</p>
+               <p className="text-xs text-slate-600 text-sm">Is this asset fixable or should it be scrapped?</p>
             </div>
             <div className="flex bg-white p-1 rounded-xl border border-slate-200">
                <button
                   type="button"
                   onClick={() => setFormData({ ...formData, isRepairable: true, status: formData.status === 'SCRAPPED' ? 'OPEN' : formData.status })}
-                  className={`px-4 py-2 rounded-lg text-[10px] font-bold uppercase transition ${formData.isRepairable ? 'bg-primary-600 text-white' : 'text-slate-400 hover:text-slate-600'}`}
+                  className={`px-4 py-2.5 rounded-lg text-sm font-bold transition ${formData.isRepairable ? 'bg-primary-600 text-white' : 'text-slate-500 hover:text-slate-600'}`}
                >
                   Repairable
                </button>
                <button
                   type="button"
                   onClick={() => setFormData({ ...formData, isRepairable: false, status: 'SCRAPPED' })}
-                  className={`px-4 py-2 rounded-lg text-[10px] font-bold uppercase transition ${!formData.isRepairable ? 'bg-rose-600 text-white' : 'text-slate-400 hover:text-slate-600'}`}
+                  className={`px-4 py-2.5 rounded-lg text-sm font-bold transition ${!formData.isRepairable ? 'bg-rose-600 text-white' : 'text-slate-500 hover:text-slate-600'}`}
                >
                   Non-Repairable
                </button>
@@ -101,32 +101,32 @@ const MaintenanceForm: React.FC<MaintenanceFormProps> = ({ items, onSubmit, init
          </div>
       </div>
 
-      <div className="space-y-2">
-        <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Issue Description</label>
+      <label className="block space-y-2">
+        <span className="text-xs font-bold text-slate-500 ml-1">Issue Description</span>
         <textarea
-          className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500 min-h-[100px]"
+          className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-primary-500 min-h-[100px]"
           value={formData.description}
           onChange={(e) => setFormData({ ...formData, description: e.target.value })}
           placeholder="Describe the damage or fault..."
           required
         />
-      </div>
+      </label>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="space-y-2">
-          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Estimated Cost ({currencySymbol})</label>
+        <label className="block space-y-2">
+          <span className="text-xs font-bold text-slate-500 ml-1">Estimated Cost ({currencySymbol})</span>
           <input
             type="number"
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
+            className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
             value={formData.cost}
             onChange={(e) => setFormData({ ...formData, cost: Number(e.target.value) })}
             min={0}
           />
-        </div>
-        <div className="space-y-2">
-          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Ticket Status</label>
+        </label>
+        <label className="block space-y-2">
+          <span className="text-xs font-bold text-slate-500 ml-1">Ticket Status</span>
           <select
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
+            className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
             value={formData.status}
             onChange={(e) => setFormData({ ...formData, status: e.target.value as any })}
           >
@@ -135,7 +135,7 @@ const MaintenanceForm: React.FC<MaintenanceFormProps> = ({ items, onSubmit, init
             <option value="FIXED">FIXED (Restored to Stock)</option>
             <option value="SCRAPPED">SCRAPPED (Non-Functional)</option>
           </select>
-        </div>
+        </label>
       </div>
 
       <div className="pt-6 border-t border-slate-50">

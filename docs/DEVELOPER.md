@@ -91,21 +91,24 @@ server/
   config.js           environment variables, production hard-fail
   db.js               pool, query(), withTx(fn), waitForDb()
   migrate.js          runs server/migrations/NNN_*.js once each
-  migrations/         001_baseline, 002_authz_links_rules, 003_rename_xplocore, helpers
+  migrations/         001_baseline, 002_authz_links_rules, 003_rename_xplocore, 004_audit_21, helpers
   schema.js           column whitelist + type coercion (cleanRow), rowOut, insertSql / updateSql
   settings.js         cached settings row; brandingView / memberView / adminView
   time.js             orgNow / orgToday (organisation time zone) + date-string maths
   ids.js              nextId(conn, table): sequential ids (EMP-000042, IBS-AST-000123)
   license.js          verifyLicense / generateLicense
-  mailer.js audit.js constants.js http.js
+  jobs.js             hourly: leavers become inactive, clean-up of old audit entries / alerts
+  csv.js mailer.js audit.js constants.js http.js
   auth/tokens.js      signToken / verifyToken, reset-token hashing
   auth/middleware.js  authenticate, optionalAuth, requirePasswordChanged, licenseGuard
   authz/permissions.js  ALL_PERMISSIONS, MODULES (per-table rules), can(), requirePerm()
   authz/scope.js      personScope / employeeScope SQL filters, assertPersonInScope
   services/           business rules, each function takes a transaction connection
+    accounts.js         every write to a login, and login ↔ staff record sync
     people.js           shifts, holidays, resolvePerson (account ↔ staff record)
     leave.js  attendance.js  payroll.js  inventory.js  notify.js
   routes/
+    me.js               home screen data, own payslips     reports.js   report definitions
     auth.js  settings.js  users.js  hr.js  inventory.js  notifications.js  admin.js
     crud.js             generic GET / POST / PUT / DELETE for every table in MODULES, with HOOKS
 src/
@@ -115,10 +118,10 @@ src/
   api.ts              the only place that calls fetch()
   types.ts            shared types, PERMISSION_GROUPS, DATA_SCOPES, THEME_COLORS
   lib/                dates.ts  html.ts  permissions.ts  stock.ts  useAsyncAction.ts
-  components/         one file per screen or form; ui.tsx holds shared form parts
+  components/         one file per screen or form; ui.tsx = shared parts, Confirm.tsx = dialogs
   styles/index.css    Tailwind entry, theme palette, animations, colour safelist
 tests/
-  server/unit.test.js   pure backend logic        server/api.test.js   API against MariaDB
+  server/unit.test.js   pure backend logic        server/*.test.js     API against MariaDB
   src/lib.test.ts       frontend helpers           e2e/smoke.mjs        Playwright browser run
 docs/                 this guide and the API reference
 ```
@@ -212,7 +215,7 @@ one there and write it with `utcNow()`. Business "now" is `orgNow()` /
 
 ### Adding a migration
 
-Create `server/migrations/004_<name>.js` (next free number):
+Create `server/migrations/005_<name>.js` (next free number):
 
 ```js
 'use strict';
@@ -289,7 +292,7 @@ export. Dedicated routes use `requirePerm('key')` and, for HR data,
 
 Example: a **Vehicles** list with a driver and a registration expiry.
 
-**1. Migration** — `server/migrations/004_vehicles.js`
+**1. Migration** — `server/migrations/005_vehicles.js`
 
 ```js
 'use strict';
@@ -404,14 +407,14 @@ a thrown error rolls everything back.
 
 | Rule | Where |
 | --- | --- |
-| Which days count (shift working days minus holidays) | `countWorkingDays`, `isWorkingDay` in `people.js` |
+| Which days count (shift working days minus holidays) | `listWorkingDays`, `isWorkingDay` in `people.js` |
 | Balance check, pending days reserved | `assertBalance`, `pendingDays` |
 | Default allowance when no row exists | `lockBalance` (uses `settings.default_leave_days`) |
 | Overlap rule | `assertNoOverlap` |
 | Allowed status changes | `TRANSITIONS` (`PENDING → APPROVED / REJECTED`, `APPROVED → CANCELLED`) |
 | Who may decide (not own leave unless admin, inside scope) | `decide` |
 | Leave type without a balance limit | constant `UNPAID` |
-| Balance year (= year of the start date) | `yearOf` |
+| Which year is charged (split at New Year) | `chargesOf`, column `days_next_year` |
 | Who is notified | end of `create` and `decide` |
 
 ### Attendance — `attendance.js`
@@ -423,16 +426,17 @@ a thrown error rolls everything back.
 | One record per day, check-out window, minimum hours | `checkIn`, `checkOut` |
 | Manual entries by managers | `prepareManual` (called from `HOOKS.attendance`) |
 | Removal requests | `requestDelete`, `decideDelete` |
-| Monthly calendar, absences, unpaid days | `monthlySummary` (day codes P L D V U A H O) |
+| Absences, unpaid days, day codes (P L D V U A H O) | `summaryFor` (any period), `monthlySummary` |
 
 `unpaid_days = absent + unpaid_leave + half_day × 0.5` — the last line of
-`monthlySummary`. Payroll uses that number.
+`summaryFor`. Payroll uses that number.
 
 ### Payroll — `payroll.js`
 
 | Rule | Where |
 | --- | --- |
-| Probation, provident fund, increment due | `termsFor` |
+| Employed in the month (joining / leaving date) | `employedIn` |
+| Pro-rata salary, probation, provident fund, increment due | `termsFor` |
 | Suggested deduction (salary ÷ working days × unpaid days) | `preview` |
 | Net pay formula, one payslip per month, no future months | `pay` |
 | Yearly increment (percent from settings, once per 12 months) | `increment` |
@@ -446,17 +450,34 @@ Amounts are always computed on the server; the client sends only
 | --- | --- |
 | Status flow: receive / assign / return / sell or scrap | `receive`, `assign`, `giveBack`, `dispose` |
 | Kits move with their contents | inside `assign` / `giveBack` |
-| Maintenance ticket ↔ asset status | `applyMaintenance` |
+| Maintenance ticket ↔ asset status | `applyMaintenance`, `hasOpenTicket` |
 | Gate pass open / close | `gatePassHooks`, `closeGatePass`, `markReturned` |
 | Budget "spent" and over-limit warning | `recomputeBudget`, `budgetWarning` |
 | Ledger entry format | `addMovement` |
 | Validation on generic asset saves | `itemHooks` |
 
-### Accounts — `routes/users.js`
+### Accounts — `accounts.js`
 
-Account ↔ staff record sync is `syncEmployee`; role-assignment limits are
-`assertMayAssignRole`; last-administrator protection is in the `PUT` and
-`DELETE` handlers.
+| Rule | Where |
+| --- | --- |
+| Columns shared by login and staff record | `SHARED`, `syncEmployee`, `syncAccount` |
+| Who may grant a role / control a login | `accessBeyond`, `assertMayAssignRole`, `assertMayControl` |
+| Last administrator stays | `assertNotLastAdmin` |
+| Staff-record edits that reach a login | `assertMayEditLinkedStaff` |
+
+Screens, the Staff Directory and imports all go through these functions. Never
+write to `users` from anywhere else.
+
+### Reports — `routes/reports.js`
+
+Add an entry to `REPORTS` (permission, columns, `rows()`); the screen, totals,
+print view and CSV follow from it. `rows()` must apply the data scope.
+
+### Concurrency
+
+`withTx` runs at READ COMMITTED and repeats the function after a deadlock, so
+keep side effects such as e-mails out of it. Before a "does it exist already?" check for a person,
+call `lockPerson`.
 
 ---
 
@@ -489,7 +510,14 @@ Read settings on the server with `settings.get()`; after writing use
 - **Permissions**: `can('key')`; never compare role names.
 - **Forms**: `Field`, `inputCls`, `SubmitButton`, `StatusBadge`, `money` from
   `components/ui.tsx`; wrap submit handlers in `useAsyncAction` so a double
-  click cannot submit twice.
+  click cannot submit twice. Use `Button` / `IconButton` for buttons.
+- **Tables**: `TableWrap` + `className="data-table"`; on phones each row becomes a
+  labelled card (`stack={false}` turns that off). `Pager` + `getPaginated` for
+  lists that grow without limit.
+- **Questions**: `await confirmDialog({...})` / `promptDialog({...})`, never the
+  browser's `confirm` / `prompt`.
+- **Accessibility**: the browser test runs axe on every screen; text is at least
+  12 px and `slate-500` or darker.
 - **Dates**: `src/lib/dates.ts` only (`formatDate`, `formatDateTime`,
   `todayYmd`, `toYmd`, `daysBetween`, `monthKey`).
 - **Printing**: build markup with the `html` tag from `src/lib/html.ts` (it
@@ -502,7 +530,8 @@ Read settings on the server with `settings.get()`; after writing use
 - **Stock numbers**: `isActiveAsset`, `stockByCategory`, `lowStock` in
   `src/lib/stock.ts` are the single definition used by badge, dashboard and reorder.
 - **Screens are lazy-loaded** in `App.tsx`; after a change that affects shared
-  data call the `onUpdate` / `refresh([...])` passed by `App`.
+  data call the `onUpdate` / `refresh([...])` passed by `App`. List the
+  collections a new screen needs in `TAB_DATA`.
 - **Content-Security-Policy**: no CDN scripts, fonts or images. Add packages
   with npm and import them; external hosts must be added to the CSP in
   `server/app.js` deliberately.
@@ -515,7 +544,7 @@ Read settings on the server with `settings.get()`; after writing use
 | Suite | File | Needs |
 | --- | --- | --- |
 | Backend logic | `tests/server/unit.test.js` | nothing |
-| API regression (security, leave, attendance, payroll, assets, backup…) | `tests/server/api.test.js` | MariaDB via `TEST_DB_*` |
+| API regression (security, leave, attendance, payroll, assets, backup…) | `tests/server/api.test.js`, `audit21.test.js` | MariaDB via `TEST_DB_*` |
 | Frontend helpers | `tests/src/lib.test.ts` | nothing |
 | Browser smoke | `tests/e2e/smoke.mjs` | running server, fresh DB, Playwright |
 
@@ -524,7 +553,9 @@ When you fix a bug, add the case to `api.test.js` first; the helper
 `bob`, `aud` (custom role).
 
 `.github/workflows/ci.yml` runs on every push: typecheck, lint, tests with a
-MariaDB service, build and `npm audit` on Node 22 and 24, plus `docker build`.
+MariaDB service, build and `npm audit` on Node 22 and 24; the browser test; and
+`docker compose up` with a health check. It also runs weekly, so new security
+advisories in dependencies are noticed.
 
 ---
 

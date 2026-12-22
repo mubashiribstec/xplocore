@@ -1,5 +1,7 @@
 
+import { TableWrap, StatusBadge } from './ui.tsx';
 import React, { useMemo, useState } from 'react';
+import { confirmDialog } from './Confirm.tsx';
 import toast from 'react-hot-toast';
 import { InventoryItem, ItemStatus, Employee } from '../types.ts';
 import { apiService } from '../api.ts';
@@ -44,7 +46,7 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
   }, [items, search, filter]);
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm(`Permanently delete item ${id}?`)) return;
+    if (!await confirmDialog({ title: `Delete asset ${id}?`, body: 'It disappears from the register for good. To keep its history, use Sell / Scrap instead.', tone: 'danger', confirmLabel: 'Delete' })) return;
     try {
       await apiService.del('items', id);
       toast.success('Item deleted');
@@ -54,34 +56,22 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
     }
   };
 
-  const getStatusBadge = (status: ItemStatus) => {
-    switch (status) {
-      case ItemStatus.IN_USE: return 'bg-emerald-50 text-emerald-600 border-emerald-100';
-      case ItemStatus.ASSIGNED: return 'bg-blue-50 text-blue-600 border-blue-100';
-      case ItemStatus.AVAILABLE: return 'bg-primary-50 text-primary-600 border-primary-100';
-      case ItemStatus.BACKUP: return 'bg-amber-50 text-amber-600 border-amber-100';
-      case ItemStatus.FAULTY: return 'bg-rose-50 text-rose-600 border-rose-100';
-      case ItemStatus.PURCHASED: return 'bg-slate-50 text-slate-600 border-slate-100';
-      default: return 'bg-slate-50 text-slate-500';
-    }
-  };
-
   return (
     <div className="space-y-6 animate-fadeIn">
       <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-center gap-4">
         <div className="relative flex-1 w-full">
-          <i className="fas fa-search absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"></i>
+          <i className="fas fa-search absolute left-4 top-1/2 -translate-y-1/2 text-slate-500"></i>
           <input 
             type="text" 
-            placeholder="Search assets..." 
-            className={`w-full pl-12 pr-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 transition text-sm`}
+            placeholder="Search assets..." aria-label="Search assets..." 
+            className={`w-full pl-12 pr-4 py-3 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 transition text-sm`}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
         <div className="flex items-center gap-3 w-full md:w-auto">
-          <select 
-            className="px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl text-sm font-medium focus:outline-none"
+          <select aria-label="Status"
+            className="px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm font-medium focus:outline-none"
             value={filter}
             onChange={(e) => setFilter(e.target.value as any)}
           >
@@ -92,9 +82,9 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
             ))}
           </select>
           {canManage && onAddAsset && (
-            <button 
+            <button type="button" 
               onClick={onAddAsset} 
-              className={`px-4 py-3 bg-primary-600 text-white rounded-xl hover:bg-primary-700 transition font-bold text-sm shadow-lg shadow-primary-100 flex items-center gap-2 whitespace-nowrap`}
+              className={`px-4 py-3 bg-primary-600 text-white rounded-xl hover:bg-primary-700 transition font-bold text-sm flex items-center gap-2 whitespace-nowrap`}
             >
               <i className="fas fa-plus"></i> New Asset
             </button>
@@ -102,11 +92,11 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
         </div>
       </div>
 
-      <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+        <TableWrap>
           <table className="w-full text-left">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-100 text-slate-500 text-[11px] font-bold uppercase tracking-wider">
+              <tr className="bg-slate-50 border-b border-slate-100 text-slate-500 text-xs font-bold">
                 <th className="px-6 py-5">Asset</th>
                 <th className="px-6 py-5">Status</th>
                 <th className="px-6 py-5">Location</th>
@@ -135,18 +125,16 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
                       </div>
                       <div>
                         <p className="text-sm font-bold text-slate-800">{item.name}</p>
-                        <p className="text-[10px] font-semibold text-slate-400">{item.id}{item.serial ? ` • ${item.serial}` : ''}{item.is_kit ? ' • KIT' : ''}</p>
+                        <p className="text-xs font-semibold text-slate-500">{item.id}{item.serial ? ` • ${item.serial}` : ''}{item.is_kit ? ' • KIT' : ''}</p>
                       </div>
                     </div>
                   </td>
                   <td className="px-6 py-4">
-                    <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase border ${getStatusBadge(item.status)}`}>
-                      {String(item.status || 'UNKNOWN').replace('-', ' ')}
-                    </span>
+                    <StatusBadge status={item.status} />
                   </td>
                   <td className="px-6 py-4 text-xs font-bold text-slate-700">{item.location || 'N/A'}</td>
                   <td className="px-6 py-4">
-                    <button
+                    <button type="button"
                       onClick={() => {
                         if (onViewEmployee && item.assignedTo && item.assignedTo !== '-') {
                           onViewEmployee({ name: item.assignedTo, department: item.department } as any);
@@ -156,33 +144,33 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
                     >
                       {item.assignedTo || '-'}
                     </button>
-                    <p className="text-[10px] text-slate-400">{item.department || '-'}</p>
+                    <p className="text-xs text-slate-500">{item.department || '-'}</p>
                   </td>
                   <td className="px-6 py-4 text-xs font-bold text-right text-slate-700">{currencySymbol} {Number(item.cost || 0).toLocaleString()}</td>
                   <td className="px-6 py-4">
                     <div className="flex items-center justify-center gap-2">
-                      <button
+                      <button type="button"
                         onClick={() => onView(item)}
                         className={`w-8 h-8 rounded-lg bg-primary-50 text-primary-600 hover:bg-primary-100 transition flex items-center justify-center`}
-                        title="View Details"
+                        title="View Details" aria-label="View Details"
                       >
                         <i className="fas fa-eye text-xs"></i>
                       </button>
                       {canManage && onReceive && item.status === ItemStatus.PURCHASED && (
-                        <button type="button" onClick={() => onReceive(item)} className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition flex items-center justify-center" title="Receive into stock">
+                        <button type="button" onClick={() => onReceive(item)} className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition flex items-center justify-center" title="Receive into stock" aria-label="Receive into stock">
                           <i className="fas fa-box-open text-xs"></i>
                         </button>
                       )}
                       {canMove && onReturn && (item.status === ItemStatus.ASSIGNED || item.status === ItemStatus.IN_USE) && (
-                        <button type="button" onClick={() => onReturn(item)} className="w-8 h-8 rounded-lg bg-cyan-50 text-cyan-600 hover:bg-cyan-100 transition flex items-center justify-center" title="Return to stock">
+                        <button type="button" onClick={() => onReturn(item)} className="w-8 h-8 rounded-lg bg-cyan-50 text-cyan-600 hover:bg-cyan-100 transition flex items-center justify-center" title="Return to stock" aria-label="Return to stock">
                           <i className="fas fa-rotate-left text-xs"></i>
                         </button>
                       )}
                       {canMove && onAssign && (item.status === ItemStatus.AVAILABLE || item.status === ItemStatus.BACKUP) && (
-                        <button
+                        <button type="button"
                           onClick={() => onAssign(item)}
-                          className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition flex items-center justify-center"
-                          title="Assign"
+                          className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition flex items-center justify-center"
+                          title="Assign" aria-label="Assign"
                         >
                           <i className="fas fa-user-plus text-xs"></i>
                         </button>
@@ -191,17 +179,17 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
                       <button
                         type="button"
                         onClick={() => onEdit(item)}
-                        className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-100 transition flex items-center justify-center"
-                        title="Edit Asset"
+                        className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 transition flex items-center justify-center"
+                        title="Edit Asset" aria-label="Edit Asset"
                       >
                         <i className="fas fa-edit text-xs"></i>
                       </button>
                       )}
                       {canManage && onDispose && !item.is_kit && item.status !== ItemStatus.SOLD && item.status !== ItemStatus.SCRAPPED && (
-                        <button
+                        <button type="button"
                           onClick={() => onDispose(item)}
-                          className="w-8 h-8 rounded-lg bg-violet-50 text-violet-600 hover:bg-violet-100 transition flex items-center justify-center"
-                          title="Dispose / Sell"
+                          className="w-8 h-8 rounded-lg bg-violet-50 text-violet-700 hover:bg-violet-100 transition flex items-center justify-center"
+                          title="Dispose / Sell" aria-label="Dispose / Sell"
                         >
                           <i className="fas fa-tag text-xs"></i>
                         </button>
@@ -210,8 +198,8 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
                       <button
                         type="button"
                         onClick={() => handleDelete(item.id)}
-                        className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 transition flex items-center justify-center"
-                        title="Delete Asset"
+                        className="w-8 h-8 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 transition flex items-center justify-center"
+                        title="Delete Asset" aria-label="Delete Asset"
                       >
                         <i className="fas fa-trash text-xs"></i>
                       </button>
@@ -222,7 +210,7 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
               ))}
             </tbody>
           </table>
-        </div>
+        </TableWrap>
       </div>
     </div>
   );

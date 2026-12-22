@@ -3,6 +3,8 @@ name: CI
 on:
   push:
   pull_request:
+  schedule:
+    - cron: '23 4 * * 1'      # weekly: catches new security advisories in dependencies
 
 permissions:
   contents: read
@@ -47,9 +49,65 @@ jobs:
       - run: npm run build
       - run: npm audit --omit=dev --audit-level=high
 
+  browser:
+    name: Browser test
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:lts
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: xplocore_e2e
+          MARIADB_USER: smartstock
+          MARIADB_PASSWORD: smartstock
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s --health-timeout=5s --health-retries=12
+    env:
+      NODE_ENV: development
+      DB_HOST: 127.0.0.1
+      DB_NAME: xplocore_e2e
+      DB_USER: smartstock
+      DB_PASSWORD: smartstock
+      SHOT_DIR: /tmp/screenshots
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm install --no-save playwright && npx playwright install --with-deps chromium
+      - name: Start the server and run the test
+        run: |
+          node server/index.js > /tmp/server.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:3000/health && break; sleep 1; done
+          npm run test:e2e || { tail -50 /tmp/server.log; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: screenshots
+          path: /tmp/screenshots
+
   docker:
-    name: Docker image builds
+    name: Docker stack starts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t xplocore:ci .
+      - name: Build and start with throw-away secrets
+        run: |
+          {
+            echo "DB_ROOT_PASSWORD=$(openssl rand -hex 16)"
+            echo "DB_PASSWORD=$(openssl rand -hex 16)"
+            echo "JWT_SECRET=$(openssl rand -hex 32)"
+            echo "LICENSE_SECRET=$(openssl rand -hex 32)"
+          } > .env
+          docker compose up -d --build --wait --wait-timeout 180 || { docker compose logs; exit 1; }
+      - name: Healthy, and the pages are served
+        run: |
+          curl -sf http://127.0.0.1:3000/health | grep '"ok"'
+          curl -sf http://127.0.0.1:3000/ | grep '<div id="root">'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/users)" = 401

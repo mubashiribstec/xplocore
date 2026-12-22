@@ -1,5 +1,6 @@
 
 import React, { useEffect, useState } from 'react';
+import { confirmDialog } from './Confirm.tsx';
 import toast from 'react-hot-toast';
 import { apiService } from '../api.ts';
 import { LookupOption, LookupCategory, LOOKUP_CATEGORIES, THEME_COLORS } from '../types.ts';
@@ -90,7 +91,7 @@ const LookupManager: React.FC<LookupManagerProps> = ({ isOpen, onClose, onChange
   };
 
   const handleDelete = async (o: LookupOption) => {
-    if (!window.confirm(`Permanently delete "${o.label}"? Existing records keep their old value; only new dropdowns are affected.`)) return;
+    if (!await confirmDialog({ title: `Delete the option ${o.label}?`, body: 'Existing records keep their value; it only disappears from the lists.', tone: 'danger', confirmLabel: 'Delete' })) return;
     try {
       await apiService.genericDelete('lookup_options', o.id);
       apiService.invalidateLookups();
@@ -108,29 +109,29 @@ const LookupManager: React.FC<LookupManagerProps> = ({ isOpen, onClose, onChange
     <Modal title="Admin: dropdown options" onClose={onClose}>
       {!editing ? (
         <div className="space-y-4">
-          <div className="space-y-1">
-            <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Category</label>
+          <label className="block space-y-1">
+            <span className="text-xs font-bold text-slate-500">Category</span>
             <select
               value={category}
               onChange={e => setCategory(e.target.value as LookupCategory)}
-              className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold"
+              className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl font-bold"
             >
               {LOOKUP_CATEGORIES.map(c => (
                 <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>
               ))}
             </select>
-          </div>
+          </label>
 
-          <button
+          <button type="button"
             onClick={() => setEditing(blankRow(category))}
-            className="w-full py-3 bg-primary-600 text-white rounded-2xl font-bold"
+            className="w-full py-3 bg-primary-600 text-white rounded-xl font-bold text-sm"
           >
             <i className="fas fa-plus mr-2"></i> Add option
           </button>
 
           <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
             {visible.length === 0 && (
-              <p className="text-xs text-slate-400 italic text-center py-6">
+              <p className="text-xs text-slate-500 italic text-center py-6">
                 No options yet for this category.
               </p>
             )}
@@ -141,26 +142,26 @@ const LookupManager: React.FC<LookupManagerProps> = ({ isOpen, onClose, onChange
                   <div className="min-w-0">
                     <p className="text-sm font-bold text-slate-800 truncate">
                       {o.label}
-                      {!o.active && <span className="ml-2 text-[10px] font-bold text-slate-400 uppercase tracking-widest">hidden</span>}
+                      {!o.active && <span className="ml-2 text-xs font-bold text-slate-500">hidden</span>}
                     </p>
-                    <p className="text-[10px] text-slate-400 font-mono">{o.value} · order {o.sort_order}</p>
+                    <p className="text-xs text-slate-500 font-mono">{o.value} · order {o.sort_order}</p>
                   </div>
                 </div>
                 <div className="flex gap-1 shrink-0">
-                  <button onClick={() => handleToggleActive(o)} className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-100" title={o.active ? 'Hide' : 'Restore'}>
+                  <button type="button" onClick={() => handleToggleActive(o)} className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100" title={o.active ? 'Hide' : 'Restore'} aria-label={o.active ? 'Hide' : 'Restore'}>
                     <i className={`fas ${o.active ? 'fa-eye-slash' : 'fa-eye'} text-xs`}></i>
                   </button>
-                  <button onClick={() => setEditing({ ...o })} className="w-8 h-8 rounded-lg bg-primary-50 text-primary-600 hover:bg-primary-100" title="Edit">
+                  <button type="button" onClick={() => setEditing({ ...o })} className="w-8 h-8 rounded-lg bg-primary-50 text-primary-600 hover:bg-primary-100" title="Edit" aria-label="Edit">
                     <i className="fas fa-edit text-xs"></i>
                   </button>
-                  <button onClick={() => handleDelete(o)} className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100" title="Delete">
+                  <button type="button" onClick={() => handleDelete(o)} className="w-8 h-8 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100" title="Delete" aria-label="Delete">
                     <i className="fas fa-trash-alt text-xs"></i>
                   </button>
                 </div>
               </div>
             ))}
           </div>
-          <p className="text-[10px] text-slate-400 font-bold">
+          <p className="text-xs text-slate-500 font-bold">
             <i className="fas fa-info-circle mr-1"></i>
             Hiding an option keeps historical records intact and only removes
             it from new dropdowns.
@@ -169,22 +170,22 @@ const LookupManager: React.FC<LookupManagerProps> = ({ isOpen, onClose, onChange
       ) : (
         <form onSubmit={handleSave} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Value (stored)</label>
-              <input required value={editing.value} onChange={e => setEditing({ ...editing, value: e.target.value })} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-mono" placeholder="e.g. VACATION" />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Label (displayed)</label>
-              <input required value={editing.label} onChange={e => setEditing({ ...editing, label: e.target.value })} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" placeholder="e.g. Vacation" />
-            </div>
+            <label className="block space-y-1">
+              <span className="text-xs font-bold text-slate-500">Value (stored)</span>
+              <input required value={editing.value} onChange={e => setEditing({ ...editing, value: e.target.value })} className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl font-mono" placeholder="e.g. VACATION" />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-xs font-bold text-slate-500">Label (displayed)</span>
+              <input required value={editing.label} onChange={e => setEditing({ ...editing, label: e.target.value })} className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl" placeholder="e.g. Vacation" />
+            </label>
           </div>
           <div className="grid grid-cols-2 gap-3">
+            <label className="block space-y-1">
+              <span className="text-xs font-bold text-slate-500">Sort order</span>
+              <input required type="number" value={editing.sort_order} onChange={e => setEditing({ ...editing, sort_order: Number(e.target.value) })} className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl font-bold" />
+            </label>
             <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Sort order</label>
-              <input required type="number" value={editing.sort_order} onChange={e => setEditing({ ...editing, sort_order: Number(e.target.value) })} className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold" />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Active</label>
+              <p className="text-xs font-bold text-slate-500">Active</p>
               <button type="button" onClick={() => setEditing({ ...editing, active: !editing.active })}
                 className={`w-full px-4 py-3 rounded-xl font-bold text-sm ${editing.active ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-50 text-slate-500 border border-slate-200'}`}>
                 {editing.active ? 'ON' : 'Hidden'}
@@ -192,7 +193,7 @@ const LookupManager: React.FC<LookupManagerProps> = ({ isOpen, onClose, onChange
             </div>
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Color</label>
+            <p className="text-xs font-bold text-slate-500">Color</p>
             <div className="grid grid-cols-9 gap-2">
               {THEME_COLORS.map(c => (
                 <button key={c} type="button" onClick={() => setEditing({ ...editing, color: c })}
@@ -204,7 +205,7 @@ const LookupManager: React.FC<LookupManagerProps> = ({ isOpen, onClose, onChange
           </div>
           <div className="flex gap-3 pt-2">
             <button type="button" onClick={() => setEditing(null)} className="flex-1 py-3 bg-slate-100 text-slate-600 rounded-2xl font-bold">Cancel</button>
-            <button type="submit" disabled={busy} className="flex-1 py-3 bg-primary-600 text-white rounded-2xl font-bold disabled:opacity-50">
+            <button type="submit" disabled={busy} className="flex-1 py-3 bg-primary-600 text-white rounded-xl font-bold disabled:opacity-50">
               {busy ? <i className="fas fa-spinner animate-spin"></i> : 'Save option'}
             </button>
           </div>

@@ -36,70 +36,70 @@ const LicenseForm: React.FC<LicenseFormProps> = ({ suppliers, onSubmit, initialD
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
-      <div className="space-y-2">
-        <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Software Package</label>
+      <label className="block space-y-2">
+        <span className="text-xs font-bold text-slate-500 ml-1">Software Package</span>
         <input
           type="text"
-          className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
+          className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
           value={formData.softwareName}
           onChange={(e) => setFormData({ ...formData, softwareName: e.target.value })}
           placeholder="e.g. Adobe Creative Cloud"
           required
         />
-      </div>
+      </label>
 
-      <div className="space-y-2">
-        <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">License / Product Key</label>
+      <label className="block space-y-2">
+        <span className="text-xs font-bold text-slate-500 ml-1">License / Product Key</span>
         <input
           type="text"
-          className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500 font-mono"
+          className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-primary-500 font-mono"
           value={formData.keyString}
           onChange={(e) => setFormData({ ...formData, keyString: e.target.value })}
           placeholder="XXXXX-XXXXX-XXXXX-XXXXX"
           required
         />
-      </div>
+      </label>
 
       <div className="grid grid-cols-2 gap-6">
-        <div className="space-y-2">
-          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Total Seats</label>
+        <label className="block space-y-2">
+          <span className="text-xs font-bold text-slate-500 ml-1">Total Seats</span>
           <input
             type="number"
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
+            className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
             value={formData.seatsTotal}
             onChange={(e) => setFormData({ ...formData, seatsTotal: Number(e.target.value) })}
             min={1}
             required
           />
-        </div>
-        <div className="space-y-2">
-          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Seats Assigned</label>
+        </label>
+        <label className="block space-y-2">
+          <span className="text-xs font-bold text-slate-500 ml-1">Seats Assigned</span>
           <input
             type="number"
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
+            className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
             value={formData.seatsUsed}
             onChange={(e) => setFormData({ ...formData, seatsUsed: Number(e.target.value) })}
             min={0}
             max={formData.seatsTotal}
           />
-        </div>
+        </label>
       </div>
 
       <div className="grid grid-cols-2 gap-6">
-        <div className="space-y-2">
-          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Expiration Date</label>
+        <label className="block space-y-2">
+          <span className="text-xs font-bold text-slate-500 ml-1">Expiration Date</span>
           <input
             type="date"
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
+            className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
             value={formData.expiryDate}
             onChange={(e) => setFormData({ ...formData, expiryDate: e.target.value })}
             required
           />
-        </div>
-        <div className="space-y-2">
-          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Vendor / Supplier</label>
+        </label>
+        <label className="block space-y-2">
+          <span className="text-xs font-bold text-slate-500 ml-1">Vendor / Supplier</span>
           <select
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
+            className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
             value={formData.supplier}
             onChange={(e) => setFormData({ ...formData, supplier: e.target.value })}
           >
@@ -108,20 +108,20 @@ const LicenseForm: React.FC<LicenseFormProps> = ({ suppliers, onSubmit, initialD
               <option key={s.id} value={s.name}>{s.name}</option>
             ))}
           </select>
-        </div>
+        </label>
       </div>
 
-      <div className="space-y-2">
-        <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Cost</label>
+      <label className="block space-y-2">
+        <span className="text-xs font-bold text-slate-500 ml-1">Cost</span>
         <input
           type="number"
           step="0.01"
-          className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
+          className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-primary-500"
           value={formData.cost}
           onChange={(e) => setFormData({ ...formData, cost: Number(e.target.value) })}
           min={0}
         />
-      </div>
+      </label>
 
       <div className="pt-6 border-t border-slate-50">
         <SubmitButton busy={busy} icon="fa-key">{initialData?.id ? 'Save licence' : 'Add licence'}</SubmitButton>

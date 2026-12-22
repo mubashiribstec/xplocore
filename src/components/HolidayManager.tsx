@@ -1,125 +1,76 @@
-
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import { apiService } from '../api.ts';
 import { Holiday } from '../types.ts';
+import { apiService } from '../api.ts';
+import { formatDate, todayYmd, toYmd } from '../lib/dates.ts';
+import { confirmDialog } from './Confirm.tsx';
 import Modal from './Modal.tsx';
+import { Button, Field, IconButton, inputCls, statusText } from './ui.tsx';
 
-const todayYmd = () => {
-  const d = new Date();
-  const p = (n: number) => n.toString().padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-};
+const blank = () => ({ id: '', date: todayYmd(), label: '', type: 'PUBLIC', recurring: false });
 
-const ymd = (v: any) => {
-  if (!v) return '';
-  if (typeof v === 'string') return v.slice(0, 10);
-  if (v instanceof Date) {
-    const p = (n: number) => n.toString().padStart(2, '0');
-    return `${v.getFullYear()}-${p(v.getMonth() + 1)}-${p(v.getDate())}`;
-  }
-  return '';
-};
-
-interface HolidayManagerProps {
-  isOpen: boolean;
-  onClose: () => void;
-  onChanged: () => void;
-}
-
-const FALLBACK_HOLIDAY_TYPES = ['PUBLIC', 'COMPANY', 'OPTIONAL'];
-
-const HolidayManager: React.FC<HolidayManagerProps> = ({ isOpen, onClose, onChanged }) => {
+const HolidayManager: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen, onClose }) => {
   const [holidays, setHolidays] = useState<Holiday[]>([]);
-  const [form, setForm] = useState({ date: todayYmd(), label: '', type: 'PUBLIC' as Holiday['type'] });
+  const [types, setTypes] = useState(['PUBLIC', 'COMPANY', 'OPTIONAL']);
+  const [form, setForm] = useState(blank);
   const [busy, setBusy] = useState(false);
-  const [holidayTypes, setHolidayTypes] = useState<string[]>(FALLBACK_HOLIDAY_TYPES);
+
+  const load = useCallback(() => apiService.getHolidays()
+    .then(rows => setHolidays(rows.map(h => ({ ...h, date: toYmd(h.date) })).sort((a, b) => a.date.localeCompare(b.date))))
+    .catch(e => toast.error(e.message)), []);
   useEffect(() => {
     if (!isOpen) return;
-    apiService.getLookups('HOLIDAY_TYPE').then(rows => {
-      const vals = (rows || []).map(r => r.value).filter(Boolean);
-      if (vals.length) setHolidayTypes(vals);
-    }).catch(() => {});
-  }, [isOpen]);
+    load();
+    apiService.getLookups('HOLIDAY_TYPE').then(r => { if (r.length) setTypes(r.map(x => x.value)); }).catch(() => {});
+  }, [isOpen, load]);
 
-  const load = async () => {
-    try {
-      const data = await apiService.getHolidays();
-      setHolidays(data.map(h => ({ ...h, date: ymd(h.date) })));
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to load holidays');
-    }
-  };
-
-  useEffect(() => { if (isOpen) load(); }, [isOpen]);
-
-  const handleAdd = async (e: React.FormEvent) => {
+  const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.date || !form.label) return;
     setBusy(true);
     try {
-      // create (not save): a second holiday on the same date is refused instead of replacing the first.
-      await apiService.create('holidays', {
-        id: `HOL-${form.date}`,
-        date: form.date,
-        label: form.label,
-        type: form.type,
-        recurring: false
-      });
-      toast.success('Holiday added');
-      setForm({ date: todayYmd(), label: '', type: 'PUBLIC' });
+      const { id, ...data } = form;
+      // The id is only a key; creating refuses a second holiday on the same date.
+      if (id) await apiService.update('holidays', id, data);
+      else await apiService.create('holidays', { ...data, id: `HOL-${form.date}` });
+      toast.success('Holiday saved');
+      setForm(blank());
       await load();
-      onChanged();
-    } catch (err: any) {
-      toast.error(err.message || 'Save failed');
-    } finally { setBusy(false); }
+    } catch (err: any) { toast.error(err.message || 'Could not save'); }
+    finally { setBusy(false); }
   };
-
-  const handleDelete = async (h: Holiday) => {
-    if (!window.confirm(`Delete holiday "${h.label}" on ${ymd(h.date)}?`)) return;
-    try {
-      await apiService.genericDelete('holidays', h.id);
-      toast.success('Holiday removed');
-      await load();
-      onChanged();
-    } catch (err: any) {
-      toast.error(err.message || 'Delete failed');
-    }
+  const remove = async (h: Holiday) => {
+    if (!await confirmDialog({ title: 'Delete this holiday?', body: `${h.label}, ${formatDate(h.date)}`, tone: 'danger', confirmLabel: 'Delete' })) return;
+    try { await apiService.genericDelete('holidays', h.id); if (form.id === h.id) setForm(blank()); await load(); }
+    catch (err: any) { toast.error(err.message || 'Could not delete'); }
   };
 
   if (!isOpen) return null;
-
-  const sorted = [...holidays].sort((a, b) => ymd(a.date).localeCompare(ymd(b.date)));
-
   return (
-    <Modal title="Holiday calendar" onClose={onClose}>
-      <form onSubmit={handleAdd} className="space-y-3 pb-4 border-b border-slate-100 mb-4">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <input required type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} className="px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" />
-          <input required type="text" value={form.label} onChange={e => setForm({ ...form, label: e.target.value })} placeholder="Label (e.g. Independence Day)" className="px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl" />
-          <select value={form.type} onChange={e => setForm({ ...form, type: e.target.value as Holiday['type'] })} className="px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl">
-            {holidayTypes.map(t => <option key={t} value={t}>{t.charAt(0) + t.slice(1).toLowerCase()}</option>)}
-          </select>
+    <Modal title="Holidays" onClose={onClose}>
+      <form onSubmit={save} className="space-y-4 pb-5 mb-5 border-b border-slate-200">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <Field label="Date"><input required type="date" className={inputCls} value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} /></Field>
+          <Field label="Name"><input required maxLength={100} className={inputCls} value={form.label} onChange={e => setForm({ ...form, label: e.target.value })} /></Field>
+          <Field label="Type"><select className={inputCls} value={form.type} onChange={e => setForm({ ...form, type: e.target.value })}>{types.map(t => <option key={t} value={t}>{statusText(t)}</option>)}</select></Field>
         </div>
-        <button type="submit" disabled={busy} className="w-full py-3 bg-primary-600 text-white rounded-2xl font-bold disabled:opacity-50">
-          {busy ? <i className="fas fa-spinner animate-spin"></i> : <><i className="fas fa-plus mr-2"></i> Add holiday</>}
-        </button>
+        <label className="flex items-center gap-3 text-sm text-slate-700"><input type="checkbox" className="w-4 h-4 accent-primary-600" checked={form.recurring} onChange={e => setForm({ ...form, recurring: e.target.checked })} /> Every year on the same date</label>
+        <div className="flex gap-3">
+          <Button type="submit" icon={form.id ? 'fa-save' : 'fa-plus'} busy={busy}>{form.id ? 'Save changes' : 'Add holiday'}</Button>
+          {form.id && <Button tone="secondary" onClick={() => setForm(blank())}>Cancel</Button>}
+        </div>
       </form>
-
-      <div className="max-h-72 overflow-y-auto space-y-2">
-        {sorted.length === 0 && <p className="text-xs text-slate-400 italic text-center py-4">No holidays configured yet.</p>}
-        {sorted.map(h => (
-          <div key={h.id} className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-100">
-            <div>
-              <p className="text-sm font-bold text-slate-800">{ymd(h.date)} — {h.label}</p>
-              <p className="text-[10px] text-slate-400 uppercase font-bold tracking-widest">{h.type || 'PUBLIC'}</p>
+      {!holidays.length && <p className="text-sm text-slate-500 text-center py-6">No holidays yet.</p>}
+      <ul className="divide-y divide-slate-100">
+        {holidays.map(h => (
+          <li key={h.id} className="py-3 flex items-center justify-between gap-3">
+            <div><p className="text-sm font-semibold text-slate-800">{h.label}</p><p className="text-xs text-slate-500">{formatDate(h.date)} · {statusText(h.type)}{h.recurring ? ' · every year' : ''}</p></div>
+            <div className="flex gap-2">
+              <IconButton icon="fa-edit" label={`Edit ${h.label}`} tone="primary" onClick={() => setForm({ id: h.id, date: h.date, label: h.label, type: h.type || 'PUBLIC', recurring: !!h.recurring })} />
+              <IconButton icon="fa-trash-alt" label={`Delete ${h.label}`} tone="danger" onClick={() => remove(h)} />
             </div>
-            <button onClick={() => handleDelete(h)} className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100">
-              <i className="fas fa-trash-alt text-xs"></i>
-            </button>
-          </div>
+          </li>
         ))}
-      </div>
+      </ul>
     </Modal>
   );
 };

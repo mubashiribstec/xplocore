@@ -1,12 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { InventoryItem, Department, Employee } from '../types.ts';
+import { InventoryItem, Department, PersonRef } from '../types.ts';
 import { isInStock } from '../lib/stock.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
 import { Field, SubmitButton, inputCls } from './ui.tsx';
 
 interface AssignmentFormProps {
   items: InventoryItem[];
-  employees: Employee[];
+  /** Everyone assets can be handed to, whatever the caller's HR scope. */
+  people: PersonRef[];
   departments?: Department[];
   initialItem?: InventoryItem;
   /** Performs the assignment on the server (item status + ledger entry in one step). */
@@ -14,9 +15,8 @@ interface AssignmentFormProps {
   onCancel?: () => void;
 }
 
-const AssignmentForm: React.FC<AssignmentFormProps> = ({ items, employees, departments = [], initialItem, onSubmit, onCancel }) => {
-  const available = useMemo(() => items.filter(i => isInStock(i) && !i.kit_parent_id), [items]);
-  const staff = useMemo(() => employees.filter(e => e.is_active !== false).sort((a, b) => a.name.localeCompare(b.name)), [employees]);
+const AssignmentForm: React.FC<AssignmentFormProps> = ({ items, people, departments = [], initialItem, onSubmit, onCancel }) => {
+  const available = useMemo(() => items.filter(i => isInStock(i) && (!i.kit_parent_id || i.id === initialItem?.id)), [items, initialItem?.id]);
 
   const [itemId, setItemId] = useState(initialItem?.id || '');
   const [employeeId, setEmployeeId] = useState('');
@@ -24,7 +24,7 @@ const AssignmentForm: React.FC<AssignmentFormProps> = ({ items, employees, depar
   const [department, setDepartment] = useState('');
   const [note, setNote] = useState('');
 
-  const person = staff.find(e => e.id === employeeId);
+  const person = people.find(e => e.id === employeeId);
   const item = available.find(i => i.id === itemId);
 
   const [submit, busy] = useAsyncAction(async (e: React.FormEvent) => {
@@ -47,7 +47,7 @@ const AssignmentForm: React.FC<AssignmentFormProps> = ({ items, employees, depar
       <Field label="Assign to">
         <select className={inputCls} value={employeeId} onChange={e => { setEmployeeId(e.target.value); setDepartment(''); }}>
           <option value="">— Someone not in the staff list —</option>
-          {staff.map(e => <option key={e.id} value={e.id}>{e.name}{e.department ? ` · ${e.department}` : ''}</option>)}
+          {people.map(e => <option key={e.id} value={e.id}>{e.name}{e.department ? ` · ${e.department}` : ''}</option>)}
         </select>
       </Field>
       {!employeeId && (

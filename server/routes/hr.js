@@ -107,8 +107,7 @@ router.post('/salary_history', writeLimiter, requirePerm('hr.salaries'), h(async
   res.status(201).json({ success: true, ...out });
 }));
 router.delete('/salary_history/:id', writeLimiter, requirePerm('hr.salaries'), h(async (req, res) => {
-  const r = await query('DELETE FROM salary_history WHERE id = ?', [req.params.id]);
-  if (!r.affectedRows) throw notFound('Payslip not found');
+  await tx(conn => payroll.removePayslip(conn, req.user, req.params.id));
   await logAudit(req.user.id, 'DELETE', 'salary_history', req.params.id);
   res.json({ success: true });
 }));

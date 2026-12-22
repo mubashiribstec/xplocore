@@ -6,7 +6,7 @@ const { bad, forbidden, notFound, conflict } = require('../http');
 const { can } = require('../authz/permissions');
 const { isSelf, assertPersonInScope, employeeScope } = require('../authz/scope');
 const { orgNow, orgToday, addDays, eachDay, naiveMinutes, monthRange } = require('../time');
-const { loadShifts, shiftOf, loadHolidays, isWorkingDay, resolvePerson, personWhere } = require('./people');
+const { loadShifts, shiftOf, loadHolidays, isWorkingDay, resolvePerson, lockPerson, personWhere } = require('./people');
 const { notify } = require('./notify');
 const { UNPAID } = require('./leave');
 
@@ -38,11 +38,12 @@ const classify = (now, shift) => {
 
 const checkIn = async (conn, user, body) => {
   const person = await resolvePerson(conn, { user_id: user.id });
+  await lockPerson(conn, person);
   const now = stampNow(body.client_time);
   const shift = shiftOf(await loadShifts(conn), person.shift_id);
   const { date, status } = classify(now, shift);
   const w = personWhere(person);
-  const existing = await conn.query(`SELECT id FROM attendance WHERE ${w.sql} AND date = ? FOR UPDATE`, [...w.params, date]);
+  const existing = await conn.query(`SELECT id FROM attendance WHERE ${w.sql} AND date = ?`, [...w.params, date]);
   if (existing.length) throw conflict('You have already checked in for this day');
   const id = await nextId(conn, 'attendance');
   const row = cleanRow('attendance', {
@@ -80,6 +81,8 @@ const prepareManual = async (conn, user, data, currentRow) => {
     employee_id: data.employee_id ?? currentRow?.employee_id ?? null
   });
   await assertPersonInScope(conn, user, person);
+  if (isSelf(user, person) && !user.isAdmin) throw forbidden('You cannot record or change your own attendance. Ask another manager.');
+  await lockPerson(conn, person);
   const date = String(data.date ?? currentRow?.date ?? '').slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw bad('Date is required');
   // One day of slack while the organisation time zone is still unconfirmed.
@@ -153,7 +156,7 @@ const monthlySummary = async (conn, ym, { scopeUser = null, employeeIds = null }
   if (sc) { where.push(sc.sql); params.push(...sc.params); }
   if (employeeIds) { where.push(`e.id IN (${employeeIds.map(() => '?').join(',') || "''"})`); params.push(...employeeIds); }
   const people = await conn.query(
-    `SELECT e.id AS employee_id, e.user_id, e.name, e.department, e.joining_date, e.is_active, u.shift_id
+    `SELECT e.id AS employee_id, e.user_id, e.name, e.department, e.joining_date, e.leaving_date, e.is_active, COALESCE(u.shift_id, e.shift_id) AS shift_id
        FROM employees e LEFT JOIN users u ON u.id = e.user_id WHERE ${where.join(' AND ')} ORDER BY e.name`, params
   );
   const shifts = await loadShifts(conn);
@@ -173,7 +176,9 @@ const monthlySummary = async (conn, ym, { scopeUser = null, employeeIds = null }
     const records = new Map([...(attBy.get(`u:${p.user_id}`) || []), ...(attBy.get(`e:${p.employee_id}`) || [])]);
     const myLeaves = [...(leaveBy.get(`e:${p.employee_id}`) || []), ...(p.user_id ? (leaveBy.get(`u:${p.user_id}`) || []) : [])];
     const joined = p.joining_date ? String(p.joining_date).slice(0, 10) : null;
-    const s = { working_days: 0, month_working_days: 0, present: 0, late: 0, half_day: 0, on_leave: 0, unpaid_leave: 0, absent: 0 };
+    const left = p.leaving_date ? String(p.leaving_date).slice(0, 10) : null;
+    // employed_days = working days of the month between joining and leaving, past or future.
+    const s = { employed_days: 0, records: 0, working_days: 0, month_working_days: 0, present: 0, late: 0, half_day: 0, on_leave: 0, unpaid_leave: 0, absent: 0 };
     // One code per day for the calendar grid:
     // P present, L late, D half-day, V paid leave, U unpaid leave, A absent, H holiday, O day off, '' nothing yet.
     const codes = {};
@@ -181,9 +186,12 @@ const monthlySummary = async (conn, ym, { scopeUser = null, employeeIds = null }
       const n = Number(d.slice(8));
       const working = isWorkingDay(d, shift, holidays);
       if (working) s.month_working_days++;
+      const employed = !(joined && d < joined) && !(left && d > left);
+      if (working && employed) s.employed_days++;
       const status = records.get(d);
+      if (status) s.records++;
       const offCode = holidays.has(d) ? 'H' : (working ? '' : 'O');
-      if ((joined && d < joined) || d > today) { codes[n] = offCode; continue; }
+      if (!employed || d > today) { codes[n] = offCode; continue; }
       if (status === 'PRESENT' || status === 'LATE') {
         s.present++; if (status === 'LATE') s.late++; if (working) s.working_days++;
         codes[n] = status === 'LATE' ? 'L' : 'P';

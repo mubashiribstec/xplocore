@@ -39,8 +39,8 @@ const login = async (name, username, password) => {
   tok[name] = r.body.token;
   return r.body;
 };
-// Next Monday strictly after today, so leave dates are always in the future working week.
-const nextMonday = () => { let d = addDays(orgToday(), 1); while (dayOfWeek(d) !== 1) d = addDays(d, 1); return d; };
+// The first Monday of next March: always in the future and clear of New Year and test holidays.
+const nextMonday = () => { let d = `${Number(orgToday().slice(0, 4)) + 1}-03-01`; while (dayOfWeek(d) !== 1) d = addDays(d, 1); return d; };
 
 beforeAll(async () => {
   if (!HAS_DB) return;
@@ -293,7 +293,7 @@ describeDb('inventory life cycle (H1)', () => {
 });
 
 describeDb('leave (H2, S5)', () => {
-  const balance = async (who, id) => (await api('get', `/leave-balances/${id}`, who)).body.find(b => b.leave_type === 'VACATION');
+  const balance = async (who, id) => (await api('get', `/leave-balances/${id}?year=${nextMonday().slice(0, 4)}`, who)).body.find(b => b.leave_type === 'VACATION');
   let mon;
   it('counts working days only', async () => {
     mon = nextMonday();
@@ -479,7 +479,7 @@ describeDb('notifications, documents and admin tools', () => {
     expect((await api('post', '/restore', 'hr').send({ backup })).status).toBe(403);
   });
   it('factory reset needs the password and really clears data', async () => {
-    expect((await api('post', '/admin/factory-reset', 'admin').send({ confirm: 'RESET', password: 'wrong' })).status).toBe(401);
+    expect((await api('post', '/admin/factory-reset', 'admin').send({ confirm: 'RESET', password: 'wrong' })).status).toBe(400);
     expect((await api('post', '/admin/factory-reset', 'hr').send({ confirm: 'RESET', password: 'Password#1' })).status).toBe(403);
     const r = await api('post', '/admin/factory-reset', 'admin').send({ confirm: 'RESET', password: 'Admin#12345' });
     expect(r.status).toBe(200);

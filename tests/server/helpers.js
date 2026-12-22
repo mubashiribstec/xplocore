@@ -1,0 +1,48 @@
+// Shared boot code for the API suites. Each suite starts from an empty database.
+import { createRequire } from 'node:module';
+import request from 'supertest';
+
+export const HAS_DB = !!process.env.TEST_DB_HOST;
+process.env.NODE_ENV = 'test';
+process.env.DB_HOST = process.env.TEST_DB_HOST || '127.0.0.1';
+process.env.DB_PORT = process.env.TEST_DB_PORT || '3306';
+process.env.DB_NAME = process.env.TEST_DB_NAME || 'smartstock_test';
+process.env.DB_USER = process.env.TEST_DB_USER || 'inventory_user';
+process.env.DB_PASSWORD = process.env.TEST_DB_PASSWORD || 'inventory_password';
+process.env.UPLOAD_DIR = process.env.TEST_UPLOAD_DIR || '/tmp/smartstock-test-uploads';
+
+export const require = createRequire(import.meta.url);
+export const PW = 'Password#1';
+export const tok = {}, ids = {};
+let app;
+
+export const api = (method, url, who) => {
+  const r = request(app)[method](`/api${url}`);
+  return who ? r.set('Authorization', `Bearer ${tok[who]}`) : r;
+};
+export const login = async (name, username, password = PW) => {
+  const r = await api('post', '/login').send({ username, password });
+  if (r.status !== 200) throw new Error(`login ${username}: ${r.status} ${JSON.stringify(r.body)}`);
+  tok[name] = r.body.token;
+};
+/** Create an account as the administrator and sign it in under `key`. */
+export const mkUser = async (key, body) => {
+  const r = await api('post', '/users', 'admin').send({ password: PW, force_password_change: false, joining_date: '2024-01-15', ...body });
+  if (r.status !== 201) throw new Error(`create ${key}: ${r.status} ${JSON.stringify(r.body)}`);
+  ids[key] = r.body.id; ids[`${key}Emp`] = r.body.employee_id;
+  await login(key, body.username);
+};
+/** Empty database -> migrated, licensed, administrator signed in with PW. */
+export const boot = async () => {
+  const { query } = require('../../server/db');
+  const { generateLicense } = require('../../server/license');
+  for (const { t } of await query('SELECT TABLE_NAME AS t FROM information_schema.tables WHERE table_schema = DATABASE()')) await query(`DROP TABLE \`${t}\``);
+  await require('../../server/index').init();
+  const settings = require('../../server/settings');
+  app = require('../../server/app').buildApp();
+  await login('admin', 'admin', 'admin');
+  tok.admin = (await api('post', '/users/change-password', 'admin').send({ currentPassword: 'admin', newPassword: PW })).body.token;
+  await api('post', '/license/activate', 'admin').send({ license_key: generateLicense(settings.get().system_id, '2099-12-31') });
+  return { query, settings };
+};
+export const shutdown = () => require('../../server/db').pool.end().catch(() => {});

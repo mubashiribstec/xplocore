@@ -54,7 +54,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ currentUser, settings, onRe
 
   const adj = (id: string): Adjust => adjust[id] || { bonus: '', deduction: '' };
   const setAdj = (id: string, patch: Partial<Adjust>) => setAdjust(prev => ({ ...prev, [id]: { ...adj(id), ...patch } }));
-  const netOf = (r: PayrollRow) => r.base_salary - r.pf_deduction + (Number(adj(r.employee_id).bonus) || 0) - (Number(adj(r.employee_id).deduction) || 0);
+  const netOf = (r: PayrollRow) => r.earned_base - r.pf_deduction + (Number(adj(r.employee_id).bonus) || 0) - (Number(adj(r.employee_id).deduction) || 0);
   const payable = (r: PayrollRow) => !r.paid && !r.salary_missing && netOf(r) >= 0;
 
   const payOne = async (r: PayrollRow) => apiService.paySalary({
@@ -78,7 +78,8 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ currentUser, settings, onRe
     const targets = (preview?.rows || []).filter(payable);
     if (!targets.length) { toast('Nobody left to pay for this month'); return; }
     const total = targets.reduce((a, r) => a + netOf(r), 0);
-    if (!window.confirm(`Pay ${targets.length} staff member(s) a total of ${fmt(total)} for ${monthLabel(month)}?`)) return;
+    const cut = targets.reduce((a, r) => a + (Number(adj(r.employee_id).deduction) || 0), 0);
+    if (!window.confirm(`Pay ${targets.length} staff member(s) a total of ${fmt(total)} for ${monthLabel(month)}?${cut > 0 ? `\n\nThis includes ${fmt(cut)} of deductions.` : ''}`)) return;
     let ok = 0;
     const errors: string[] = [];
     for (const r of targets) {
@@ -118,7 +119,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ currentUser, settings, onRe
           <tr><td>Employee</td><td class="v">${h.employee_name}</td></tr>
           <tr><td>Employee ID</td><td class="v">${h.employee_id || ''}</td></tr>
           <tr><td>Payment date</td><td class="v">${formatDate(h.payment_date)}</td></tr>
-          <tr><td>Base salary</td><td class="v">${fmt(base)}</td></tr>
+          <tr><td>${h.earned_base != null && Number(h.earned_base) !== base ? `Salary for days employed (monthly ${fmt(base)})` : 'Base salary'}</td><td class="v">${fmt(h.earned_base ?? base)}</td></tr>
           <tr><td>Bonus</td><td class="v">${fmt(bonus)}</td></tr>
           <tr><td>Provident fund</td><td class="v">- ${fmt(pf)}</td></tr>
           <tr><td>Deduction${h.unpaid_days ? ` (${h.unpaid_days} unpaid day(s))` : ''}</td><td class="v">- ${fmt(ded)}</td></tr>
@@ -190,10 +191,12 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ currentUser, settings, onRe
                       </td>
                       <td className="px-6 py-4 text-[11px] text-slate-500 whitespace-nowrap">
                         {a.present}/{a.working_days} days{a.late ? ` · ${a.late} late` : ''}
+                        {r.no_attendance && <span className="block font-bold text-amber-700">No attendance recorded</span>}
+                        {r.earned_base !== r.base_salary && <span className="block font-bold text-primary-700">Employed {r.employed_days} of {a.working_days} days</span>}
                         {r.unpaid_days > 0 && <span className="block font-bold text-rose-600">{r.unpaid_days} unpaid day(s){a.absent ? ` (${a.absent} absent)` : ''}</span>}
                       </td>
                       <td className="px-6 py-4 text-sm font-bold text-right whitespace-nowrap">
-                        {r.salary_missing ? <span className="text-rose-600 text-xs">Not set</span> : <span className="text-slate-600">{fmt(r.base_salary)}</span>}
+                        {r.salary_missing ? <span className="text-rose-600 text-xs">Not set</span> : <span className="text-slate-600">{fmt(r.earned_base)}{r.earned_base !== r.base_salary && <span className="block text-xs font-medium text-slate-500">of {fmt(r.base_salary)}</span>}</span>}
                       </td>
                       <td className="px-6 py-4 text-sm font-bold text-rose-500 text-right whitespace-nowrap">{(r.paid ? Number(r.paid.pf_deduction) : r.pf_deduction) > 0 ? `- ${fmt(r.paid ? r.paid.pf_deduction : r.pf_deduction)}` : '—'}</td>
                       <td className="px-6 py-3">

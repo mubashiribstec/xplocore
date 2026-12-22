@@ -11,7 +11,7 @@ import ErrorBoundary from './components/ErrorBoundary.tsx';
 import SelfProfileModal from './components/SelfProfileModal.tsx';
 import {
   User, Department, Employee, InventoryItem, Movement, Supplier, License,
-  MaintenanceLog, ItemStatus, DashboardStats, PersonalBudget, GatePassRecord, SystemSettings
+  MaintenanceLog, ItemStatus, DashboardStats, PersonalBudget, GatePassRecord, SystemSettings, PersonRef
 } from './types.ts';
 import { apiService, hasToken } from './api.ts';
 import { Session, setSession as storeSession, can } from './lib/permissions.ts';
@@ -69,7 +69,7 @@ const MODAL_TITLE: Record<string, string> = {
 // Saving one collection can change others (budget totals, asset status, ledger).
 const ALSO_REFRESH: Record<string, string[]> = {
   items: ['budgets', 'movements'], maintenance_logs: ['items', 'movements'], gate_passes: ['movements'],
-  departments: ['employees', 'directory', 'items'], employees: ['directory'], suppliers: ['items', 'licenses']
+  departments: ['employees', 'directory', 'items'], employees: ['directory', 'people'], suppliers: ['items', 'licenses']
 };
 // What each collection needs before the client even asks for it.
 const COLLECTION_READ: Record<string, string | string[] | null> = {
@@ -81,7 +81,8 @@ const COLLECTION_READ: Record<string, string | string[] | null> = {
   licenses: 'sys.licenses',
   maintenance_logs: ['inv.maintenance', 'inv.view'],
   budgets: ['inv.budget', 'inv.procure'],
-  gate_passes: ['inv.view', 'inv.move']
+  gate_passes: ['inv.view', 'inv.move'],
+  people: ['inv.manage', 'inv.move']
 };
 
 const DEFAULT_SETTINGS: SystemSettings = {
@@ -139,6 +140,7 @@ const App: React.FC = () => {
   const [maintenance, setMaintenance] = useState<MaintenanceLog[]>([]);
   const [budgets, setBudgets] = useState<PersonalBudget[]>([]);
   const [gatePasses, setGatePasses] = useState<GatePassRecord[]>([]);
+  const [people, setPeople] = useState<PersonRef[]>([]);
 
   const currentUser = session?.user || null;
   const licensed = !!settings.license_valid;
@@ -161,7 +163,7 @@ const App: React.FC = () => {
   // ---------------------------------------------------------------- data
   const setters: Record<string, (rows: any[]) => void> = useMemo(() => ({
     directory: setAllUsers, employees: setEmployees, departments: setDepartments, items: setItems, movements: setMovements,
-    suppliers: setSuppliers, licenses: setLicenses, maintenance_logs: setMaintenance, budgets: setBudgets, gate_passes: setGatePasses
+    suppliers: setSuppliers, licenses: setLicenses, maintenance_logs: setMaintenance, budgets: setBudgets, gate_passes: setGatePasses, people: setPeople
   }), []);
 
   /** Reload the named collections (only those the role may read). One failure never blanks the rest. */
@@ -308,7 +310,7 @@ const App: React.FC = () => {
 
   const confirmTimezone = async () => {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    try { setSettings(await apiService.updateSettings({ timezone: tz })); toast.success(`Time zone set to ${tz}`); }
+    try { setSettings(await apiService.updateSettings({ timezone: tz, timezone_confirmed: true })); toast.success(`Time zone set to ${tz}`); }
     catch (err: any) { toast.error(err.message || 'Could not save the time zone'); }
   };
 
@@ -508,7 +510,7 @@ const App: React.FC = () => {
             {mgmtModal.type === 'Purchase' && <PurchaseForm onSubmit={handleSaveGeneric} suppliers={suppliers} departments={departments} budgets={budgets} initialData={mgmtModal.data} isNew={!!mgmtModal.isNew} currencySymbol={settings.currency_symbol} busy={saving} />}
             {mgmtModal.type === 'Assignment' && (
               <AssignmentForm
-                items={items} departments={departments} employees={employees} initialItem={mgmtModal.data} onCancel={closeMgmt}
+                items={items} departments={departments} people={people} initialItem={mgmtModal.data} onCancel={closeMgmt}
                 onSubmit={(itemId, body) => itemAction(() => apiService.assignItem(itemId, body), 'Asset assigned')}
               />
             )}

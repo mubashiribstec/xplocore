@@ -48,7 +48,7 @@ const coerce = (table, col, meta, v) => {
   switch (meta.kind) {
     case 'bool':
       if (v === '' ) return meta.nullable ? null : 0;
-      return (v === true || v === 1 || v === '1' || v === 'true') ? 1 : 0;
+      return /^(1|true|yes|y|on)$/i.test(String(v)) ? 1 : 0;       // "Yes" is what CSV exports write
     case 'number': {
       if (v === '') return null;
       const n = Number(v);
@@ -60,6 +60,9 @@ const coerce = (table, col, meta, v) => {
       const s = String(v);
       if (DATE_RE.test(s)) return s;
       const m = s.match(DATETIME_RE);
+      // Version 1 sent dates as the UTC instant of local midnight, which can fall
+      // on the evening before; the nearest day is the date that was meant.
+      if (m && m[5] === 'Z') return new Date(Date.parse(s) + 12 * 3600 * 1000).toISOString().slice(0, 10);
       if (m) return m[1];
       throw bad(`"${col}" must be a date (YYYY-MM-DD)`);
     }

@@ -57,12 +57,21 @@ const limiter = (opts) => rateLimit({
   ...opts
 });
 
+// Only failed sign-ins count towards these two limits.
 const loginLimiter = limiter({
   windowMs: 15 * 60 * 1000,
   limit: 10,
+  skipSuccessfulRequests: true,
   // Per IP + username so one person's typos don't lock out a whole office behind NAT.
   keyGenerator: (req) => `${ipKeyGenerator(req.ip)}|${String(req.body?.username || '').toLowerCase().slice(0, 60)}`,
   message: { error: 'Too many login attempts. Please try again in 15 minutes.' }
+});
+// Stops one address from trying a list of usernames.
+const loginIpLimiter = limiter({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  skipSuccessfulRequests: true,
+  message: { error: 'Too many failed logins from this network. Please try again in 15 minutes.' }
 });
 const forgotLimiter = limiter({
   windowMs: 60 * 60 * 1000,
@@ -82,5 +91,5 @@ const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, c => (
 
 module.exports = {
   HttpError, bad, forbidden, notFound, conflict, h, requestId, errorHandler,
-  loginLimiter, forgotLimiter, writeLimiter, escapeHtml
+  loginLimiter, loginIpLimiter, forgotLimiter, writeLimiter, escapeHtml
 };

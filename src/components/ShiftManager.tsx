@@ -11,7 +11,9 @@ interface ShiftManagerProps {
   onChanged: () => void;
 }
 
-const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+// Day numbers as the server uses them: 0 = Sunday … 6 = Saturday.
+const DAYS: [number, string][] = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
+const dayNames = (csv: string) => { const on = csv.split(',').filter(Boolean).map(Number); return DAYS.filter(([n]) => on.includes(n)).map(([, l]) => l).join(' '); };
 
 const emptyForm = (): Omit<Shift, 'id'> & { id?: string } => ({
   label: '',
@@ -92,7 +94,7 @@ const ShiftManager: React.FC<ShiftManagerProps> = ({ isOpen, onClose, onChanged 
                     {s.label}
                   </p>
                   <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">
-                    {s.start_time}–{s.end_time} · +{s.grace_minutes}m grace · days {s.working_days}
+                    {s.start_time}–{s.end_time} · +{s.grace_minutes}m grace · {dayNames(s.working_days || '')}
                   </p>
                 </div>
                 <div className="flex gap-1">
@@ -130,9 +132,8 @@ const ShiftManager: React.FC<ShiftManagerProps> = ({ isOpen, onClose, onChanged 
           <div className="space-y-1">
             <label className="text-xs font-bold text-slate-500 uppercase tracking-widest">Working days</label>
             <div className="grid grid-cols-7 gap-1">
-              {DAY_LABELS.map((d, i) => {
-                const n = i + 1; // ISO day numbers
-                const active = editing.working_days.split(',').map(Number).includes(n);
+              {DAYS.map(([n, d]) => {
+                const active = editing.working_days.split(',').filter(Boolean).map(Number).includes(n);
                 return (
                   <button key={d} type="button" onClick={() => toggleDay(n)}
                     className={`py-2 rounded-lg text-xs font-bold transition ${active ? 'bg-primary-600 text-white' : 'bg-slate-100 text-slate-500'}`}>

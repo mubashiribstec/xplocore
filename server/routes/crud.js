@@ -4,15 +4,16 @@ const fs = require('fs');
 const path = require('path');
 const config = require('../config');
 const { query, withTx } = require('../db');
-const { cleanRow, rowsOut, rowOut, insertSql, updateSql, columnsOf } = require('../schema');
+const { cleanRow, rowsOut, insertSql, updateSql, columnsOf } = require('../schema');
 const { nextId } = require('../ids');
 const { logAudit } = require('../audit');
 const { h, bad, forbidden, notFound, conflict, writeLimiter } = require('../http');
 const { MODULES, NATURAL_KEY_TABLES, ALL_PERMISSIONS, SCOPES, can } = require('../authz/permissions');
-const { personScope, employeeScope, assertPersonInScope } = require('../authz/scope');
+const { personScope, employeeScope, isSelf, assertPersonInScope } = require('../authz/scope');
 const { bumpRoleCache, bumpUserCache } = require('../auth/middleware');
 const { orgNow, orgToday, utcNow } = require('../time');
 const { THEME_COLORS } = require('../constants');
+const accounts = require('../services/accounts');
 const attendance = require('../services/attendance');
 const inventory = require('../services/inventory');
 
@@ -68,18 +69,14 @@ const HOOKS = {
     async beforeUpdate(conn, req, data, cur) {
       await assertPersonInScope(conn, req.user, { employee_id: cur.id, user_id: cur.user_id });
       this.strip(req, data);
+      if (!req.user.isAdmin && isSelf(req.user, { employee_id: cur.id, user_id: cur.user_id })) {
+        const next = cleanRow('employees', data);
+        if (SALARY_FIELDS.some(k => k in next && String(next[k] ?? '') !== String(cur[k] ?? ''))) throw forbidden('You cannot change your own salary details');
+      }
+      await accounts.assertMayEditLinkedStaff(conn, req.user, cur, data);
     },
-    async afterUpdate(conn, req, row, cur) {
-      // The staff record and its login describe the same person: keep them in step.
-      if (!row.user_id) return;
-      await conn.query(
-        `UPDATE users SET full_name = ?, email = ?, department = ?, designation = ?, joining_date = ?,
-                team_lead_id = ?, manager_id = ?, is_active = ? WHERE id = ?`,
-        [row.name, row.email, row.department, row.role, row.joining_date, row.team_lead_id, row.manager_id, row.is_active ? 1 : 0, row.user_id]
-      );
-      if (cur.is_active && !row.is_active) await conn.query('UPDATE users SET token_version = token_version + 1 WHERE id = ?', [row.user_id]);
-      bumpUserCache(row.user_id);
-    },
+    // The staff record and its login describe the same person: keep them in step.
+    async afterUpdate(conn, req, row, cur) { await accounts.syncAccount(conn, row, cur); },
     async beforeDelete(conn, req, cur) {
       await assertPersonInScope(conn, req.user, { employee_id: cur.id, user_id: cur.user_id });
       if (cur.user_id) throw conflict('This person has a login. Delete the user account first (the staff record is then kept as inactive).');
@@ -194,7 +191,8 @@ const HOOKS = {
     check(data) {
       for (const k of ['start_time', 'end_time']) if (k in data && !hhmm(data[k])) throw bad('Shift times must be HH:MM');
       if ('working_days' in data) {
-        const days = String(data.working_days || '').split(',').filter(Boolean).map(Number);
+        // 0 = Sunday … 6 = Saturday; 7 is accepted as another name for Sunday.
+        const days = String(data.working_days || '').split(',').filter(Boolean).map(Number).map(n => (n === 7 ? 0 : n));
         if (!days.length || days.some(n => !(n >= 0 && n <= 6))) throw bad('Choose at least one working day');
         data.working_days = Array.from(new Set(days)).sort().join(',');
       }
@@ -202,7 +200,7 @@ const HOOKS = {
     },
     async beforeCreate(conn, req, data) { if (!String(data.label || '').trim()) throw bad('Shift name is required'); this.check(data); },
     async beforeUpdate(conn, req, data) { this.check(data); },
-    async afterDelete(conn, req, cur) { await conn.query('UPDATE users SET shift_id = NULL WHERE shift_id = ?', [cur.id]); bumpUserCache(); }
+    async afterDelete(conn, req, cur) { for (const t of ['users', 'employees']) await conn.query(`UPDATE \`${t}\` SET shift_id = NULL WHERE shift_id = ?`, [cur.id]); bumpUserCache(); }
   },
 
   holidays: {
@@ -241,6 +239,10 @@ const readFilter = (m, mod, user) => {
   let sc = null;
   if (mod.scoped === 'person') sc = personScope(user);
   else if (mod.scoped === 'employee') sc = employeeScope(user);
+  else if (mod.scoped === 'salary') {
+    const e = employeeScope(user);
+    if (e) sc = { sql: `employee_id IN (SELECT id FROM employees WHERE ${e.sql})`, params: e.params };
+  }
   else if (mod.scoped === 'request') {
     const p = personScope(user);
     if (!can(user, 'hr.attendance.manage')) sc = { sql: 'user_id = ?', params: [user.id] };
@@ -258,10 +260,44 @@ const readFilter = (m, mod, user) => {
 
 const shapeRows = (m, rows, user) => {
   const out = rowsOut(m, rows);
-  if (m === 'employees' && !can(user, 'hr.salaries') && !can(user, 'hr.employees.manage')) {
+  if (m === 'employees' && !can(user, 'hr.salaries')) {
     for (const r of out) if (r.user_id !== user.id) for (const k of SALARY_FIELDS) delete r[k];
   }
   return out;
+};
+
+// ------------------------------------------------------------------ writes (also used by the importer)
+/** Insert one row through the table's hooks. `forcedId` is only for admin-chosen keys and imports. */
+const createRecord = async (conn, req, m, body, forcedId = null) => {
+  const hooks = HOOKS[m] || {};
+  if (forcedId) {
+    if (!/^[A-Za-z0-9_.-]{1,80}$/.test(forcedId)) throw bad('Invalid id');
+    if ((await conn.query(`SELECT 1 FROM \`${m}\` WHERE id = ?`, [forcedId])).length) throw conflict('A record with this id already exists');
+  }
+  const data = { ...body };
+  if (forcedId) data.id = forcedId; else delete data.id;
+  if (hooks.beforeCreate) await hooks.beforeCreate(conn, req, data);
+  const id = forcedId || await nextId(conn, m, { kind: hooks.idKind ? hooks.idKind(data) : undefined });
+  const row = { ...cleanRow(m, data, { deny: ['id', ...(hooks.deny || [])] }), id };
+  const q = insertSql(m, row);
+  await conn.query(q.sql, q.params);
+  const saved = (await conn.query(`SELECT * FROM \`${m}\` WHERE id = ?`, [id]))[0];
+  return { id, ...((hooks.afterCreate && await hooks.afterCreate(conn, req, saved)) || {}) };
+};
+
+/** Change only the given fields of one row, through the table's hooks. */
+const updateRecord = async (conn, req, m, id, body) => {
+  const hooks = HOOKS[m] || {};
+  const cur = (await conn.query(`SELECT * FROM \`${m}\` WHERE id = ? FOR UPDATE`, [id]))[0];
+  if (!cur) throw notFound('Record not found');
+  const data = { ...body };
+  delete data.id;
+  if (hooks.beforeUpdate) await hooks.beforeUpdate(conn, req, data, cur);
+  const row = cleanRow(m, data, { deny: ['id', ...(hooks.deny || [])] });
+  const q = updateSql(m, row, id);
+  if (!q.empty) await conn.query(q.sql, q.params);
+  const saved = (await conn.query(`SELECT * FROM \`${m}\` WHERE id = ?`, [id]))[0];
+  return { id, ...((hooks.afterUpdate && await hooks.afterUpdate(conn, req, saved, cur)) || {}), fields: Object.keys(row) };
 };
 
 // ------------------------------------------------------------------ routes
@@ -270,7 +306,6 @@ const router = express.Router();
 for (const [m, mod] of Object.entries(MODULES)) {
   if (m === 'users') continue;                 // dedicated router (routes/users.js)
   const hooks = HOOKS[m] || {};
-  const denyAlways = ['id', ...(hooks.deny || [])];
 
   router.get(`/${m}`, h(async (req, res) => {
     if (!can(req.user, mod.read)) throw forbidden();
@@ -280,7 +315,7 @@ for (const [m, mod] of Object.entries(MODULES)) {
       where.push(`(${SEARCHABLE[m].map(c => `\`${c}\` LIKE ?`).join(' OR ')})`);
       SEARCHABLE[m].forEach(() => params.push(`%${search}%`));
     }
-    if (req.query.status) { where.push('`status` = ?'); params.push(String(req.query.status)); }
+    if (req.query.status && columnsOf(m).includes('status')) { where.push('`status` = ?'); params.push(String(req.query.status)); }
     const dc = DATE_COLUMN[m];
     if (dc && req.query.from) { where.push(`\`${dc}\` >= ?`); params.push(String(req.query.from)); }
     if (dc && req.query.to) { where.push(`\`${dc}\` <= ?`); params.push(String(req.query.to).length === 10 && m === 'movements' ? `${req.query.to} 23:59:59` : String(req.query.to)); }
@@ -303,35 +338,11 @@ for (const [m, mod] of Object.entries(MODULES)) {
 
   if (mod.write === false) continue;           // written only through dedicated routes
 
-  const createRow = async (conn, req, body, forcedId) => {
-    const data = { ...body };
-    delete data.id;
-    if (forcedId) data.id = forcedId;
-    if (hooks.beforeCreate) await hooks.beforeCreate(conn, req, data);
-    const id = forcedId || await nextId(conn, m, { kind: hooks.idKind ? hooks.idKind(data) : undefined });
-    const row = { ...cleanRow(m, data, { deny: denyAlways }), id };
-    const q = insertSql(m, row);
-    await conn.query(q.sql, q.params);
-    const saved = (await conn.query(`SELECT * FROM \`${m}\` WHERE id = ?`, [id]))[0];
-    const extra = hooks.afterCreate ? await hooks.afterCreate(conn, req, saved) : null;
-    return { id, ...(extra || {}) };
-  };
-
   router.post(`/${m}`, writeLimiter, h(async (req, res) => {
     if (!can(req.user, mod.write)) throw forbidden();
     const body = req.body || {};
-    let forcedId = null;
-    if (NATURAL_KEY_TABLES.has(m) && body.id) {
-      forcedId = String(body.id);
-      if (!/^[A-Za-z0-9_.-]{1,80}$/.test(forcedId)) throw bad('Invalid id');
-    }
-    const out = await withTx(async (conn) => {
-      if (forcedId) {
-        const dupe = await conn.query(`SELECT 1 FROM \`${m}\` WHERE id = ?`, [forcedId]);
-        if (dupe.length) throw conflict('A record with this id already exists');
-      }
-      return createRow(conn, req, body, forcedId);
-    });
+    const forcedId = NATURAL_KEY_TABLES.has(m) && body.id ? String(body.id) : null;
+    const out = await withTx(conn => createRecord(conn, req, m, body, forcedId));
     await logAudit(req.user.id, 'CREATE', m, out.id);
     res.status(201).json({ success: true, ...out });
   }));
@@ -339,26 +350,15 @@ for (const [m, mod] of Object.entries(MODULES)) {
   router.put(`/${m}/:id`, writeLimiter, h(async (req, res) => {
     if (!can(req.user, mod.write)) throw forbidden();
     const id = req.params.id;
-    let created = false;
-    const out = await withTx(async (conn) => {
-      const cur = (await conn.query(`SELECT * FROM \`${m}\` WHERE id = ? FOR UPDATE`, [id]))[0];
-      if (!cur) {
-        if (NATURAL_KEY_TABLES.has(m) && req.query.upsert) { created = true; return createRow(conn, req, req.body || {}, id); }
-        throw notFound('Record not found');
+    const upsert = NATURAL_KEY_TABLES.has(m) && !!req.query.upsert;
+    const { fields, created, ...out } = await withTx(async (conn) => {
+      if (upsert && !(await conn.query(`SELECT 1 FROM \`${m}\` WHERE id = ?`, [id])).length) {
+        return { ...(await createRecord(conn, req, m, req.body || {}, id)), created: true };
       }
-      const data = { ...(req.body || {}) };
-      delete data.id;
-      if (hooks.beforeUpdate) await hooks.beforeUpdate(conn, req, data, cur);
-      const row = cleanRow(m, data, { deny: denyAlways });
-      const q = updateSql(m, row, id);
-      if (!q.empty) await conn.query(q.sql, q.params);
-      const saved = (await conn.query(`SELECT * FROM \`${m}\` WHERE id = ?`, [id]))[0];
-      const extra = hooks.afterUpdate ? await hooks.afterUpdate(conn, req, saved, cur) : null;
-      return { id, ...(extra || {}), _fields: Object.keys(row) };
+      return updateRecord(conn, req, m, id, req.body || {});
     });
-    const { _fields, ...rest } = out;
-    await logAudit(req.user.id, created ? 'CREATE' : 'UPDATE', m, id, _fields ? _fields.join(',') : undefined);
-    res.json({ success: true, ...rest });
+    await logAudit(req.user.id, created ? 'CREATE' : 'UPDATE', m, id, fields?.join(','));
+    res.json({ success: true, ...out });
   }));
 
   router.delete(`/${m}/:id`, writeLimiter, h(async (req, res) => {
@@ -376,4 +376,4 @@ for (const [m, mod] of Object.entries(MODULES)) {
   }));
 }
 
-module.exports = { router, readFilter, shapeRows, SALARY_FIELDS, rowOut };
+module.exports = { router, readFilter, shapeRows, createRecord, updateRecord };

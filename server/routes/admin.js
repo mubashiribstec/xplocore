@@ -6,18 +6,17 @@ const bcrypt = require('bcrypt');
 const multer = require('multer');
 const ExcelJS = require('exceljs');
 const config = require('../config');
-const { query, withTx, pool } = require('../db');
+const { query, withTx } = require('../db');
 const settings = require('../settings');
 const { cleanRow, rowsOut, insertSql, columnsOf, hasTable } = require('../schema');
-const { nextId } = require('../ids');
 const { logAudit } = require('../audit');
 const { h, bad, forbidden, notFound, HttpError, writeLimiter } = require('../http');
 const { MODULES, can, requirePerm } = require('../authz/permissions');
 const { bumpUserCache, bumpRoleCache } = require('../auth/middleware');
-const { readFilter, shapeRows } = require('./crud');
-const { syncEmployee } = require('./users');
-const { SAFE_USER_COLUMNS, validatePassword } = require('./auth');
-const { recomputeBudget } = require('../services/inventory');
+const { readFilter, shapeRows, createRecord, updateRecord } = require('./crud');
+const accounts = require('../services/accounts');
+const { backfillAfter } = require('../migrate');
+const { SAFE_USER_COLUMNS } = require('./auth');
 
 const router = express.Router();
 const admin = requirePerm('system.settings');
@@ -81,7 +80,6 @@ router.get('/:module/export', h(async (req, res, next) => {
 const IMPORTABLE = new Set(['employees', 'users', 'departments', 'items', 'budgets', 'suppliers', 'licenses', 'holidays']);
 const IMPORT_DENY = { employees: ['user_id'], items: ['image'], budgets: ['spent_amount'], users: ['password_reset_hash', 'password_reset_expires', 'token_version'] };
 const MAX_IMPORT_ROWS = 5000;
-const REQUIRED = { employees: 'name', items: 'name', departments: 'name', suppliers: 'name', users: 'username', budgets: 'person_name', licenses: 'softwareName', holidays: 'date' };
 
 const parseCsv = (text) => {
   const rows = []; let row = [], cur = '', inQ = false;
@@ -159,46 +157,35 @@ router.post('/:module/import', writeLimiter, admin, (req, res, next) => {
 
   let inserted = 0, updated = 0, failed = 0;
   const errors = [];
-  const budgets = new Set();
-  const conn = await pool.getConnection();
-  try {
-    for (const [i, raw] of rows.entries()) {
-      try {
-        await conn.beginTransaction();
-        const data = cleanRow(m, raw, { deny: IMPORT_DENY[m] || [] });
-        for (const k of Object.keys(data)) if (data[k] === '') data[k] = null;
-        const exists = data.id ? (await conn.query(`SELECT 1 FROM \`${m}\` WHERE id = ?`, [data.id])).length > 0 : false;
-        if (!data.id) data.id = await nextId(conn, m);
-        if (m === 'users') {
-          if (raw.password) { validatePassword(raw.password, data.username); data.password = await bcrypt.hash(String(raw.password), 10); }
-          else if (!exists) throw new Error('password is required for new users');
-          if (!exists) data.force_password_change = 1;
-          if (data.role && !(await conn.query('SELECT 1 FROM roles WHERE id = ?', [data.role])).length) throw new Error(`unknown role ${data.role}`);
-          if (data.role === 'ADMIN' && !req.user.isAdmin) throw new Error('only an administrator can import administrators');
+  req.importing = true;                        // an import may describe assets that are already assigned
+  for (const [i, raw] of rows.entries()) {
+    try {
+      // Every row goes through the same rules as the screens, in its own transaction.
+      const exists = await withTx(async (conn) => {
+        const data = {};
+        for (const [k, v] of Object.entries(raw)) {
+          if (!known.includes(k) || (IMPORT_DENY[m] || []).includes(k)) continue;
+          data[k] = v === '' ? null : (typeof v === 'string' ? v.replace(/^'(?=[=+\-@\t\r])/, '') : v);   // undo the export's formula guard
         }
-        const need = REQUIRED[m];
-        if (!exists && need && !String(data[need] ?? '').trim()) throw new Error(`${need} is required`);
-        if (m === 'items' && !exists && !data.status) data.status = 'AVAILABLE';
-        if (m === 'employees' && !exists && !('base_salary' in data)) data.base_salary = 0;
-        const keys = Object.keys(data);
-        const upd = keys.filter(k => k !== 'id');
-        await conn.query(
-          `INSERT INTO \`${m}\` (${keys.map(k => `\`${k}\``).join(',')}) VALUES (${keys.map(() => '?').join(',')})
-           ${upd.length ? `ON DUPLICATE KEY UPDATE ${upd.map(k => `\`${k}\` = VALUES(\`${k}\`)`).join(', ')}` : ''}`,
-          keys.map(k => data[k])
-        );
-        if (m === 'users') await syncEmployee(conn, data.id, data, { create: true });
-        if (m === 'items' && data.budget_id) budgets.add(data.budget_id);
-        await conn.commit();
-        if (exists) updated++; else inserted++;
-      } catch (e) {
-        await conn.rollback().catch(() => {});
-        failed++;
-        if (errors.length < 10) errors.push(`Row ${i + 2}: ${e.expose || !e.errno ? e.message : (e.errno === 1062 ? 'duplicate value' : 'invalid value')}`);
-      }
+        const id = data.id ? String(data.id) : null;
+        if (m === 'users') {
+          const cur = (await conn.query('SELECT id FROM users WHERE id = ? OR username = ?', [id || '', String(data.username || '')]));
+          if (cur.length > 1) throw bad('id and username belong to different accounts');
+          if (cur.length) { await accounts.updateAccount(conn, req.user, cur[0].id, data); return true; }
+          await accounts.createAccount(conn, req.user, { ...data, force_password_change: true });
+          return false;
+        }
+        const found = id && (await conn.query(`SELECT 1 FROM \`${m}\` WHERE id = ?`, [id])).length > 0;
+        if (found) await updateRecord(conn, req, m, id, data);
+        else await createRecord(conn, req, m, data, id);
+        return found;
+      });
+      if (exists) updated++; else inserted++;
+    } catch (e) {
+      failed++;
+      if (errors.length < 10) errors.push(`Row ${i + 2}: ${e.expose || !e.errno ? e.message : (e.errno === 1062 ? 'duplicate value' : 'invalid value')}`);
     }
-    for (const b of budgets) await recomputeBudget(conn, b);
-  } finally { conn.release(); }
+  }
   bumpUserCache();
   await logAudit(req.user.id, 'IMPORT', m, `+${inserted} ~${updated} !${failed}`);
   res.json({ success: true, inserted: inserted + updated, created: inserted, updated, failed, errors, ignored_columns: ignored });
@@ -227,8 +214,9 @@ router.get('/backup', admin, h(async (req, res) => {
   }));
 }));
 
-router.post('/restore', writeLimiter, admin, h(async (req, res) => {
-  if (!req.user.isAdmin) throw forbidden('Only an administrator can restore a backup');
+// The large body is only read once we know an administrator is sending it.
+const onlyAdmin = (msg) => (req, _res, next) => next(req.user.isAdmin ? undefined : forbidden(msg));
+router.post('/restore', writeLimiter, onlyAdmin('Only an administrator can restore a backup'), express.json({ limit: '200mb' }), h(async (req, res) => {
   const backup = req.body?.backup;
   if (!backup || typeof backup.data !== 'object' || !backup.data) throw bad('This is not a XploCore backup file');
   if (!Array.isArray(backup.data.users) || !backup.data.users.some(u => u.role === 'ADMIN' && u.password)) {
@@ -257,6 +245,9 @@ router.post('/restore', writeLimiter, admin, h(async (req, res) => {
       }
       restored[t] = n;
     }
+    // An older backup lacks what later versions derived from it (staff links,
+    // data scopes, newer permissions…): derive it the same way the upgrade does.
+    await backfillAfter(conn, Number(backup.meta?.schema_version) || 1);
     // The licence belongs to this installation, not to the backup.
     await conn.query("UPDATE settings SET system_id = ?, license_key = ?, license_expiry = ? WHERE id = 'GLOBAL'", [keep.system_id, keep.license_key, keep.license_expiry]);
   });
@@ -275,13 +266,13 @@ router.post('/admin/factory-reset', writeLimiter, admin, h(async (req, res) => {
   if (!req.user.isAdmin) throw forbidden('Only an administrator can reset the system');
   if (req.body?.confirm !== 'RESET') throw bad('Type RESET to confirm');
   const me = (await query('SELECT password FROM users WHERE id = ?', [req.user.id]))[0];
-  if (!me || !(await bcrypt.compare(String(req.body?.password || ''), me.password || ''))) throw new HttpError(401, 'Password is incorrect');
+  if (!me || !(await bcrypt.compare(String(req.body?.password || ''), me.password || ''))) throw bad('Password is incorrect');
   await withTx(async (conn) => {
     for (const t of WIPE) await conn.query(`DELETE FROM \`${t}\``);
     await conn.query('DELETE FROM users WHERE id <> ?', [req.user.id]);
     await conn.query('UPDATE users SET team_lead_id = NULL, manager_id = NULL, department = NULL, shift_id = NULL WHERE id = ?', [req.user.id]);
     const u = (await conn.query('SELECT full_name, email, joining_date, is_active FROM users WHERE id = ?', [req.user.id]))[0];
-    await syncEmployee(conn, req.user.id, u, { create: true });
+    await accounts.syncEmployee(conn, req.user.id, u, { create: true });
   });
   for (const d of ['employee-docs', 'item-images']) {
     const dir = path.join(config.UPLOAD_DIR, d);

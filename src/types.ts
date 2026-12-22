@@ -77,7 +77,13 @@ export interface Employee {
   /** Login linked to this staff record, if the person has one. */
   user_id?: string | null;
   last_increment_date?: string | null;
+  shift_id?: string | null;
+  leaving_date?: string | null;
+  leaving_reason?: string | null;
 }
+
+/** Minimal person entry for asset pickers (no HR data). */
+export interface PersonRef { id: string; name: string; department?: string | null }
 
 export interface SalaryHistory {
   id: string;
@@ -90,6 +96,7 @@ export interface SalaryHistory {
   month_year: string;
   deduction?: number;
   base_salary?: number;
+  earned_base?: number | null;
   unpaid_days?: number;
   notes?: string | null;
   paid_by?: string;
@@ -457,6 +464,12 @@ export interface PayrollRow {
   department?: string;
   joining_date?: string | null;
   base_salary: number;
+  /** Salary for the part of the month the person was employed (= base for a full month). */
+  earned_base: number;
+  employed_days: number;
+  leaving_date?: string | null;
+  /** Nothing recorded all month: attendance is probably not kept for this person. */
+  no_attendance: boolean;
   salary_missing: boolean;
   months_of_service: number | null;
   on_probation: boolean;

@@ -76,8 +76,9 @@ router.post('/settings', writeLimiter, requirePerm('system.settings'), h(async (
     if (patch[k] === '') patch[k] = null;
   }
   if (patch.public_url) patch.public_url = patch.public_url.replace(/\/$/, '');
-  // Saving a time zone is the admin confirming it; attendance is then stamped by the server.
-  if ('timezone' in patch || req.body?.timezone_confirmed) patch.timezone_confirmed = true;
+  // Attendance is stamped by the server once an admin has deliberately chosen the
+  // zone. Saving the form with the untouched default does not count as choosing.
+  if (req.body?.timezone_confirmed === true || ('timezone' in patch && patch.timezone !== settings.get().timezone)) patch.timezone_confirmed = true;
   await settings.update(patch);
   await logAudit(req.user.id, 'UPDATE', 'settings', 'GLOBAL', Object.keys(patch).filter(k => k !== 'smtp_password').join(','));
   res.json({ success: true, settings: settings.adminView() });

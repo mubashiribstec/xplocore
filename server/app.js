@@ -40,10 +40,10 @@ const buildApp = () => {
   app.use(compression());
   if (config.CORS_ORIGIN) app.use(cors({ origin: config.CORS_ORIGIN }));
 
-  // A backup file is far larger than any normal request.
-  const smallJson = express.json({ limit: '1mb' });
-  const bigJson = express.json({ limit: '200mb' });
-  app.use((req, res, next) => (req.path === '/api/restore' ? bigJson : smallJson)(req, res, next));
+  // A backup file is far larger than any normal request; its route reads the
+  // body itself, after the caller has been identified (routes/admin.js).
+  const json = express.json({ limit: '1mb' });
+  app.use((req, res, next) => (req.path === '/api/restore' ? next() : json(req, res, next)));
 
   app.get('/health', h(async (_req, res) => {
     let db = false;

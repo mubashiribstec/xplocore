@@ -49,6 +49,7 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
   const [shiftOpen, setShiftOpen] = useState(false);
   const [lookupOpen, setLookupOpen] = useState(false);
   const [restoreBusy, setRestoreBusy] = useState(false);
+  const [zoneChosen, setZoneChosen] = useState(false);
 
 
   // Only real settings are sent (not computed fields such as the licence status),
@@ -59,8 +60,11 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
       const v = (formData as any)[k];
       if (v === undefined) continue;
       if (NUMERIC.includes(k) && (v === null || v === '')) continue;
+      // An untouched default zone is not a choice; do not let another setting confirm it.
+      if (k === 'timezone' && !settings.timezone_confirmed && !zoneChosen) continue;
       out[k] = v;
     }
+    if (zoneChosen) out.timezone_confirmed = true;
     return out as Partial<SystemSettings>;
   };
   const apply = (fresh: SystemSettings) => { onUpdate(fresh); setFormData(prev => ({ ...prev, ...fresh })); };
@@ -209,7 +213,7 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate, onN
                 </div>
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-slate-500">Timezone</label>
-                  <select className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl" value={formData.timezone || 'UTC'} onChange={e => setFormData({ ...formData, timezone: e.target.value })}>
+                  <select className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl" value={formData.timezone || 'UTC'} onChange={e => { setZoneChosen(true); setFormData({ ...formData, timezone: e.target.value }); }}>
                     {zones.map(tz => <option key={tz} value={tz}>{tz}{tz === browserZone ? ' (this device)' : ''}</option>)}
                   </select>
                 </div>

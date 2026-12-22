@@ -19,6 +19,11 @@ const action = (name, fn, perm = 'inv.manage', audit = name.toUpperCase()) =>
     await logAudit(req.user.id, audit, 'items', req.params.id);
     res.json({ success: true });
   }));
+// Names for the "assign to" pickers. Asset staff see everyone here, but no HR data.
+router.get('/people', requirePerm(['inv.manage', 'inv.move']), h(async (_req, res) => {
+  res.json(Array.from(await query('SELECT id, name, department FROM employees WHERE is_active = TRUE ORDER BY name')));
+}));
+
 action('receive', inv.receive, ['inv.manage', 'inv.procure']);
 action('assign', inv.assign, ['inv.manage', 'inv.move']);
 action('return', inv.giveBack, ['inv.manage', 'inv.move']);

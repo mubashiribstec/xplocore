@@ -31,7 +31,7 @@ const MODULES = {
   suppliers:     { read: ['sys.suppliers', 'inv.procure', 'inv.view', 'sys.licenses'], write: 'sys.suppliers' },
   maintenance_logs: { read: ['inv.maintenance', 'inv.view'], write: 'inv.maintenance' },
   licenses:      { read: 'sys.licenses', write: 'sys.licenses' },
-  salary_history: { read: 'hr.salaries', write: false },
+  salary_history: { read: 'hr.salaries', write: false, scoped: 'salary' },
   attendance_delete_requests: { read: 'hr.attendance', write: false, scoped: 'request' },
   holidays:      { read: null, write: 'hr.attendance.manage' },
   shifts:        { read: null, write: 'hr.attendance.manage' },

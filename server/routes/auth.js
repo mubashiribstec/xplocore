@@ -6,23 +6,17 @@ const config = require('../config');
 const settings = require('../settings');
 const { sendMail, isConfigured } = require('../mailer');
 const { logAudit } = require('../audit');
-const { h, bad, HttpError, loginLimiter, forgotLimiter, writeLimiter, escapeHtml } = require('../http');
+const { h, bad, HttpError, loginLimiter, loginIpLimiter, forgotLimiter, writeLimiter, escapeHtml } = require('../http');
 const { signToken, newResetToken, hashResetToken } = require('../auth/tokens');
 const { bumpUserCache, fetchAuthUser } = require('../auth/middleware');
+const { validatePassword } = require('../services/accounts');
 
-const MIN_PASSWORD = 8;
 // Never select `password` or reset columns for anything sent to a client.
 const SAFE_USER_COLUMNS = `id, username, role, full_name, department, email, is_active, force_password_change,
   shift_start_time, shift_id, team_lead_id, manager_id, joining_date, designation`;
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
 
 const shapeUser = (u) => ({ ...u, is_active: !!u.is_active, force_password_change: !!u.force_password_change });
-
-const validatePassword = (pw, username) => {
-  const s = String(pw || '');
-  if (s.length < MIN_PASSWORD) throw bad(`Password must be at least ${MIN_PASSWORD} characters`);
-  if (username && s.toLowerCase() === String(username).toLowerCase()) throw bad('Password must not be the same as the username');
-};
 
 const sessionPayload = async (userId, authUser) => {
   const rows = await query(`SELECT ${SAFE_USER_COLUMNS} FROM users WHERE id = ?`, [userId]);
@@ -41,7 +35,7 @@ const publicBaseUrl = () => (settings.get().public_url || config.PUBLIC_URL || '
 // ---------------------------------------------------------------- public routes
 const publicRouter = express.Router();
 
-publicRouter.post('/login', loginLimiter, h(async (req, res) => {
+publicRouter.post('/login', loginIpLimiter, loginLimiter, h(async (req, res) => {
   const { username, password } = req.body || {};
   if (!username || !password) throw bad('Username and password required');
   const rows = await query('SELECT id, username, password, role, token_version FROM users WHERE username = ? AND is_active = TRUE', [String(username)]);
@@ -155,7 +149,8 @@ sessionRouter.post('/users/change-password', writeLimiter, h(async (req, res) =>
   const match = stored.startsWith('$2')
     ? await bcrypt.compare(String(currentPassword || ''), stored)
     : stored === String(currentPassword || '');
-  if (!match) throw new HttpError(401, 'Current password is incorrect');
+  // 400, not 401: the session is fine, only the typed password is wrong.
+  if (!match) throw bad('Current password is incorrect');
   validatePassword(newPassword, user.username);
   if (String(newPassword) === String(currentPassword)) throw bad('New password must be different from the current one');
   await query(
@@ -169,4 +164,4 @@ sessionRouter.post('/users/change-password', writeLimiter, h(async (req, res) =>
   res.json({ success: true, token: signToken(live) });
 }));
 
-module.exports = { publicRouter, sessionRouter, SAFE_USER_COLUMNS, shapeUser, validatePassword, publicBaseUrl, MIN_PASSWORD };
+module.exports = { publicRouter, sessionRouter, SAFE_USER_COLUMNS, shapeUser, publicBaseUrl };

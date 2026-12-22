@@ -6,13 +6,14 @@ const { bad, forbidden, notFound, conflict } = require('../http');
 const { can } = require('../authz/permissions');
 const { isSelf, assertPersonInScope } = require('../authz/scope');
 const { eachDay, utcNow } = require('../time');
-const { loadShifts, shiftOf, loadHolidays, isWorkingDay, resolvePerson, personWhere } = require('./people');
+const { loadShifts, shiftOf, loadHolidays, isWorkingDay, resolvePerson, lockPerson, personWhere } = require('./people');
 const { notify } = require('./notify');
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 const UNPAID = 'UNPAID';          // leave type that is not limited by a balance
 const MAX_SPAN_DAYS = 366;
 
+const yearOf = (ymd) => Number(String(ymd).slice(0, 4));
 const isApprover = (user) => can(user, 'hr.leaves.approve');
 
 const assertLeaveType = async (conn, type) => {
@@ -20,11 +21,11 @@ const assertLeaveType = async (conn, type) => {
   if (!rows.length) throw bad(`Unknown leave type "${type}"`);
 };
 
-/** Working days between two dates for a person: their shift's days minus holidays. */
-const countWorkingDays = async (conn, person, start, end) => {
+/** The working days between two dates for a person: their shift's days minus holidays. */
+const listWorkingDays = async (conn, person, start, end) => {
   const shift = shiftOf(await loadShifts(conn), person.shift_id);
   const holidays = await loadHolidays(conn);
-  return eachDay(start, end).filter(d => isWorkingDay(d, shift, holidays)).length;
+  return eachDay(start, end).filter(d => isWorkingDay(d, shift, holidays));
 };
 
 const balanceId = (p, type, year) => `${p.user_id || `emp-${p.employee_id}`}-${type}-${year}`;
@@ -44,12 +45,15 @@ const lockBalance = async (conn, person, type, year) => {
   return rows[0];
 };
 
+// Days of a request that belong to the bound year: before or after New Year.
+const DAYS_IN_YEAR = 'IF(YEAR(start_date) = ?, days - COALESCE(days_next_year, 0), COALESCE(days_next_year, 0))';
+
 const pendingDays = async (conn, person, type, year, excludeId) => {
   const w = personWhere(person);
   const r = await conn.query(
-    `SELECT COALESCE(SUM(days), 0) AS d FROM leave_requests
-      WHERE ${w.sql} AND leave_type = ? AND status = 'PENDING' AND YEAR(start_date) = ? AND id <> ?`,
-    [...w.params, type, year, excludeId || '']
+    `SELECT COALESCE(SUM(${DAYS_IN_YEAR}), 0) AS d FROM leave_requests
+      WHERE ${w.sql} AND leave_type = ? AND status = 'PENDING' AND YEAR(start_date) IN (?, ?) AND id <> ?`,
+    [year, ...w.params, type, year, year - 1, excludeId || '']
   );
   return Number(r[0].d);
 };
@@ -71,25 +75,34 @@ const assess = async (conn, person, { start_date, end_date, leave_type }, exclud
   if (eachDay(start_date, end_date).length > MAX_SPAN_DAYS) throw bad('A leave request cannot span more than a year');
   await assertLeaveType(conn, leave_type);
   await assertNoOverlap(conn, person, start_date, end_date, excludeId);
-  const days = await countWorkingDays(conn, person, start_date, end_date);
-  if (days < 1) throw bad('The selected dates contain no working days');
-  return days;
+  const list = await listWorkingDays(conn, person, start_date, end_date);
+  if (!list.length) throw bad('The selected dates contain no working days');
+  return { days: list.length, days_next_year: list.filter(d => yearOf(d) > yearOf(start_date)).length };
+};
+/** [[year, days], …] a request charges, given its row (or the result of assess + dates). */
+const chargesOf = (r) => {
+  const y = yearOf(r.start_date), next = Number(r.days_next_year || 0);
+  return [[y, Number(r.days || 0) - next], [y + 1, next]].filter(([, n]) => n > 0);
 };
 
-const assertBalance = async (conn, person, type, year, days, excludeId) => {
+const assertBalance = async (conn, person, type, charges, excludeId) => {
   if (type === UNPAID) return;
-  const bal = await lockBalance(conn, person, type, year);
-  const remaining = Number(bal.total_days) - Number(bal.used_days) - await pendingDays(conn, person, type, year, excludeId);
-  if (days > remaining) throw bad(`Only ${Math.max(0, remaining)} ${type.toLowerCase()} day(s) remaining for ${year}`);
+  for (const [year, days] of charges) {
+    const bal = await lockBalance(conn, person, type, year);
+    const remaining = Number(bal.total_days) - Number(bal.used_days) - await pendingDays(conn, person, type, year, excludeId);
+    if (days > remaining) throw bad(`Only ${Math.max(0, remaining)} ${type.toLowerCase()} day(s) remaining for ${year}`);
+  }
 };
 
-const moveUsed = async (conn, person, type, year, delta) => {
-  if (type === UNPAID || !delta) return;
-  const bal = await lockBalance(conn, person, type, year);
-  await conn.query('UPDATE leave_balances SET used_days = GREATEST(0, used_days + ?) WHERE id = ?', [delta, bal.id]);
+/** Add (sign 1) or give back (sign -1) used days. */
+const moveUsed = async (conn, person, type, charges, sign) => {
+  if (type === UNPAID) return;
+  for (const [year, days] of charges) {
+    const bal = await lockBalance(conn, person, type, year);
+    await conn.query('UPDATE leave_balances SET used_days = GREATEST(0, used_days + ?) WHERE id = ?', [sign * days, bal.id]);
+  }
 };
 
-const yearOf = (ymd) => Number(String(ymd).slice(0, 4));
 const personOfRow = (row) => ({ user_id: row.user_id, employee_id: row.employee_id });
 
 const create = async (conn, user, body) => {
@@ -101,14 +114,16 @@ const create = async (conn, user, body) => {
     if (!isApprover(user)) throw forbidden('You can only request leave for yourself');
     await assertPersonInScope(conn, user, person);
   }
+  await lockPerson(conn, person);
   const leave_type = String(body.leave_type || '');
-  const days = await assess(conn, person, { ...body, leave_type });
-  await assertBalance(conn, person, leave_type, yearOf(body.start_date), days);
+  const cost = await assess(conn, person, { ...body, leave_type });
+  const { days } = cost;
+  await assertBalance(conn, person, leave_type, chargesOf({ ...body, ...cost }));
   const id = await nextId(conn, 'leave_requests');
   const row = cleanRow('leave_requests', {
     id, user_id: person.user_id, employee_id: person.employee_id, username: person.name,
     start_date: body.start_date, end_date: body.end_date, leave_type,
-    reason: String(body.reason || '').slice(0, 2000), status: 'PENDING', days,
+    reason: String(body.reason || '').slice(0, 2000), status: 'PENDING', ...cost,
     logged_by: user.id, created_at: utcNow()
   });
   const q = insertSql('leave_requests', row);
@@ -150,15 +165,14 @@ const update = async (conn, user, id, body) => {
     end_date: body.end_date || String(cur.end_date).slice(0, 10),
     leave_type: body.leave_type || cur.leave_type
   };
-  const days = await assess(conn, person, next, id);
-  if (cur.status === 'APPROVED') {
-    await moveUsed(conn, person, cur.leave_type, yearOf(cur.start_date), -Number(cur.days || 0));
-    await assertBalance(conn, person, next.leave_type, yearOf(next.start_date), days, id);
-    await moveUsed(conn, person, next.leave_type, yearOf(next.start_date), days);
-  } else {
-    await assertBalance(conn, person, next.leave_type, yearOf(next.start_date), days, id);
-  }
-  const row = cleanRow('leave_requests', { ...next, days, ...('reason' in body ? { reason: String(body.reason || '').slice(0, 2000) } : {}) });
+  await lockPerson(conn, person);
+  const cost = await assess(conn, person, next, id);
+  const { days } = cost;
+  const charges = chargesOf({ ...next, ...cost });
+  if (cur.status === 'APPROVED') await moveUsed(conn, person, cur.leave_type, chargesOf(cur), -1);
+  await assertBalance(conn, person, next.leave_type, charges, id);
+  if (cur.status === 'APPROVED') await moveUsed(conn, person, next.leave_type, charges, 1);
+  const row = cleanRow('leave_requests', { ...next, ...cost, ...('reason' in body ? { reason: String(body.reason || '').slice(0, 2000) } : {}) });
   const q = updateSql('leave_requests', row, id);
   await conn.query(q.sql, q.params);
   return { id, days };
@@ -175,16 +189,16 @@ const decide = async (conn, user, id, status) => {
   if (isSelf(user, cur) && !user.isAdmin) throw forbidden('You cannot decide your own leave request');
   await assertPersonInScope(conn, user, personOfRow(cur));
   const person = await resolvePerson(conn, personOfRow(cur));
-  const year = yearOf(cur.start_date);
-  const days = Number(cur.days || 0);
   if (status === 'APPROVED') {
     if (cur.leave_type !== UNPAID) {
-      const bal = await lockBalance(conn, person, cur.leave_type, year);
-      if (days > Number(bal.total_days) - Number(bal.used_days)) throw bad(`${person.name} does not have enough ${cur.leave_type.toLowerCase()} days left`);
+      for (const [year, days] of chargesOf(cur)) {
+        const bal = await lockBalance(conn, person, cur.leave_type, year);
+        if (days > Number(bal.total_days) - Number(bal.used_days)) throw bad(`${person.name} does not have enough ${cur.leave_type.toLowerCase()} days left in ${year}`);
+      }
     }
-    await moveUsed(conn, person, cur.leave_type, year, days);
+    await moveUsed(conn, person, cur.leave_type, chargesOf(cur), 1);
   } else if (status === 'CANCELLED') {
-    await moveUsed(conn, person, cur.leave_type, year, -days);
+    await moveUsed(conn, person, cur.leave_type, chargesOf(cur), -1);
   }
   await conn.query('UPDATE leave_requests SET status = ?, decided_by = ?, decided_at = UTC_TIMESTAMP() WHERE id = ?', [status, user.id, id]);
   if (person.user_id && person.user_id !== user.id) {
@@ -201,12 +215,13 @@ const remove = async (conn, user, id) => {
   const cur = await loadForUpdate(conn, id);
   if (isSelf(user, cur) && cur.status === 'PENDING') { /* withdraw own */ }
   else {
-    if (!isApprover(user)) throw forbidden(cur.status === 'PENDING' ? undefined : 'Only pending requests can be withdrawn');
+    // Deleting approved leave gives the days back, so nobody may do that for themselves.
+    if (!isApprover(user) || (isSelf(user, cur) && !user.isAdmin)) throw forbidden(isSelf(user, cur) ? 'Only pending requests can be withdrawn' : undefined);
     await assertPersonInScope(conn, user, personOfRow(cur));
   }
   if (cur.status === 'APPROVED') {
     const person = await resolvePerson(conn, personOfRow(cur)).catch(() => personOfRow(cur));
-    await moveUsed(conn, person, cur.leave_type, yearOf(cur.start_date), -Number(cur.days || 0));
+    await moveUsed(conn, person, cur.leave_type, chargesOf(cur), -1);
   }
   await conn.query('DELETE FROM leave_requests WHERE id = ?', [id]);
 };
@@ -218,8 +233,8 @@ const balancesFor = async (conn, person, year) => {
   const types = await conn.query("SELECT value FROM lookup_options WHERE category = 'LEAVE_TYPE' AND active = TRUE AND value <> ? ORDER BY sort_order", [UNPAID]);
   const pw = personWhere(person);
   const pend = await conn.query(
-    `SELECT leave_type, COALESCE(SUM(days), 0) AS d FROM leave_requests
-      WHERE ${pw.sql} AND status = 'PENDING' AND YEAR(start_date) = ? GROUP BY leave_type`, [...pw.params, year]
+    `SELECT leave_type, COALESCE(SUM(${DAYS_IN_YEAR}), 0) AS d FROM leave_requests
+      WHERE ${pw.sql} AND status = 'PENDING' AND YEAR(start_date) IN (?, ?) GROUP BY leave_type`, [year, ...pw.params, year, year - 1]
   );
   const pendMap = new Map(pend.map(r => [r.leave_type, Number(r.d)]));
   const def = Number(settings.get().default_leave_days ?? 20);
@@ -252,4 +267,4 @@ const allocate = async (conn, user, body) => {
   return { id: bal.id };
 };
 
-module.exports = { create, update, decide, remove, balancesFor, allocate, countWorkingDays, UNPAID };
+module.exports = { create, update, decide, remove, balancesFor, allocate, UNPAID };

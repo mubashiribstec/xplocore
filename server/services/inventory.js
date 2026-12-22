@@ -3,7 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const config = require('../config');
 const { nextId } = require('../ids');
-const { bad, notFound, conflict } = require('../http');
+const { bad, forbidden, notFound, conflict } = require('../http');
+const { can } = require('../authz/permissions');
 const { utcNow, orgToday } = require('../time');
 
 const ITEM_IMG_DIR = path.join(config.UPLOAD_DIR, 'item-images');
@@ -68,13 +69,27 @@ const validateItem = (data) => {
   if ('status' in data && data.status && !STATUS.includes(data.status)) throw bad(`Unknown asset status "${data.status}"`);
 };
 
+/** Procurement alone covers orders that have not arrived; stock needs "Manage assets". */
+const assertMayTouchStock = (req, status) => {
+  if (status !== 'PURCHASED' && !can(req.user, 'inv.manage')) throw forbidden('Changing assets in stock needs the "Manage assets" permission');
+};
+// These only change through the asset actions (assign, return, sell…), which also write the ledger.
+const ACTION_ONLY = ['assignedTo', 'assigned_employee_id', 'assignmentDate', 'salePrice', 'buyerName', 'buyerContact', 'saleDate'];
+const MANUAL_STATUS = ['AVAILABLE', 'BACKUP', 'FAULTY'];
+
 const itemHooks = {
   deny: ['image'],
   idKind: (data) => (data.is_kit ? 'KIT' : data.status === 'PURCHASED' ? 'PUR' : 'AST'),
   async beforeCreate(conn, req, data) {
     if (!String(data.name || '').trim()) throw bad('Asset name is required');
     validateItem(data);
-    if (!data.status) data.status = 'AVAILABLE';
+    const buyerOnly = !can(req.user, 'inv.manage');
+    if (!data.status) data.status = buyerOnly ? 'PURCHASED' : 'AVAILABLE';
+    if (!req.importing) {
+      if (![...MANUAL_STATUS, 'PURCHASED'].includes(data.status)) throw bad('New assets start in stock or on order');
+      for (const k of ACTION_ONLY) delete data[k];
+    }
+    assertMayTouchStock(req, data.status);
     if (data.serial) {
       const dupe = await conn.query('SELECT id FROM items WHERE serial = ? LIMIT 1', [data.serial]);
       if (dupe.length) throw conflict(`Serial number ${data.serial} is already registered (${dupe[0].id})`);
@@ -91,6 +106,13 @@ const itemHooks = {
   },
   async beforeUpdate(conn, req, data, cur) {
     validateItem(data);
+    assertMayTouchStock(req, cur.status);
+    if (!req.importing) {
+      for (const k of ACTION_ONLY) delete data[k];
+      if (data.status && data.status !== cur.status && !(MANUAL_STATUS.includes(data.status) && MANUAL_STATUS.includes(cur.status))) {
+        throw bad('Use Receive, Assign, Return or Sell / Scrap to change this status');
+      }
+    }
     if (data.serial && data.serial !== cur.serial) {
       const dupe = await conn.query('SELECT id FROM items WHERE serial = ? AND id <> ? LIMIT 1', [data.serial, cur.id]);
       if (dupe.length) throw conflict(`Serial number ${data.serial} is already registered (${dupe[0].id})`);
@@ -111,6 +133,7 @@ const itemHooks = {
     }
     return { warning: await budgetWarning(conn, row.budget_id) };
   },
+  async beforeDelete(conn, req, cur) { assertMayTouchStock(req, cur.status); },
   async afterDelete(conn, req, cur) {
     await conn.query('UPDATE items SET kit_parent_id = NULL WHERE kit_parent_id = ?', [cur.id]);
     await recomputeBudget(conn, cur.budget_id);
@@ -205,6 +228,9 @@ const dispose = async (conn, user, id, body = {}) => {
 // ------------------------------------------------------------------ maintenance
 const MAINT_STATUS = ['OPEN', 'PENDING', 'FIXED', 'SCRAPPED'];
 
+const hasOpenTicket = async (conn, itemId, exceptId) =>
+  (await conn.query("SELECT 1 FROM maintenance_logs WHERE itemId = ? AND status IN ('OPEN', 'PENDING') AND id <> ? LIMIT 1", [itemId, exceptId])).length > 0;
+
 /** Keep the asset's status in step with its maintenance ticket. */
 const applyMaintenance = async (conn, user, log, previousStatus) => {
   if (log.status === previousStatus) return;
@@ -215,7 +241,7 @@ const applyMaintenance = async (conn, user, log, previousStatus) => {
     await setItem(conn, item.id, { status: 'FAULTY', ...CLEAR_ASSIGNMENT });
     await addMovement(conn, user, item, { from: where(item), to: 'Maintenance', employee: item.assignedTo, status: 'FAULTY', note: log.issueType });
   } else if (log.status === 'FIXED') {
-    if (item.status !== 'FAULTY') return;
+    if (item.status !== 'FAULTY' || await hasOpenTicket(conn, item.id, log.id)) return;
     await setItem(conn, item.id, { status: 'AVAILABLE' });
     await addMovement(conn, user, item, { from: 'Maintenance', to: 'Stock', status: 'REPAIRED', note: log.issueType });
   } else if (log.status === 'SCRAPPED') {
@@ -245,7 +271,15 @@ const maintenanceHooks = {
       data.resolved_at = (data.status === 'FIXED' || data.status === 'SCRAPPED') ? utcNow() : null;
     }
   },
-  async afterUpdate(conn, req, row, cur) { await applyMaintenance(conn, req.user, row, cur.status); }
+  async afterUpdate(conn, req, row, cur) { await applyMaintenance(conn, req.user, row, cur.status); },
+  // Removing the last open ticket must not leave the asset marked faulty for good.
+  async afterDelete(conn, req, cur) {
+    if (cur.status !== 'OPEN' && cur.status !== 'PENDING') return;
+    const item = (await conn.query('SELECT * FROM items WHERE id = ? FOR UPDATE', [cur.itemId]))[0];
+    if (!item || item.status !== 'FAULTY' || await hasOpenTicket(conn, item.id, cur.id)) return;
+    await setItem(conn, item.id, { status: 'AVAILABLE' });
+    await addMovement(conn, req.user, item, { from: 'Maintenance', to: 'Stock', status: 'TICKET-REMOVED', note: cur.issueType });
+  }
 };
 
 // ------------------------------------------------------------------ gate passes

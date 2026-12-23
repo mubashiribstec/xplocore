@@ -11,11 +11,12 @@ const { logAudit } = require('../audit');
 const { h, bad, forbidden, notFound, writeLimiter } = require('../http');
 const { can, requirePerm } = require('../authz/permissions');
 const { isSelf, personInScope, assertPersonInScope } = require('../authz/scope');
-const { resolvePerson } = require('../services/people');
+const { resolvePerson, personWhere } = require('../services/people');
+const { createRecord, updateRecord } = require('./crud');
 const leave = require('../services/leave');
 const attendance = require('../services/attendance');
 const payroll = require('../services/payroll');
-const { orgToday, orgNow } = require('../time');
+const { orgToday, orgNow, addDays } = require('../time');
 const settings = require('../settings');
 
 const router = express.Router();
@@ -73,6 +74,37 @@ router.post('/attendance/check-out', writeLimiter, requirePerm('hr.attendance'),
   const out = await tx(conn => attendance.checkOut(conn, req.user, req.body || {}));
   await logAudit(req.user.id, 'CHECK-OUT', 'attendance', out.id);
   res.json({ success: true, ...out });
+}));
+router.get('/attendance/day', requirePerm('hr.attendance.manage'), h(async (req, res) => {
+  const conn = await pool.getConnection();
+  try { res.json(await attendance.daySheet(conn, req.user, String(req.query.date || orgToday()))); }
+  finally { conn.release(); }
+}));
+// Save a whole day at once. Every line follows the same rules as a single entry;
+// a line that fails does not stop the others.
+router.post('/attendance/day', writeLimiter, requirePerm('hr.attendance.manage'), h(async (req, res) => {
+  const { date, entries } = req.body || {};
+  if (!Array.isArray(entries) || !entries.length) throw bad('Nothing to save');
+  if (entries.length > 1000) throw bad('Too many entries');
+  let saved = 0;
+  const errors = [];
+  for (const e of entries) {
+    const timed = ['PRESENT', 'LATE', 'HALF-DAY'].includes(e.status);
+    const at = (t, next) => (timed && /^\d{2}:\d{2}$/.test(String(t || '')) ? `${next ? addDays(String(date), 1) : date} ${t}:00` : null);
+    const body = { date, status: e.status, check_in: at(e.check_in), check_out: at(e.check_out, e.check_in && e.check_out < e.check_in) };
+    try {
+      await tx(async (conn) => {
+        const p = await resolvePerson(conn, { employee_id: String(e.employee_id || '') });
+        const w = personWhere(p);
+        const cur = (await conn.query(`SELECT id FROM attendance WHERE ${w.sql} AND date = ?`, [...w.params, date]))[0];
+        if (cur) await updateRecord(conn, req, 'attendance', cur.id, body);
+        else await createRecord(conn, req, 'attendance', { ...body, employee_id: p.employee_id });
+      });
+      saved++;
+    } catch (err) { if (!err.expose) throw err; errors.push({ employee_id: e.employee_id, error: err.message }); }
+  }
+  await logAudit(req.user.id, 'UPDATE', 'attendance', String(date), `day sheet: ${saved} saved, ${errors.length} refused`);
+  res.json({ success: true, saved, errors });
 }));
 router.get('/attendance/summary', requirePerm('hr.attendance'), h(async (req, res) => {
   const conn = await pool.getConnection();

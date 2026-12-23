@@ -38,6 +38,8 @@ const SettingsPatch = z.object({
   pf_percent_of_base: z.coerce.number().min(0).max(100),
   pf_eligible_after_months: z.coerce.number().int().min(0).max(600),
   annual_increment_percent: z.coerce.number().min(0).max(100),
+  working_days: z.string().regex(/^[0-6](,[0-6]){0,6}$/, 'Choose at least one working day'),
+  attendance_start_date: z.union([z.literal(''), z.null(), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]),
   audit_retention_days: z.coerce.number().int().min(0).max(36500),
   notification_retention_days: z.coerce.number().int().min(0).max(36500),
   default_probation_months: z.coerce.number().int().min(0).max(120)
@@ -74,7 +76,7 @@ router.post('/settings', writeLimiter, requirePerm('system.settings'), h(async (
     throw bad(`${i.path.join('.') || 'settings'}: ${i.message}`);
   }
   const patch = parsed.data;
-  for (const k of ['smtp_host', 'smtp_user', 'smtp_from', 'public_url', 'software_description']) {
+  for (const k of ['smtp_host', 'smtp_user', 'smtp_from', 'public_url', 'software_description', 'attendance_start_date']) {
     if (patch[k] === '') patch[k] = null;
   }
   if (patch.public_url) patch.public_url = patch.public_url.replace(/\/$/, '');

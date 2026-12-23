@@ -27,14 +27,15 @@ const fetchAuthUser = async (id) => {
 const fetchRole = async (roleId) => {
   const hit = roleCache.get(roleId);
   if (hit && hit.expires > Date.now()) return hit.role;
-  const rows = await query('SELECT id, label, color, permissions, scope FROM roles WHERE id = ?', [roleId]);
+  const rows = await query('SELECT id, label, color, permissions, scope, delegable FROM roles WHERE id = ?', [roleId]);
   const r = rows[0];
   const role = {
     id: roleId,
     label: r?.label || roleId,
     color: r?.color || 'slate',
     perms: new Set(String(r?.permissions || '').split(',').map(s => s.trim()).filter(Boolean)),
-    scope: r?.scope || 'SELF'
+    scope: r?.scope || 'SELF',
+    delegable: !!r?.delegable
   };
   roleCache.set(roleId, { role, expires: Date.now() + TTL_MS });
   return role;

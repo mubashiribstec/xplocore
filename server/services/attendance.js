@@ -162,13 +162,14 @@ const summaryFor = async (conn, from, to, { scopeUser = null, employeeIds = null
   const holidays = await loadHolidays(conn);
   const att = await conn.query('SELECT user_id, employee_id, date, status, check_in, check_out FROM attendance WHERE date BETWEEN ? AND ?', [from, to]);
   const leaves = await conn.query(
-    "SELECT user_id, employee_id, start_date, end_date, leave_type FROM leave_requests WHERE status = 'APPROVED' AND start_date <= ? AND end_date >= ?", [to, from]
+    "SELECT user_id, employee_id, start_date, end_date, leave_type, half_day FROM leave_requests WHERE status = 'APPROVED' AND start_date <= ? AND end_date >= ?", [to, from]
   );
   const key = (r) => [r.employee_id && `e:${r.employee_id}`, r.user_id && `u:${r.user_id}`].filter(Boolean);
   const attBy = new Map(), leaveBy = new Map();
   for (const r of att) for (const k of key(r)) (attBy.get(k) || attBy.set(k, new Map()).get(k)).set(String(r.date).slice(0, 10), r);
   for (const r of leaves) for (const k of key(r)) (leaveBy.get(k) || leaveBy.set(k, []).get(k)).push(r);
 
+  const since = await attendanceStart(conn);
   const days = eachDay(from, to);
   return people.map(p => {
     const shift = shiftOf(shifts, p.shift_id);
@@ -178,6 +179,9 @@ const summaryFor = async (conn, from, to, { scopeUser = null, employeeIds = null
     const left = p.leaving_date ? String(p.leaving_date).slice(0, 10) : null;
     // employed_days = working days of the month between joining and leaving, past or future.
     const s = { employed_days: 0, records: 0, hours: 0, working_days: 0, month_working_days: 0, present: 0, late: 0, half_day: 0, on_leave: 0, unpaid_leave: 0, absent: 0 };
+    let unpaid = 0;
+    // Nobody recorded this day. Before the company started keeping attendance that means nothing.
+    const missed = (d) => d < today && !!joined && !!since && d >= since;
     // One code per day for the calendar grid:
     // P present, L late, D half-day, V paid leave, U unpaid leave, A absent, H holiday, O day off, '' nothing yet.
     const codes = {};
@@ -202,20 +206,27 @@ const summaryFor = async (conn, from, to, { scopeUser = null, employeeIds = null
       }
       if (!working && !status) { codes[n] = offCode; continue; }
       s.working_days++;
-      if (status === 'HALF-DAY') { s.half_day++; codes[n] = 'D'; continue; }
       const leave = myLeaves.find(l => String(l.start_date).slice(0, 10) <= d && String(l.end_date).slice(0, 10) >= d);
+      const freeLeave = leave && leave.leave_type !== UNPAID;
+      if (status === 'HALF-DAY') { s.half_day++; if (!freeLeave) unpaid += 0.5; codes[n] = 'D'; continue; }
+      if (!status && leave?.half_day) {               // half a day off; the other half was not recorded
+        if (freeLeave) s.on_leave += 0.5; else { s.unpaid_leave += 0.5; unpaid += 0.5; }
+        if (missed(d)) { s.absent += 0.5; unpaid += 0.5; }
+        codes[n] = 'D';
+        continue;
+      }
       if (status === 'ON-LEAVE' || (!status && leave)) {
-        if (leave && leave.leave_type === UNPAID) { s.unpaid_leave++; codes[n] = 'U'; } else { s.on_leave++; codes[n] = 'V'; }
+        if (leave && leave.leave_type === UNPAID) { s.unpaid_leave++; unpaid++; codes[n] = 'U'; } else { s.on_leave++; codes[n] = 'V'; }
         continue;
       }
       // Without a joining date we cannot know the person was employed that day,
       // so only an explicit ABSENT record counts.
-      if (status === 'ABSENT' || (!status && d < today && joined)) { s.absent++; codes[n] = 'A'; }
-      else { s.working_days--; codes[n] = ''; }      // today (nothing recorded yet) or joining date unknown
+      if (status === 'ABSENT' || (!status && missed(d))) { s.absent++; unpaid++; codes[n] = 'A'; }
+      else { s.working_days--; codes[n] = ''; }      // nothing recorded yet, or we cannot know
     }
     return {
       employee_id: p.employee_id, user_id: p.user_id, name: p.name, department: p.department, is_active: !!p.is_active,
-      ...s, hours: Math.round(s.hours * 10) / 10, unpaid_days: s.absent + s.unpaid_leave + s.half_day * 0.5, days: codes
+      ...s, hours: Math.round(s.hours * 10) / 10, unpaid_days: unpaid, days: codes
     };
   });
 };
@@ -229,4 +240,41 @@ const monthlySummary = async (conn, ym, opts) => {
   }));
 };
 
-module.exports = { STATUSES, summaryFor, checkIn, checkOut, prepareManual, requestDelete, decideDelete, monthlySummary, classify };
+/** First day that counts for absences: the configured date, else the first day anyone was recorded. */
+const attendanceStart = async (conn) => {
+  const set = settings.get().attendance_start_date;
+  if (set) return String(set).slice(0, 10);
+  const r = await conn.query('SELECT MIN(date) AS d FROM attendance');
+  return r[0].d ? String(r[0].d).slice(0, 10) : null;
+};
+
+/** Everyone the caller manages, with what is known about one day. */
+const daySheet = async (conn, user, date) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) throw bad('Date is required');
+  const sc = employeeScope(user, 'e');
+  const people = await conn.query(
+    `SELECT e.id AS employee_id, e.user_id, e.name, e.department, COALESCE(u.shift_id, e.shift_id) AS shift_id
+       FROM employees e LEFT JOIN users u ON u.id = e.user_id
+      WHERE (e.joining_date IS NULL OR e.joining_date <= ?) AND (e.is_active = TRUE OR e.leaving_date >= ?) AND (e.leaving_date IS NULL OR e.leaving_date >= ?)
+        ${sc ? `AND ${sc.sql}` : ''} ORDER BY e.department, e.name`, [date, date, date, ...(sc ? sc.params : [])]
+  );
+  const mine = (rows, p) => rows.find(r => (r.employee_id && r.employee_id === p.employee_id) || (r.user_id && r.user_id === p.user_id)) || null;
+  const att = await conn.query('SELECT id, user_id, employee_id, status, check_in, check_out, note FROM attendance WHERE date = ?', [date]);
+  const leaves = await conn.query("SELECT user_id, employee_id, leave_type, half_day FROM leave_requests WHERE status = 'APPROVED' AND start_date <= ? AND end_date >= ?", [date, date]);
+  const shifts = await loadShifts(conn), holidays = await loadHolidays(conn);
+  const clock = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  return {
+    date, today: orgToday(), holiday: holidays.has(date),
+    rows: people.map(p => {
+      const shift = shiftOf(shifts, p.shift_id), r = mine(att, p), l = mine(leaves, p);
+      return {
+        employee_id: p.employee_id, name: p.name, department: p.department, has_login: !!p.user_id,
+        self: isSelf(user, p) && !user.isAdmin, working: isWorkingDay(date, shift, holidays), shift_start: clock(shift.start), shift_end: clock(shift.end),
+        leave: l && { type: l.leave_type, half_day: !!l.half_day },
+        record: r && { id: r.id, status: r.status, check_in: r.check_in && String(r.check_in).slice(11, 16), check_out: r.check_out && String(r.check_out).slice(11, 16), note: r.note }
+      };
+    })
+  };
+};
+
+module.exports = { STATUSES, daySheet, summaryFor, checkIn, checkOut, prepareManual, requestDelete, decideDelete, monthlySummary, classify };

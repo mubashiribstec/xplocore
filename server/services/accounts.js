@@ -44,6 +44,7 @@ const accessBeyond = async (actor, roleId) => {
   if (actor.isAdmin) return null;
   if (roleId === 'ADMIN') return 'administrator access';
   const role = await fetchRole(roleId);
+  if (role.delegable && !role.perms.has('system.settings')) return null;      // the administrator allowed it
   for (const p of role.perms) if (!actor.perms.has(p)) return `"${p}"`;
   if ((SCOPE_RANK[role.scope] ?? 0) > (SCOPE_RANK[actor.scope] ?? 0)) return 'a wider data scope';
   return null;
@@ -52,7 +53,7 @@ const accessBeyond = async (actor, roleId) => {
 const assertMayAssignRole = async (conn, actor, roleId) => {
   if (!(await conn.query('SELECT 1 FROM roles WHERE id = ?', [roleId])).length) throw bad(`Role "${roleId}" does not exist`);
   const extra = await accessBeyond(actor, roleId);
-  if (extra) throw forbidden(`You cannot grant a role that includes ${extra}`);
+  if (extra) throw forbidden(`Only an administrator can give this role: it includes ${extra}, which you do not have. An administrator can allow it under Roles & Permissions.`);
 };
 /** Password, e-mail, username and role decide who controls a login. */
 const assertMayControl = async (actor, account) => {
@@ -173,6 +174,7 @@ const updateAccount = async (conn, actor, id, body) => {
   if (body.password || ['username', 'email', 'role'].some(k => k in patch && !same(patch[k], cur[k]))) await assertMayControl(actor, cur);
   assertOwnScopeUnchanged(actor, id === actor.id, cur.department, patch.department);
   if ('username' in patch && patch.username !== cur.username) await validateUsername(conn, patch.username, id);
+  if ('role' in patch && patch.role !== cur.role && id === actor.id && !actor.isAdmin) throw forbidden('You cannot change your own role');
   if ('role' in patch && patch.role !== cur.role) await assertMayAssignRole(conn, actor, String(patch.role));
   const row = cleanRow('users', patch);
   if (('role' in row && row.role !== 'ADMIN') || ('is_active' in row && !row.is_active)) await assertNotLastAdmin(conn, actor, cur);

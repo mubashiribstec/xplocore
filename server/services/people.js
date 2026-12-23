@@ -8,7 +8,7 @@ const hm = (s) => { const [h, m] = String(s || '00:00').split(':').map(Number); 
 
 const defaultShift = () => {
   const s = settings.get();
-  return { start: hm(s.working_hours_start || '09:00'), end: hm(s.working_hours_end || '17:00'), grace: 15, days: parseDays('1,2,3,4,5') };
+  return { start: hm(s.working_hours_start || '09:00'), end: hm(s.working_hours_end || '17:00'), grace: 15, days: parseDays(s.working_days) };
 };
 
 /** Map of shift id -> shift, loaded once per request that needs it. */

@@ -45,6 +45,8 @@ const ORDER = {
 const DATE_COLUMN = { attendance: 'date', movements: 'date', leave_requests: 'start_date', salary_history: 'payment_date', gate_passes: 'date' };
 const MAX_ROWS = 20000;
 const SALARY_FIELDS = ['base_salary', 'probation_months', 'last_increment_date'];
+// Only for HR, payroll and the person themselves.
+const PRIVATE_FIELDS = ['national_id', 'address', 'emergency_contact', 'bank_account'];
 const colorOk = (c) => !c || THEME_COLORS.includes(c);
 const hhmm = (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || ''));
 
@@ -164,7 +166,8 @@ const HOOKS = {
   },
 
   roles: {
-    check(data) {
+    check(req, data) {
+      if (!req.user.isAdmin) delete data.delegable;
       if ('permissions' in data) {
         const keys = String(data.permissions || '').split(',').map(s => s.trim()).filter(Boolean);
         const unknown = keys.filter(k => !ALL_PERMISSIONS.includes(k) && k !== 'system.users');
@@ -177,11 +180,11 @@ const HOOKS = {
     async beforeCreate(conn, req, data) {
       if (!/^[A-Z][A-Z0-9_]{1,49}$/.test(String(data.id || ''))) throw bad('Role key must be 2-50 capital letters, digits or underscores');
       if (!String(data.label || '').trim()) throw bad('Role name is required');
-      this.check(data);
+      this.check(req, data);
       if (!data.scope) data.scope = 'SELF';
     },
     async beforeUpdate(conn, req, data, cur) {
-      this.check(data);
+      this.check(req, data);
       if (cur.id === 'ADMIN' && 'scope' in data && data.scope !== 'ALL') throw bad('The administrator role always has full scope');
     },
     async afterCreate() { bumpRoleCache(); },
@@ -267,8 +270,9 @@ const readFilter = (m, mod, user) => {
 
 const shapeRows = (m, rows, user) => {
   const out = rowsOut(m, rows);
-  if (m === 'employees' && !can(user, 'hr.salaries')) {
-    for (const r of out) if (r.user_id !== user.id) for (const k of SALARY_FIELDS) delete r[k];
+  if (m === 'employees') {
+    const hide = [...(can(user, 'hr.salaries') ? [] : SALARY_FIELDS), ...(can(user, ['hr.salaries', 'hr.employees.manage']) ? [] : PRIVATE_FIELDS)];
+    for (const r of out) if (r.user_id !== user.id) for (const k of hide) delete r[k];
   }
   return out;
 };

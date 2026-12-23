@@ -9,6 +9,7 @@ const { logAudit } = require('../audit');
 const { h, bad, notFound, writeLimiter } = require('../http');
 const { can, requirePerm } = require('../authz/permissions');
 const inv = require('../services/inventory');
+const { createRecord } = require('./crud');
 
 const router = express.Router();
 const IMAGE_TYPES = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif' };
@@ -22,6 +23,22 @@ const action = (name, fn, perm = 'inv.manage', audit = name.toUpperCase()) =>
 // Names for the "assign to" pickers. Asset staff see everyone here, but no HR data.
 router.get('/people', requirePerm(['inv.manage', 'inv.move']), h(async (_req, res) => {
   res.json(Array.from(await query('SELECT id, name, department FROM employees WHERE is_active = TRUE ORDER BY name')));
+}));
+
+// Ten chairs are ten assets, but one form: create them together or not at all.
+router.post('/items/batch', writeLimiter, requirePerm(['inv.manage', 'inv.procure']), h(async (req, res) => {
+  const { item = {}, serials = [] } = req.body || {};
+  const quantity = Number(req.body?.quantity);
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 200) throw bad('Quantity must be between 1 and 200');
+  const list = (Array.isArray(serials) ? serials : []).map(s => String(s).trim()).filter(Boolean);
+  if (list.length > quantity) throw bad(`There are ${list.length} serial numbers for ${quantity} item(s)`);
+  const out = await withTx(async (conn) => {
+    const done = [];
+    for (let i = 0; i < quantity; i++) done.push(await createRecord(conn, req, 'items', { ...item, serial: list[i] || null }));
+    return done;
+  });
+  await logAudit(req.user.id, 'CREATE', 'items', out[0].id, `${quantity} items, up to ${out[quantity - 1].id}`);
+  res.status(201).json({ success: true, ids: out.map(o => o.id), warning: out[quantity - 1].warning });
 }));
 
 action('receive', inv.receive, ['inv.manage', 'inv.procure']);

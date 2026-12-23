@@ -450,7 +450,7 @@ describeDb('notifications, documents and admin tools', () => {
     expect(r.status).toBe(200);
     expect(r.body.created).toBe(1);
     expect(r.body.ignored_columns).toContain('evil`col');
-    expect((await api('post', '/employees/import', 'hr').send({ csv })).status).toBe(403);
+    expect((await api('post', '/employees/import', 'sara').send({ csv })).status).toBe(403);
   });
   it('deleting an account keeps the staff record as inactive', async () => {
     expect((await api('delete', `/employees/${ids.bobEmp}`, 'admin')).status).toBe(409);       // has a login

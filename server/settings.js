@@ -13,6 +13,7 @@ let cache = {
   smtp_from: null, public_url: null,
   pf_amount: 2000, pf_percent_of_base: 0, pf_eligible_after_months: 3,
   annual_increment_percent: 10, default_probation_months: 3,
+  working_days: '1,2,3,4,5', attendance_start_date: null,
   audit_retention_days: 0, notification_retention_days: 90
 };
 let loaded = false;
@@ -44,7 +45,7 @@ const MEMBER = [
   ...BRANDING, 'system_id', 'min_checkout_hours', 'working_hours_start', 'working_hours_end',
   'currency_symbol', 'timezone', 'timezone_confirmed', 'default_leave_days', 'id_prefix',
   'pf_amount', 'pf_percent_of_base', 'pf_eligible_after_months', 'annual_increment_percent',
-  'default_probation_months'
+  'default_probation_months', 'working_days', 'attendance_start_date'
 ];
 const ADMIN_EXTRA = ['smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_from', 'public_url', 'license_key', 'audit_retention_days', 'notification_retention_days'];
 const REDACTED = '••••••';

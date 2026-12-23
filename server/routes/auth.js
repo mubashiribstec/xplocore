@@ -119,6 +119,14 @@ sessionRouter.post('/me', writeLimiter, h(async (req, res) => {
     if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('Enter a valid e-mail address');
     patch.email = email || null;
   }
+  // Contact details live on the staff record; people keep their own up to date.
+  const contact = {};
+  for (const [k, max] of [['phone', 50], ['address', 255], ['emergency_contact', 255]]) if (typeof req.body?.[k] === 'string') contact[k] = req.body[k].trim().slice(0, max) || null;
+  const ck = Object.keys(contact);
+  if (ck.length) {
+    await query(`UPDATE employees SET ${ck.map(k => `\`${k}\` = ?`).join(', ')} WHERE user_id = ?`, [...ck.map(k => contact[k]), req.user.id]);
+    await logAudit(req.user.id, 'UPDATE', 'employees', req.user.employee_id, 'own contact details');
+  }
   const keys = Object.keys(patch);
   if (keys.length) {
     await query(`UPDATE users SET ${keys.map(k => `\`${k}\` = ?`).join(', ')} WHERE id = ?`, [...keys.map(k => patch[k]), req.user.id]);

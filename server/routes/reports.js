@@ -50,12 +50,12 @@ const REPORTS = {
   },
   payroll: {
     title: 'Payroll', perm: 'hr.salaries', hint: 'Payslips paid in the period',
-    columns: [date('payment_date', 'Paid on'), text('month_year', 'Month'), text('employee_name', 'Name'), text('department', 'Department'), money('earned', 'Salary'),
+    columns: [date('payment_date', 'Paid on'), text('month_year', 'Month'), text('employee_name', 'Name'), text('department', 'Department'), text('bank_account', 'Bank account'), money('earned', 'Salary'),
       money('bonus', 'Bonus'), money('pf_deduction', 'Provident fund'), money('deduction', 'Deduction'), money('amount_paid', 'Net paid')],
     rows({ user, from, to, department }) {
       const f = employeeScope(user, 'e'), s = and(f);
       return query(
-        `SELECT s.payment_date, s.month_year, s.employee_name, e.department, COALESCE(s.earned_base, s.base_salary, s.amount_paid + s.pf_deduction + COALESCE(s.deduction, 0) - s.bonus) AS earned,
+        `SELECT s.payment_date, s.month_year, s.employee_name, e.department, e.bank_account, COALESCE(s.earned_base, s.base_salary, s.amount_paid + s.pf_deduction + COALESCE(s.deduction, 0) - s.bonus) AS earned,
                 s.bonus, s.pf_deduction, COALESCE(s.deduction, 0) AS deduction, s.amount_paid
            FROM salary_history s LEFT JOIN employees e ON e.id = s.employee_id
           WHERE s.payment_date BETWEEN ? AND ? ${department ? 'AND e.department = ?' : ''}${s.sql} ORDER BY s.payment_date, s.employee_name`,

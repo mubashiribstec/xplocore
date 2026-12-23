@@ -76,6 +76,12 @@ router.get('/home', h(async (req, res) => {
   });
 }));
 
+// The person's own contact details, for the profile form.
+router.get('/my/contact', h(async (req, res) => {
+  const r = await query('SELECT phone, address, emergency_contact FROM employees WHERE user_id = ? LIMIT 1', [req.user.id]);
+  res.json(r[0] || {});
+}));
+
 // A person's own payslips; no payroll permission needed.
 router.get('/my/payslips', h(async (req, res) => {
   if (!req.user.employee_id) return res.json([]);

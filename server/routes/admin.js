@@ -8,7 +8,7 @@ const ExcelJS = require('exceljs');
 const config = require('../config');
 const { query, withTx } = require('../db');
 const settings = require('../settings');
-const { cleanRow, rowsOut, insertSql, columnsOf, hasTable } = require('../schema');
+const { cleanRow, rowsOut, insertSql, hasTable } = require('../schema');
 const { logAudit } = require('../audit');
 const { toCsv } = require('../csv');
 const { h, bad, forbidden, notFound, HttpError, writeLimiter } = require('../http');
@@ -16,6 +16,8 @@ const { MODULES, can, requirePerm } = require('../authz/permissions');
 const { bumpUserCache, bumpRoleCache } = require('../auth/middleware');
 const { readFilter, shapeRows, createRecord, updateRecord } = require('./crud');
 const accounts = require('../services/accounts');
+const importer = require('../services/importer');
+const { orgToday } = require('../time');
 const { backfillAfter } = require('../migrate');
 const { SAFE_USER_COLUMNS } = require('./auth');
 
@@ -122,12 +124,30 @@ const parseXlsx = async (buf) => {
 
 const uploadSheet = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
 
-router.post('/:module/import', writeLimiter, admin, (req, res, next) => {
+// Whoever may manage a list may also import into it.
+const IMPORT_PERM = {
+  employees: 'hr.employees.manage', departments: 'hr.departments', items: 'inv.manage', suppliers: 'sys.suppliers',
+  licenses: 'sys.licenses', budgets: 'inv.budget', holidays: 'hr.attendance.manage'
+};
+const mayImport = (req, _res, next) => {
+  const m = req.params.module;
+  if (!IMPORTABLE.has(m)) return next(notFound('This list cannot be imported'));
+  next(can(req.user, ['system.settings', IMPORT_PERM[m]].filter(Boolean)) ? undefined : forbidden());
+};
+
+router.get('/:module/template', mayImport, h(async (req, res) => {
+  const file = await importer.template(req.params.module);
+  if (!file) throw notFound('There is no template for this list');
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${req.params.module}_template.xlsx"`);
+  res.send(Buffer.from(file));
+}));
+
+router.post('/:module/import', writeLimiter, mayImport, (req, res, next) => {
   if (String(req.headers['content-type'] || '').startsWith('multipart/form-data')) return uploadSheet.single('file')(req, res, next);
   next();
 }, h(async (req, res) => {
   const m = req.params.module;
-  if (!IMPORTABLE.has(m)) throw notFound('This list cannot be imported');
   let parsed;
   try {
     if (req.file) {
@@ -141,21 +161,24 @@ router.post('/:module/import', writeLimiter, admin, (req, res, next) => {
   const { headers, rows } = parsed;
   if (!headers.length || !rows.length) throw bad('No data rows found');
   if (rows.length > MAX_IMPORT_ROWS) throw bad(`Too many rows (${rows.length}); the limit is ${MAX_IMPORT_ROWS} per file`);
-  const known = columnsOf(m);
-  const ignored = headers.filter(k => !known.includes(k) && !(m === 'users' && k === 'password'));
+  const sheet = importer.normalise(m, headers, rows);
+  if (!sheet.used.length) throw bad(`None of the headings (${headers.slice(0, 6).join(', ')}…) is known. Download the template to see which ones are.`);
 
-  let inserted = 0, updated = 0, failed = 0;
-  const errors = [];
+  let inserted = 0, updated = 0, skipped = 0, failed = 0;
+  const errors = [], notes = new Set();
+  const departments = await query('SELECT name FROM departments');
   req.importing = true;                        // an import may describe assets that are already assigned
-  for (const [i, raw] of rows.entries()) {
+  for (const [i, row] of sheet.rows.entries()) {
     try {
+      if (row.error) throw bad(row.error);
+      const data = Object.fromEntries(Object.entries(row.data).filter(([k]) => !(IMPORT_DENY[m] || []).includes(k)));
+      // "it" and "IT" are the same department; anything else new is reported.
+      if (data.department && m !== 'departments') {
+        const hit = departments.find(d => d.name.toLowerCase() === String(data.department).toLowerCase());
+        if (hit) data.department = hit.name; else notes.add(`Department "${data.department}" is not in the department list yet`);
+      }
       // Every row goes through the same rules as the screens, in its own transaction.
       const exists = await withTx(async (conn) => {
-        const data = {};
-        for (const [k, v] of Object.entries(raw)) {
-          if (!known.includes(k) || (IMPORT_DENY[m] || []).includes(k)) continue;
-          data[k] = v === '' ? null : (typeof v === 'string' ? v.replace(/^'(?=[=+\-@\t\r])/, '') : v);   // undo the export's formula guard
-        }
         const id = data.id ? String(data.id) : null;
         if (m === 'users') {
           const cur = (await conn.query('SELECT id FROM users WHERE id = ? OR username = ?', [id || '', String(data.username || '')]));
@@ -165,19 +188,29 @@ router.post('/:module/import', writeLimiter, admin, (req, res, next) => {
           return false;
         }
         const found = id && (await conn.query(`SELECT 1 FROM \`${m}\` WHERE id = ?`, [id])).length > 0;
-        if (found) await updateRecord(conn, req, m, id, data);
-        else await createRecord(conn, req, m, data, id);
-        return found;
+        if (found) { await updateRecord(conn, req, m, id, data); return true; }
+        // The same file sent twice must not create everybody twice.
+        if (m === 'employees' && data.name) {
+          const same = await conn.query('SELECT id FROM employees WHERE name = ? AND (joining_date <=> ? OR (national_id IS NOT NULL AND national_id = ?)) LIMIT 1', [data.name, data.joining_date || orgToday(), data.national_id || '']);
+          if (same.length) return 'same';
+        }
+        if (m === 'items' && data.assignedTo && !data.assigned_employee_id) {
+          const who = await conn.query('SELECT id FROM employees WHERE name = ? AND is_active = TRUE', [data.assignedTo]);
+          if (who.length === 1) data.assigned_employee_id = who[0].id;
+          if (!data.status) data.status = 'ASSIGNED';
+        }
+        await createRecord(conn, req, m, data, id);
+        return false;
       });
-      if (exists) updated++; else inserted++;
+      if (exists === 'same') skipped++; else if (exists) updated++; else inserted++;
     } catch (e) {
       failed++;
-      if (errors.length < 10) errors.push(`Row ${i + 2}: ${e.expose || !e.errno ? e.message : (e.errno === 1062 ? 'duplicate value' : 'invalid value')}`);
+      if (errors.length < 100) errors.push(`Row ${i + 2}: ${e.expose || !e.errno ? e.message : (e.errno === 1062 ? 'duplicate value' : 'invalid value')}`);
     }
   }
   bumpUserCache();
   await logAudit(req.user.id, 'IMPORT', m, `+${inserted} ~${updated} !${failed}`);
-  res.json({ success: true, inserted: inserted + updated, created: inserted, updated, failed, errors, ignored_columns: ignored });
+  res.json({ success: true, inserted: inserted + updated, created: inserted, updated, skipped, failed, errors, notes: Array.from(notes).slice(0, 20), used_columns: sheet.used, ignored_columns: sheet.ignored });
 }));
 
 // ------------------------------------------------------------------ backup / restore

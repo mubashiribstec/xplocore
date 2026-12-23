@@ -39,6 +39,8 @@ const loadSchema = async () => {
 const hasTable = (t) => !!TABLES[t];
 const columnsOf = (t) => (TABLES[t] ? Array.from(TABLES[t].keys()) : []);
 
+const kindOfColumn = (t, c) => TABLES[t]?.get(c)?.kind;
+
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DATETIME_RE = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/;
 
@@ -130,4 +132,4 @@ const updateSql = (table, row, id) => {
   };
 };
 
-module.exports = { loadSchema, hasTable, columnsOf, cleanRow, rowOut, rowsOut, insertSql, updateSql, INSTANT_COLUMNS };
+module.exports = { loadSchema, hasTable, columnsOf, kindOfColumn, cleanRow, rowOut, rowsOut, insertSql, updateSql, INSTANT_COLUMNS };

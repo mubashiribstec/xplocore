@@ -30,6 +30,12 @@ const listWorkingDays = async (conn, person, start, end) => {
 
 const balanceId = (p, type, year) => `${p.user_id || `emp-${p.employee_id}`}-${type}-${year}`;
 
+/** Yearly allowance of a leave type when nothing was set for the person. */
+const defaultDays = async (conn, type) => {
+  const r = await conn.query("SELECT default_days FROM lookup_options WHERE category = 'LEAVE_TYPE' AND value = ?", [type]);
+  return Number(r[0]?.default_days ?? settings.get().default_leave_days ?? 20);
+};
+
 /** Lock (creating if needed) the balance row for a person / type / year. */
 const lockBalance = async (conn, person, type, year) => {
   const w = person.user_id ? { sql: 'user_id = ?', params: [person.user_id] } : { sql: 'employee_id = ? AND user_id IS NULL', params: [person.employee_id] };
@@ -38,7 +44,7 @@ const lockBalance = async (conn, person, type, year) => {
   if (!rows.length) {
     await conn.query(
       'INSERT IGNORE INTO leave_balances (id, user_id, employee_id, leave_type, year, total_days, used_days) VALUES (?, ?, ?, ?, ?, ?, 0)',
-      [balanceId(person, type, year).slice(0, 80), person.user_id, person.employee_id, type, year, Number(settings.get().default_leave_days ?? 20)]
+      [balanceId(person, type, year).slice(0, 80), person.user_id, person.employee_id, type, year, await defaultDays(conn, type)]
     );
     rows = await find();
   }
@@ -69,7 +75,7 @@ const assertNoOverlap = async (conn, person, start, end, excludeId) => {
 };
 
 /** Validate dates + type and work out the chargeable days. */
-const assess = async (conn, person, { start_date, end_date, leave_type }, excludeId) => {
+const assess = async (conn, person, { start_date, end_date, leave_type, half_day }, excludeId) => {
   if (!YMD.test(String(start_date)) || !YMD.test(String(end_date))) throw bad('Start and end dates are required');
   if (end_date < start_date) throw bad('End date must be on or after the start date');
   if (eachDay(start_date, end_date).length > MAX_SPAN_DAYS) throw bad('A leave request cannot span more than a year');
@@ -77,7 +83,11 @@ const assess = async (conn, person, { start_date, end_date, leave_type }, exclud
   await assertNoOverlap(conn, person, start_date, end_date, excludeId);
   const list = await listWorkingDays(conn, person, start_date, end_date);
   if (!list.length) throw bad('The selected dates contain no working days');
-  return { days: list.length, days_next_year: list.filter(d => yearOf(d) > yearOf(start_date)).length };
+  if (half_day) {
+    if (start_date !== end_date) throw bad('Half a day can only be taken on a single date');
+    return { days: 0.5, days_next_year: 0, half_day: true };
+  }
+  return { days: list.length, days_next_year: list.filter(d => yearOf(d) > yearOf(start_date)).length, half_day: false };
 };
 /** [[year, days], …] a request charges, given its row (or the result of assess + dates). */
 const chargesOf = (r) => {
@@ -163,7 +173,8 @@ const update = async (conn, user, id, body) => {
   const next = {
     start_date: body.start_date || String(cur.start_date).slice(0, 10),
     end_date: body.end_date || String(cur.end_date).slice(0, 10),
-    leave_type: body.leave_type || cur.leave_type
+    leave_type: body.leave_type || cur.leave_type,
+    half_day: 'half_day' in body ? !!body.half_day : !!cur.half_day
   };
   await lockPerson(conn, person);
   const cost = await assess(conn, person, next, id);
@@ -230,7 +241,7 @@ const remove = async (conn, user, id) => {
 const balancesFor = async (conn, person, year) => {
   const w = person.user_id ? { sql: 'user_id = ?', params: [person.user_id] } : { sql: 'employee_id = ? AND user_id IS NULL', params: [person.employee_id] };
   const rows = await conn.query(`SELECT * FROM leave_balances WHERE ${w.sql} AND year = ?`, [...w.params, year]);
-  const types = await conn.query("SELECT value FROM lookup_options WHERE category = 'LEAVE_TYPE' AND active = TRUE AND value <> ? ORDER BY sort_order", [UNPAID]);
+  const types = await conn.query("SELECT value, default_days FROM lookup_options WHERE category = 'LEAVE_TYPE' AND active = TRUE AND value <> ? ORDER BY sort_order", [UNPAID]);
   const pw = personWhere(person);
   const pend = await conn.query(
     `SELECT leave_type, COALESCE(SUM(${DAYS_IN_YEAR}), 0) AS d FROM leave_requests
@@ -238,9 +249,9 @@ const balancesFor = async (conn, person, year) => {
   );
   const pendMap = new Map(pend.map(r => [r.leave_type, Number(r.d)]));
   const def = Number(settings.get().default_leave_days ?? 20);
-  return types.map(({ value }) => {
+  return types.map(({ value, default_days }) => {
     const row = rows.find(r => r.leave_type === value);
-    const total = Number(row?.total_days ?? def), used = Number(row?.used_days ?? 0), pending = pendMap.get(value) || 0;
+    const total = Number(row?.total_days ?? default_days ?? def), used = Number(row?.used_days ?? 0), pending = pendMap.get(value) || 0;
     return {
       id: row?.id || balanceId(person, value, year), user_id: person.user_id, employee_id: person.employee_id,
       leave_type: value, year, total_days: total, used_days: used, pending_days: pending,

@@ -60,6 +60,8 @@ export interface Role {
   color?: string;
   /** Whose HR data the role can see: everyone, own department, own team or only itself. */
   scope?: DataScope;
+  /** Account managers may hand this role out although it contains access they lack. */
+  delegable?: boolean;
 }
 
 export interface Employee {
@@ -80,6 +82,12 @@ export interface Employee {
   shift_id?: string | null;
   leaving_date?: string | null;
   leaving_reason?: string | null;
+  phone?: string | null;
+  /** The rest is only sent to HR, payroll and the person themselves. */
+  national_id?: string | null;
+  address?: string | null;
+  emergency_contact?: string | null;
+  bank_account?: string | null;
 }
 
 /** Minimal person entry for asset pickers (no HR data). */
@@ -141,6 +149,9 @@ export interface LeaveRequest {
   logged_by?: string;
   /** Working days charged, computed by the server. */
   days?: number;
+  half_day?: boolean;
+  /** What the approver wrote when deciding. */
+  decision_note?: string | null;
   decided_by?: string | null;
   decided_at?: string | null;
   created_at?: string | null;
@@ -184,6 +195,8 @@ export interface LookupOption {
   sort_order: number;
   active: boolean;
   color?: string;
+  /** Leave types only: days per year (empty = general default). */
+  default_days?: number | null;
 }
 
 export interface Announcement {
@@ -369,6 +382,10 @@ export interface SystemSettings {
   timezone_confirmed?: boolean;
   /** Prefix for generated asset tags, e.g. IBS-AST-000123. */
   id_prefix?: string;
+  /** Default working days, CSV with 0 = Sunday. */
+  working_days?: string;
+  /** Days before this are never absences. */
+  attendance_start_date?: string | null;
   audit_retention_days?: number;
   notification_retention_days?: number;
   software_logo?: string;
@@ -551,3 +568,17 @@ export interface HomeData {
 export interface ReportInfo { id: string; title: string; hint: string }
 export interface ReportColumn { key: string; label: string; type?: 'number' | 'money' | 'date' | 'datetime'; total?: boolean }
 export interface ReportResult { id: string; title: string; from: string; to: string; columns: ReportColumn[]; rows: Record<string, unknown>[]; totals: Record<string, number> }
+
+export interface DaySheetData {
+  date: string; today: string; holiday: boolean;
+  rows: {
+    employee_id: string; name: string; department: string | null; has_login: boolean; self: boolean; working: boolean;
+    shift_start: string; shift_end: string; leave: { type: string; half_day: boolean } | null;
+    record: { id: string; status: string; check_in: string | null; check_out: string | null; note: string | null } | null;
+  }[];
+}
+export interface ImportResult {
+  created: number; updated: number; skipped: number; failed: number; errors: string[]; notes: string[];
+  used_columns: { head: string; column: string }[]; ignored_columns: string[];
+}
+export type ContactDetails = Pick<Employee, 'phone' | 'address' | 'emergency_contact'>;

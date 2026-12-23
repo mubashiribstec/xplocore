@@ -25,7 +25,9 @@ const EmployeeDetails: React.FC<EmployeeDetailsProps> = ({ employee, linkedUser,
   const facts = useMemo<[string, React.ReactNode][]>(() => [
     ['Staff ID', employee.id], ['E-mail', employee.email || '—'], ['Department', employee.department || '—'], ['Job title', employee.role || '—'],
     ['Joined', formatDate(employee.joining_date)], [employee.leaving_date ? 'Leaves / left' : 'With us for', employee.leaving_date ? `${formatDate(employee.leaving_date)}${employee.leaving_reason ? ` (${employee.leaving_reason})` : ''}` : tenureText(employee.joining_date)],
-    ['Login', linkedUser ? linkedUser.username : 'No login']
+    ['Login', linkedUser ? linkedUser.username : 'No login'], ['Phone', employee.phone ? <a className="text-primary-700 hover:underline" href={`tel:${employee.phone}`}>{employee.phone}</a> : '—'],
+    // Only present when the viewer may see them.
+    ...(([['Emergency contact', employee.emergency_contact], ['National ID', employee.national_id], ['Bank account', employee.bank_account], ['Home address', employee.address]] as [string, string | null | undefined][]).filter(([, v]) => v))
   ], [employee, linkedUser]);
   const leaving = !!employee.leaving_date || employee.is_active === false;
 

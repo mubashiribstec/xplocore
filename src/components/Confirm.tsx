@@ -8,7 +8,7 @@ interface Options {
   confirmLabel?: string;
   tone?: 'primary' | 'danger';
   /** Ask for text as well; the promise then resolves to the text. */
-  input?: { label: string; type?: 'text' | 'password'; /** Text that must be typed exactly. */ match?: string; placeholder?: string };
+  input?: { label: string; type?: 'text' | 'password'; /** Text that must be typed exactly. */ match?: string; placeholder?: string; optional?: boolean };
 }
 type Pending = Options & { resolve: (v: string | null) => void };
 
@@ -20,6 +20,11 @@ export const confirmDialog = async (o: Options): Promise<boolean> => (await open
 /** Ask for a line of text. Resolves to the text, or null when cancelled. */
 export const promptDialog = (o: Options & { input: NonNullable<Options['input']> }): Promise<string | null> => open(o);
 
+/** Rejecting leave: the reason goes to the employee. Null = cancelled. */
+export const askRejectReason = (name: string) => promptDialog({
+  title: `Reject the leave of ${name}?`, tone: 'danger', confirmLabel: 'Reject', input: { label: 'Reason (the employee sees this)', optional: true }
+});
+
 /** Rendered once, next to the app. */
 export const ConfirmHost: React.FC = () => {
   const [p, setP] = useState<Pending | null>(null);
@@ -27,7 +32,7 @@ export const ConfirmHost: React.FC = () => {
   useEffect(() => { show = (next) => { setText(''); setP(prev => { prev?.resolve(null); return next; }); }; return () => { show = null; }; }, []);
   if (!p) return null;
   const done = (v: string | null) => { p.resolve(v); setP(null); };
-  const ready = !p.input || (p.input.match ? text === p.input.match : text.trim().length > 0);
+  const ready = !p.input || (p.input.match ? text === p.input.match : p.input.optional || text.trim().length > 0);
   return (
     <Modal title={p.title} size="sm" onClose={() => done(null)}>
       <form onSubmit={e => { e.preventDefault(); if (ready) done(p.input ? text : ''); }} className="space-y-5">

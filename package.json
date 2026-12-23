@@ -1,6 +1,6 @@
 {
   "name": "xplocore",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "HR and asset management system (attendance, leave, payroll, inventory)",
   "main": "server/index.js",
   "engines": {

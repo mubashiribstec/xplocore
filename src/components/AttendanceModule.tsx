@@ -8,7 +8,10 @@ import { html, raw, printDocument } from '../lib/html.ts';
 import { parseDate, formatDate, formatTime, formatDateTime, todayYmd, addDaysYmd, monthKey, monthLabel, ymdLocal } from '../lib/dates.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
 import Modal from './Modal.tsx';
-import { Field, SubmitButton, StatusBadge, inputCls, TableWrap } from './ui.tsx';
+import DaySheet from './DaySheet.tsx';
+import HolidayManager from './HolidayManager.tsx';
+import ShiftManager from './ShiftManager.tsx';
+import { Button, Field, SubmitButton, StatusBadge, inputCls, TableWrap } from './ui.tsx';
 
 interface AttendanceModuleProps {
   currentUser: User;
@@ -43,7 +46,8 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, employ
   const [summary, setSummary] = useState<AttendanceSummary | null>(null);
   const [requests, setRequests] = useState<AttendanceDeleteRequest[]>([]);
   const [loading, setLoading] = useState(true);
-  const [viewMode, setViewMode] = useState<'matrix' | 'list'>('matrix');
+  const [viewMode, setViewMode] = useState<'matrix' | 'list' | 'day'>(canManage ? 'day' : 'matrix');
+  const [dialog, setDialog] = useState<'' | 'holidays' | 'shifts'>('');
   const [ledgerLimit, setLedgerLimit] = useState(50);
   const [editing, setEditing] = useState<{ record?: AttendanceRecord } | null>(null);
 
@@ -152,7 +156,7 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, employ
   const requestFor = (attendanceId: string) => requests.find(q => q.attendance_id === attendanceId);
 
   return (
-    <div className="space-y-8 animate-fadeIn">
+    <div className="space-y-5 animate-fadeIn">
       <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-center justify-between gap-6">
         <div className="flex items-center gap-6">
           <div className="w-11 h-11 bg-primary-50 rounded-2xl flex items-center justify-center text-primary-600 text-lg border border-primary-100"><i className="fas fa-clock-rotate-left"></i></div>
@@ -174,11 +178,7 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, employ
               <i className="fas fa-sign-in-alt"></i> Check In
             </button>
           )}
-          {canManage && (
-            <button type="button" onClick={() => setEditing({})} className="px-4 py-2.5 bg-white border border-slate-200 text-slate-700 rounded-xl font-bold text-sm hover:bg-slate-50 transition flex items-center gap-2" title="Record attendance for someone else">
-              <i className="fas fa-user-edit"></i> Log for staff
-            </button>
-          )}
+          {canManage && <><Button tone="secondary" icon="fa-calendar-day" onClick={() => setDialog('holidays')}>Holidays</Button><Button tone="secondary" icon="fa-business-time" onClick={() => setDialog('shifts')}>Shifts</Button></>}
         </div>
       </div>
 
@@ -218,19 +218,20 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, employ
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-        <div className="lg:col-span-2 bg-white p-6 rounded-2xl border border-slate-100 shadow-sm flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+        <div className={`${viewMode === 'day' ? 'lg:col-span-4 !p-3' : 'lg:col-span-2'} bg-white p-6 rounded-2xl border border-slate-100 shadow-sm flex flex-wrap items-center justify-between gap-3`}>
+          {viewMode !== 'day' && <div className="flex items-center gap-3">
             <select aria-label="Month" value={monthIdx - 1} onChange={e => setMonth(`${year}-${pad(Number(e.target.value) + 1)}`)} className="bg-white rounded-xl px-4 py-2 font-bold text-slate-700 text-sm">
               {MONTHS.map((m, i) => <option key={m} value={i}>{m}</option>)}
             </select>
             <select aria-label="Year" value={year} onChange={e => setMonth(`${e.target.value}-${pad(monthIdx)}`)} className="bg-white rounded-xl px-4 py-2 font-bold text-slate-700 text-sm">
               {(years.includes(year) ? years : [year, ...years]).map(y => <option key={y} value={y}>{y}</option>)}
             </select>
-          </div>
+          </div>}
           <div className="flex items-center gap-2">
             <div className="flex bg-slate-50 p-1 rounded-xl border border-slate-200">
-              <button type="button" onClick={() => setViewMode('matrix')} className={`px-4 py-2.5 rounded-lg text-sm font-bold transition ${viewMode === 'matrix' ? 'bg-primary-600 text-white' : 'text-slate-500'}`}>Calendar</button>
-              <button type="button" onClick={() => setViewMode('list')} className={`px-4 py-2.5 rounded-lg text-sm font-bold transition ${viewMode === 'list' ? 'bg-primary-600 text-white' : 'text-slate-500'}`}>Ledger</button>
+              {canManage && <button type="button" onClick={() => setViewMode('day')} className={`px-4 py-2.5 rounded-lg text-sm font-bold transition ${viewMode === 'day' ? 'bg-primary-600 text-white' : 'text-slate-500'}`}>Day</button>}
+              <button type="button" onClick={() => setViewMode('matrix')} className={`px-4 py-2.5 rounded-lg text-sm font-bold transition ${viewMode === 'matrix' ? 'bg-primary-600 text-white' : 'text-slate-500'}`}>Month</button>
+              <button type="button" onClick={() => setViewMode('list')} className={`px-4 py-2.5 rounded-lg text-sm font-bold transition ${viewMode === 'list' ? 'bg-primary-600 text-white' : 'text-slate-500'}`}>List</button>
             </div>
             <button type="button" onClick={printSummary} title="Print monthly summary" aria-label="Print monthly summary" className="px-3 py-2 bg-blue-50 text-blue-700 border border-blue-200 rounded-xl text-xs font-bold hover:bg-blue-600 hover:text-white transition"><i className="fas fa-print"></i></button>
             {canManage && (
@@ -238,6 +239,7 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, employ
             )}
           </div>
         </div>
+        {viewMode !== 'day' && <>
         <div className="bg-white px-6 py-4 rounded-2xl border border-slate-100 shadow-sm flex flex-col justify-center">
           <span className="text-xs text-slate-500 font-bold">My hours this week</span>
           <span className="text-2xl font-bold text-primary-600">{myHours.week.toFixed(1)}</span>
@@ -246,11 +248,12 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, employ
           <span className="text-xs text-slate-500 font-bold">My hours in {MONTHS[monthIdx - 1]}</span>
           <span className="text-2xl font-bold text-primary-600">{myHours.month.toFixed(1)}</span>
         </div>
+        </>}
       </div>
 
       {loading && !summary ? (
         <div className="bg-white rounded-2xl border border-slate-100 p-16 text-center text-slate-500"><i className="fas fa-spinner animate-spin text-2xl"></i></div>
-      ) : viewMode === 'matrix' ? (
+      ) : viewMode === 'day' ? <DaySheet today={today} onSaved={load} /> : viewMode === 'matrix' ? (
         <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden animate-slideUp">
           <TableWrap stack={false}>
             <table className="w-full text-left border-collapse">
@@ -347,6 +350,8 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, employ
         </div>
       )}
 
+      <HolidayManager isOpen={dialog === 'holidays'} onClose={() => { setDialog(''); load(); }} />
+      <ShiftManager isOpen={dialog === 'shifts'} onClose={() => { setDialog(''); load(); }} />
       {editing && (
         <AttendanceEntryModal
           record={editing.record} employees={employees} today={today}

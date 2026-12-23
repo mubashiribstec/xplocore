@@ -3,7 +3,7 @@ import { InventoryItem, Department } from '../types.ts';
 import PurchaseForm from './PurchaseForm.tsx';
 
 interface DirectAssetFormProps {
-  onSubmit: (item: Partial<InventoryItem>) => void;
+  onSubmit: (item: Partial<InventoryItem>, batch?: { quantity: number; serials: string[] }) => void;
   departments: Department[];
   busy?: boolean;
 }

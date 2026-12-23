@@ -1,11 +1,14 @@
 import React from 'react';
 import { GatePassRecord } from '../types.ts';
 import { formatDate, formatDateTime, todayYmd, toYmd } from '../lib/dates.ts';
-import { StatusBadge, TableWrap } from './ui.tsx';
+import { IconButton, StatusBadge, TableWrap, usePaged } from './ui.tsx';
+import { printGatePass } from '../lib/papers.ts';
+import toast from 'react-hot-toast';
 
 interface GatePassListProps {
   records: GatePassRecord[];
   canManage?: boolean;
+  company: string;
   onAdd?: () => void;
   onEdit?: (record: GatePassRecord) => void;
   /** Mark an outward pass as returned. */
@@ -13,7 +16,8 @@ interface GatePassListProps {
   onDelete?: (record: GatePassRecord) => void;
 }
 
-const GatePassList: React.FC<GatePassListProps> = ({ records, canManage, onAdd, onEdit, onClose, onDelete }) => {
+const GatePassList: React.FC<GatePassListProps> = ({ records, canManage, company, onAdd, onEdit, onClose, onDelete }) => {
+  const paged = usePaged(records);
   const open = records.filter(r => r.status === 'OPEN');
   const overdue = (r: GatePassRecord) => r.status === 'OPEN' && !!r.expectedReturn && toYmd(r.expectedReturn) < todayYmd();
   return (
@@ -22,7 +26,6 @@ const GatePassList: React.FC<GatePassListProps> = ({ records, canManage, onAdd, 
         <div className="flex items-center gap-4">
           <div className="w-14 h-14 bg-primary-50 text-primary-600 rounded-2xl flex items-center justify-center text-2xl"><i className="fas fa-ticket-alt"></i></div>
           <div>
-            <h3 className="text-lg font-bold text-slate-800 poppins">Gate Passes</h3>
             <p className="text-sm text-slate-500">{open.length} asset(s) currently outside{open.some(overdue) ? ` · ${open.filter(overdue).length} overdue` : ''}</p>
           </div>
         </div>
@@ -40,7 +43,7 @@ const GatePassList: React.FC<GatePassListProps> = ({ records, canManage, onAdd, 
               <th className="px-6 py-4">Reason</th><th className="px-6 py-4">Status</th>{canManage && <th className="px-6 py-4 text-center">Action</th>}
             </tr></thead>
             <tbody className="divide-y divide-slate-50">
-              {records.map(r => (
+              {paged.rows.map(r => (
                 <tr key={r.id} className="hover:bg-slate-50">
                   <td className="px-6 py-4">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${r.type === 'OUT' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>{r.type}</span>
@@ -58,6 +61,7 @@ const GatePassList: React.FC<GatePassListProps> = ({ records, canManage, onAdd, 
                   {canManage && (
                     <td className="px-6 py-4">
                       <div className="flex justify-center gap-2">
+                        <IconButton icon="fa-print" label="Print gate pass" onClick={async () => { if (!await printGatePass(r, company)) toast.error('Allow pop-ups to print'); }} />
                         {onClose && r.type === 'OUT' && r.status === 'OPEN' && (
                           <button type="button" onClick={() => onClose(r)} title="Mark as returned" aria-label="Mark as returned" className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 flex items-center justify-center"><i className="fas fa-rotate-left text-xs"></i></button>
                         )}
@@ -72,6 +76,7 @@ const GatePassList: React.FC<GatePassListProps> = ({ records, canManage, onAdd, 
             </tbody>
           </table>
         </TableWrap>
+        {paged.pager}
       </div>
     </div>
   );

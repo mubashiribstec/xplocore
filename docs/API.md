@@ -27,6 +27,7 @@ Permission column: `—` = any signed-in user, `public` = no login.
 | POST | `/me` | — | `{full_name?, email?}` |
 | GET | `/home` | — | home screen data; parts the role may not see are `null` |
 | GET | `/my/payslips` | — | own payslips |
+| GET | `/my/contact` | — | own phone, address, emergency contact (saved with `POST /me`) |
 | POST | `/refresh` | — | new token |
 | POST | `/logout` | — | ends all sessions of the user |
 | POST | `/users/change-password` | — | `{currentPassword, newPassword}` → `{token}` |
@@ -84,12 +85,14 @@ For each table below:
 | --- | --- | --- | --- |
 | POST | `/attendance/check-in` | `hr.attendance` | body `{client_time?}` (ignored once the time zone is confirmed) |
 | POST | `/attendance/check-out` | `hr.attendance` | |
+| GET | `/attendance/day?date=` | `hr.attendance.manage` | the team on one date: record, leave, working day, shift times |
+| POST | `/attendance/day` | `hr.attendance.manage` | `{date, entries: [{employee_id, status, check_in?, check_out?}]}` → `{saved, errors}` |
 | GET | `/attendance/summary?month=YYYY-MM` | `hr.attendance` | per-person counts and day codes, scoped |
 | POST | `/attendance_delete_requests` | `hr.attendance` | `{attendance_id, reason}` (own record) |
 | POST | `/attendance_delete_requests/:id/decision` | `hr.attendance.manage` | `{status: APPROVED\|REJECTED}` |
-| POST | `/leave_requests` | `hr.leaves` | `{start_date, end_date, leave_type, reason, employee_id?}` → `{id, days}` |
+| POST | `/leave_requests` | `hr.leaves` | `{start_date, end_date, leave_type, reason, half_day?, employee_id?}` → `{id, days}` |
 | PUT | `/leave_requests/:id` | `hr.leaves` | owner while pending, or approver |
-| POST | `/leave_requests/:id/decision` | `hr.leaves.approve` | `{status: APPROVED\|REJECTED\|CANCELLED}`; idempotent |
+| POST | `/leave_requests/:id/decision` | `hr.leaves.approve` | `{status: APPROVED\|REJECTED\|CANCELLED, note?}`; idempotent |
 | DELETE | `/leave_requests/:id` | `hr.leaves` | owner withdraws a pending request; approvers delete |
 | GET | `/leave-balances/:id?year=&kind=employee` | `hr.leaves` | own, or in scope for approvers |
 | POST | `/leave-balances` | `hr.leaves.approve` | `{user_id\|employee_id, leave_type, year, total_days}` |
@@ -109,6 +112,7 @@ For each table below:
 
 | Method | Path | Permission | Notes |
 | --- | --- | --- | --- |
+| POST | `/items/batch` | `inv.manage` / `inv.procure` | `{item, quantity, serials?}` creates identical assets, all or nothing |
 | GET | `/people` | `inv.manage` / `inv.move` | id, name, department of active staff |
 | POST | `/items/:id/receive` | `inv.manage` / `inv.procure` | PURCHASED → AVAILABLE |
 | POST | `/items/:id/assign` | `inv.manage` / `inv.move` | `{employee_id \| assignedTo, department?, note?}` |

@@ -5,7 +5,8 @@ import { todayYmd, toYmd, parseDate, ymdLocal } from '../lib/dates.ts';
 import { Field, SubmitButton, inputCls, money } from './ui.tsx';
 
 interface PurchaseFormProps {
-  onSubmit: (item: Partial<InventoryItem>) => void;
+  /** `batch` is set when several identical assets are added in one go. */
+  onSubmit: (item: Partial<InventoryItem>, batch?: { quantity: number; serials: string[] }) => void;
   suppliers: Supplier[];
   departments: Department[];
   budgets?: PersonalBudget[];
@@ -43,9 +44,9 @@ const PurchaseForm: React.FC<PurchaseFormProps> = ({ onSubmit, suppliers, depart
     serial: initialData?.serial || '',
     supplier: initialData?.supplier || '',
     department: initialData?.department || '',
-    location: initialData?.location || (editing ? '' : 'IT Store'),
+    location: initialData?.location || '',
     purchaseDate,
-    warranty: toYmd(initialData?.warranty) || (editing ? '' : addMonths(purchaseDate, 12)),
+    warranty: toYmd(initialData?.warranty),
     cost: initialData?.cost != null ? String(initialData.cost) : '',
     budget_id: initialData?.budget_id || '',
     low_stock_threshold: String(initialData?.low_stock_threshold ?? 0),
@@ -53,11 +54,15 @@ const PurchaseForm: React.FC<PurchaseFormProps> = ({ onSubmit, suppliers, depart
     cpu: initialData?.cpu || '', ram: initialData?.ram || '', storage: initialData?.storage || '',
     description: initialData?.description || ''
   });
+  const [quantity, setQuantity] = useState('1');
+  const [serials, setSerials] = useState('');
+  const many = !editing && Number(quantity) > 1;
+  const serialList = serials.split(/[\n,;]+/).map(x => x.trim()).filter(Boolean);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
 
   const budget = useMemo(() => budgets.find(b => b.id === f.budget_id), [budgets, f.budget_id]);
   const remaining = budget ? Number(budget.total_limit || 0) - Number(budget.spent_amount || 0) + (editing && initialData?.budget_id === budget.id ? Number(initialData?.cost || 0) : 0) : 0;
-  const overBudget = !!budget && Number(f.cost || 0) > remaining;
+  const overBudget = !!budget && Number(f.cost || 0) * (Number(quantity) || 1) > remaining;
   const categoryOptions = categories.includes(f.category) ? categories : [f.category, ...categories];
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -73,7 +78,7 @@ const PurchaseForm: React.FC<PurchaseFormProps> = ({ onSubmit, suppliers, depart
       cpu: f.cpu, ram: f.ram, storage: f.storage, description: f.description
     };
     if (!editing) payload.status = mode === 'direct' ? ItemStatus.AVAILABLE : ItemStatus.PURCHASED;
-    onSubmit(payload);
+    if (many) onSubmit(payload, { quantity: Number(quantity), serials: serialList }); else onSubmit(payload);
   };
 
   return (
@@ -84,9 +89,12 @@ const PurchaseForm: React.FC<PurchaseFormProps> = ({ onSubmit, suppliers, depart
         <Field label="Category">
           <select className={inputCls} value={f.category} onChange={set('category')}>{categoryOptions.map(c => <option key={c} value={c}>{c}</option>)}</select>
         </Field>
-        <Field label="Serial number" hint={mode === 'purchase' && !editing ? 'Can be added when the item arrives' : undefined}>
-          <input maxLength={100} className={inputCls} value={f.serial} onChange={set('serial')} />
-        </Field>
+        {!editing && <Field label="Quantity" hint={many ? `${quantity} separate assets are created, each with its own tag` : undefined}><input type="number" required min={1} max={200} step={1} className={inputCls} value={quantity} onChange={e => setQuantity(e.target.value)} /></Field>}
+        {many ? (
+          <Field label="Serial numbers (optional)" className="md:col-span-2" hint={`One per line, ${serialList.length} of ${quantity} entered`}><textarea rows={3} className={inputCls} value={serials} onChange={e => setSerials(e.target.value)} /></Field>
+        ) : (
+          <Field label="Serial number" hint={mode === 'purchase' && !editing ? 'Can be added when the item arrives' : undefined}><input maxLength={100} className={inputCls} value={f.serial} onChange={set('serial')} /></Field>
+        )}
         <Field label="Supplier">
           <select className={inputCls} value={f.supplier} onChange={set('supplier')}>
             <option value="">— None —</option>
@@ -100,7 +108,7 @@ const PurchaseForm: React.FC<PurchaseFormProps> = ({ onSubmit, suppliers, depart
           </select>
         </Field>
         <Field label="Location"><input maxLength={255} className={inputCls} value={f.location} onChange={set('location')} /></Field>
-        <Field label={`Cost (${currencySymbol})`}><input type="number" min={0} step="0.01" className={inputCls} value={f.cost} onChange={set('cost')} placeholder="0.00" /></Field>
+        <Field label={`Cost${many ? ' of each' : ''} (${currencySymbol})`}><input type="number" min={0} step="0.01" className={inputCls} value={f.cost} onChange={set('cost')} placeholder="0.00" /></Field>
         <Field label="Purchase date"><input type="date" required className={inputCls} value={f.purchaseDate} onChange={set('purchaseDate')} /></Field>
         <Field label="Warranty until">
           <input type="date" className={inputCls} value={f.warranty} onChange={set('warranty')} />

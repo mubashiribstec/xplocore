@@ -5,20 +5,13 @@ import { confirmDialog } from './Confirm.tsx';
 import toast from 'react-hot-toast';
 import { Role, PERMISSION_GROUPS, DATA_SCOPES, DataScope } from '../types.ts';
 import { apiService } from '../api.ts';
+import { getSession } from '../lib/permissions.ts';
+import Modal from './Modal.tsx';
+import { Button, ColorPicker, Field, inputCls } from './ui.tsx';
 
 // The administrator role always has full access and cannot be removed.
 const PROTECTED_ROLES = ['ADMIN'];
 
-const COLORS = [
-  { name: 'Indigo', value: 'indigo' },
-  { name: 'Rose', value: 'rose' },
-  { name: 'Amber', value: 'amber' },
-  { name: 'Emerald', value: 'emerald' },
-  { name: 'Blue', value: 'blue' },
-  { name: 'Violet', value: 'violet' },
-  { name: 'Cyan', value: 'cyan' },
-  { name: 'Slate', value: 'slate' },
-];
 
 const PERMISSION_NAME: Record<string, string> = Object.fromEntries(Object.values(PERMISSION_GROUPS).flat().map(p => [p.key, p.label]));
 
@@ -35,8 +28,12 @@ const RoleManagement: React.FC = () => {
     description: '',
     permissions: [] as string[],
     color: 'indigo',
-    scope: 'SELF' as DataScope
+    scope: 'SELF' as DataScope,
+    delegable: false
   });
+  const close = () => { setEditingRole(null); setIsCreating(false); };
+  const isAdminRole = editingRole?.id === 'ADMIN';
+  const currentIsAdmin = getSession()?.user.role === 'ADMIN';
 
   const fetchRoles = async () => {
     setLoading(true);
@@ -63,7 +60,8 @@ const RoleManagement: React.FC = () => {
       description: role.description,
       permissions: role.permissions ? role.permissions.split(',').map(p => p.trim()).filter(Boolean) : [],
       color: role.color || 'indigo',
-      scope: role.scope || 'SELF'
+      scope: role.scope || 'SELF',
+      delegable: !!role.delegable
     });
   };
 
@@ -76,7 +74,8 @@ const RoleManagement: React.FC = () => {
       description: '',
       permissions: [],
       color: 'indigo',
-      scope: 'SELF'
+      scope: 'SELF',
+      delegable: false
     });
   };
 
@@ -220,172 +219,45 @@ const RoleManagement: React.FC = () => {
         ))}
       </div>
 
-      {/* Editor Modal */}
       {(editingRole || isCreating) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white w-full max-w-4xl rounded-2xl shadow-2xl overflow-hidden animate-fadeIn flex flex-col max-h-[90vh]">
-            <div className="p-8 border-b border-slate-100 flex items-center justify-between sticky top-0 bg-white z-10">
-              <div>
-                <h3 className="text-2xl font-bold text-slate-800 poppins">
-                  {isCreating ? 'Define New Security Role' : `Adjust Role: ${formData.id}`}
-                </h3>
-                <p className="text-xs text-slate-500 font-bold mt-1">Granular Matrix Access Controls</p>
-              </div>
-              <button type="button" 
-                onClick={() => { setEditingRole(null); setIsCreating(false); }} 
-                className="w-12 h-12 rounded-full bg-slate-50 text-slate-500 hover:bg-rose-50 hover:text-rose-700 transition flex items-center justify-center"
-              >
-                <i className="fas fa-times"></i>
-              </button>
+        <Modal size="lg" title={isCreating ? 'New role' : `Role: ${formData.label}`} onClose={close}>
+          <form onSubmit={handleSave} className="space-y-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+              <Field label="Name"><input required maxLength={50} className={inputCls} value={formData.label} onChange={e => setFormData({ ...formData, label: e.target.value })} placeholder="e.g. Store keeper" /></Field>
+              <Field label="Whose records" hint={DATA_SCOPES.find(x => x.value === formData.scope)?.desc}>
+                <select className={inputCls} disabled={isAdminRole} value={isAdminRole ? 'ALL' : formData.scope} onChange={e => setFormData({ ...formData, scope: e.target.value as DataScope })}>{DATA_SCOPES.map(x => <option key={x.value} value={x.value}>{x.label}</option>)}</select>
+              </Field>
+              <Field label="Description" className="sm:col-span-2"><input maxLength={255} className={inputCls} value={formData.description || ''} onChange={e => setFormData({ ...formData, description: e.target.value })} /></Field>
             </div>
-            
-            <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-8 custom-scrollbar">
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-12">
-                {/* Identity Column */}
-                <div className="space-y-6 lg:col-span-1">
-                  <div className="space-y-4">
-                    <h4 className="text-xs font-bold text-primary-500 mb-4">Identity & Visuals</h4>
-                    <label className="block space-y-1">
-                      <span className="text-xs font-bold text-slate-500 ml-1">Display Label</span>
-                      <input 
-                        required 
-                        type="text" 
-                        className="w-full px-5 py-4 bg-white border border-slate-300 rounded-2xl focus:ring-2 focus:ring-primary-500 outline-none font-bold" 
-                        value={formData.label} 
-                        onChange={e => setFormData({...formData, label: e.target.value})} 
-                        placeholder="e.g. Regional Manager"
-                      />
-                    </label>
-                    <div className="space-y-1">
-                      <p className="text-xs font-bold text-slate-500 ml-1">Color Theme</p>
-                      <div className="grid grid-cols-4 gap-2">
-                        {COLORS.map(c => (
-                          <button
-                            key={c.value}
-                            type="button"
-                            onClick={() => setFormData({...formData, color: c.value})}
-                            className={`w-full h-10 rounded-xl transition border-2 flex items-center justify-center bg-${c.value}-500 ${formData.color === c.value ? 'ring-2 ring-offset-2 ring-slate-400 border-white' : 'border-transparent opacity-60 hover:opacity-100'}`}
-                            title={c.name}
-                          >
-                            {formData.color === c.value && <i className="fas fa-check text-white text-xs"></i>}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <label className="block space-y-1">
-                      <span className="text-xs font-bold text-slate-500 ml-1">Data scope</span>
-                      <select
-                        className="w-full px-5 py-3 bg-white border border-slate-300 rounded-2xl text-sm font-bold"
-                        value={formData.id === 'ADMIN' ? 'ALL' : formData.scope}
-                        disabled={formData.id === 'ADMIN'}
-                        onChange={e => setFormData({ ...formData, scope: e.target.value as DataScope })}
-                      >
-                        {DATA_SCOPES.map(sc => <option key={sc.value} value={sc.value}>{sc.label}</option>)}
-                      </select>
-                      <p className="text-xs text-slate-500 ml-1">{DATA_SCOPES.find(sc => sc.value === formData.scope)?.desc}. Applies to staff, attendance, leave and payroll records.</p>
-                    </label>
-                    <label className="block space-y-1">
-                      <span className="text-xs font-bold text-slate-500 ml-1">Description</span>
-                      <textarea 
-                        rows={4} 
-                        className="w-full px-5 py-4 bg-white border border-slate-300 rounded-2xl text-sm italic" 
-                        value={formData.description} 
-                        onChange={e => setFormData({...formData, description: e.target.value})} 
-                        placeholder="Briefly describe what this role is responsible for..."
-                      />
-                    </label>
+            {isAdminRole ? <p className="text-sm text-slate-600">Administrators can always do everything.</p> : Object.entries(allGroups).map(([group, perms]) => {
+              const keys = perms.map(p => p.key), all = keys.every(k => formData.permissions.includes(k));
+              return (
+                <fieldset key={group} className="border-t border-slate-200 pt-4">
+                  <div className="flex items-center justify-between mb-3">
+                    <legend className="font-bold text-slate-800 float-left">{group === 'Inventory Control' ? 'Assets' : group}</legend>
+                    <button type="button" className="text-sm font-semibold text-primary-700 hover:underline" onClick={() => setFormData(f => ({ ...f, permissions: all ? f.permissions.filter(k => !keys.includes(k)) : Array.from(new Set([...f.permissions, ...keys])) }))}>{all ? 'Clear all' : 'Select all'}</button>
                   </div>
-                </div>
-
-                {/* Permissions Column */}
-                <div className="lg:col-span-2 space-y-8">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-xs font-bold text-primary-500">Module Permission Matrix</h4>
-                    <p className="text-xs font-bold text-slate-500">
-                      <span className="text-slate-700">{formData.permissions.length}</span> selected
-                    </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1">
+                    {perms.map(p => (
+                      <label key={p.key} className="flex items-start gap-3 p-2 rounded-lg hover:bg-slate-50 cursor-pointer">
+                        <input type="checkbox" className="mt-1 w-4 h-4 accent-primary-600" checked={formData.permissions.includes(p.key)} onChange={() => togglePermission(p.key)} />
+                        <span><span className="block text-sm font-semibold text-slate-800">{p.label}</span><span className="block text-xs text-slate-500">{p.desc}</span></span>
+                      </label>
+                    ))}
                   </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                    {Object.entries(allGroups).map(([group, perms]: [string, any[]]) => {
-                      const groupKeys = perms.map(p => p.key);
-                      const allChecked = groupKeys.every(k => formData.permissions.includes(k));
-                      const noneChecked = groupKeys.every(k => !formData.permissions.includes(k));
-                      const toggleAll = () => {
-                        setFormData(prev => {
-                          if (allChecked) {
-                            return { ...prev, permissions: prev.permissions.filter(p => !groupKeys.includes(p)) };
-                          }
-                          const next = new Set(prev.permissions);
-                          groupKeys.forEach(k => next.add(k));
-                          return { ...prev, permissions: Array.from(next) };
-                        });
-                      };
-                      return (
-                      <div key={group} className="space-y-4">
-                        <div className="flex items-center justify-between pb-2 border-b border-slate-50">
-                          <div className="flex items-center gap-2">
-                            <span className="w-1.5 h-4 bg-primary-500 rounded-full"></span>
-                            <h5 className="text-xs font-bold text-slate-800">{group}</h5>
-                            <span className="text-xs font-bold text-slate-500">
-                              {groupKeys.filter(k => formData.permissions.includes(k)).length}/{groupKeys.length}
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={toggleAll}
-                            className="text-xs font-bold text-primary-500 hover:text-primary-700"
-                          >
-                            {allChecked ? 'Clear all' : (noneChecked ? 'Select all' : 'Select rest')}
-                          </button>
-                        </div>
-                        <div className="space-y-3">
-                          {perms.map((p: any) => {
-                            const isChecked = formData.permissions.includes(p.key);
-                            return (
-                              <label key={p.key} className={`flex items-start gap-3 p-3 rounded-2xl border transition cursor-pointer group ${isChecked ? 'bg-primary-50/30 border-primary-100' : 'bg-white border-transparent hover:bg-slate-50'}`}>
-                                <div className={`mt-0.5 w-5 h-5 rounded-md border-2 flex items-center justify-center transition ${isChecked ? 'bg-primary-600 border-primary-600' : 'bg-white border-slate-200 group-hover:border-primary-300'}`}>
-                                  <input 
-                                    type="checkbox" 
-                                    className="hidden" 
-                                    checked={isChecked} 
-                                    onChange={() => togglePermission(p.key)} 
-                                  />
-                                  {isChecked && <i className="fas fa-check text-xs text-white"></i>}
-                                </div>
-                                <div>
-                                  <p className={`text-xs font-bold transition ${isChecked ? 'text-primary-900' : 'text-slate-700'}`}>{p.label}</p>
-                                  <p className="text-xs text-slate-500 mt-0.5 leading-tight">{p.desc}</p>
-                                </div>
-                              </label>
-                            );
-                          })}
-                        </div>
-                      </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-12 pt-8 border-t border-slate-100 flex gap-4">
-                <button 
-                  type="button" 
-                  onClick={() => { setEditingRole(null); setIsCreating(false); }} 
-                  className="flex-1 py-4 bg-slate-50 text-slate-500 rounded-2xl font-bold hover:bg-slate-100 transition"
-                >
-                  Discard Changes
-                </button>
-                <button 
-                  type="submit" 
-                  className="flex-[2] py-4 bg-primary-600 text-white rounded-xl font-bold shadow-primary-200 hover:bg-primary-700 transition"
-                >
-                  Commit Role Configuration
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+                </fieldset>
+              );
+            })}
+            {!isAdminRole && !formData.permissions.includes('system.settings') && currentIsAdmin && (
+              <label className="flex items-start gap-3 p-4 rounded-xl border border-slate-200 cursor-pointer">
+                <input type="checkbox" className="mt-1 w-4 h-4 accent-primary-600" checked={formData.delegable} onChange={e => setFormData({ ...formData, delegable: e.target.checked })} />
+                <span><span className="block text-sm font-semibold text-slate-800">HR may give this role to people</span><span className="block text-xs text-slate-500">Everyone with “Manage accounts” can then create accounts with this role and reset their passwords, even if the role can do things they cannot.</span></span>
+              </label>
+            )}
+            <ColorPicker value={formData.color} onChange={c => setFormData({ ...formData, color: c })} />
+            <div className="flex justify-end gap-3 pt-4 border-t border-slate-200"><Button tone="secondary" onClick={close}>Cancel</Button><Button type="submit" icon="fa-save">Save role</Button></div>
+          </form>
+        </Modal>
       )}
     </div>
   );

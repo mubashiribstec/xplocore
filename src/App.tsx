@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
 import { ConfirmHost, confirmDialog } from './components/Confirm.tsx';
 import { Button } from './components/ui.tsx';
-import { Toaster, toast } from 'react-hot-toast';
+import { Toaster, toast, useToasterStore } from 'react-hot-toast';
 import Sidebar from './components/Sidebar.tsx';
 import Login from './components/Login.tsx';
 import Modal from './components/Modal.tsx';
@@ -19,6 +19,7 @@ import { apiService, hasToken } from './api.ts';
 import { Session, setSession as storeSession, can } from './lib/permissions.ts';
 import { isActiveAsset, lowStock } from './lib/stock.ts';
 import { TAB_BY_ID } from './nav.ts';
+import { printHandover } from './lib/papers.ts';
 
 // Screens are loaded on demand so the first paint only ships the shell.
 const SettingsModule = lazy(() => import('./components/SettingsModule.tsx'));
@@ -130,6 +131,14 @@ const Spinner = () => (
 );
 
 type ModalState = { open: boolean; type: string; data?: any; isNew?: boolean };
+
+/** At most three messages at a time, so they never cover the page. */
+const MAX_TOASTS = 3;
+const ToastLimit: React.FC = () => {
+  const { toasts } = useToasterStore();
+  useEffect(() => { toasts.filter(t => t.visible).slice(MAX_TOASTS).forEach(t => toast.dismiss(t.id)); }, [toasts]);
+  return null;
+};
 
 const App: React.FC = () => {
   const [session, setSessionState] = useState<Session | null>(null);
@@ -283,16 +292,16 @@ const App: React.FC = () => {
   const closeMgmt = () => setMgmtModal(m => ({ ...m, open: false }));
   const afterChange = async (store: string) => refresh([store, ...(ALSO_REFRESH[store] || [])]);
 
-  const handleSaveGeneric = async (data: any) => {
+  const handleSaveGeneric = async (data: any, batch?: { quantity: number; serials: string[] }) => {
     if (saving) return;                              // ignore double clicks
     const store = STORE_NAME[mgmtModal.type];
     if (!mgmtModal.open || !store) { toast.error('Nothing to save — reopen the form.'); return; }
     setSaving(true);
     try {
       const isNew = mgmtModal.isNew ?? !mgmtModal.data?.id;
-      const res = await apiService.genericSave(store, isNew ? data : { ...data, id: mgmtModal.data.id }, { isNew });
+      const res = batch && store === 'items' ? await apiService.createItems(data, batch.quantity, batch.serials) : await apiService.genericSave(store, isNew ? data : { ...data, id: mgmtModal.data.id }, { isNew });
       closeMgmt();
-      toast.success('Saved successfully');
+      toast.success(batch ? `${batch.quantity} assets saved` : 'Saved');
       if (res?.warning) toast(res.warning, { icon: '⚠️', duration: 7000 });
       await afterChange(store);
     } catch (err: any) {
@@ -347,7 +356,7 @@ const App: React.FC = () => {
         <GenericListView
           title="Staff Directory" icon="fa-users-cog" items={employees} module="employees"
           columns={['id', 'name', 'department', 'role', 'joining_date', 'is_active']}
-          canImport={can('system.settings')} canExport={manageStaff} onUpdate={() => refresh(['employees', 'directory'])}
+          canImport={can(['system.settings', 'hr.employees.manage'])} canExport={manageStaff} onUpdate={() => refresh(['employees', 'directory'])}
           onAdd={manageStaff ? (() => setMgmtModal({ open: true, type: 'Employee' })) : undefined}
           onEdit={manageStaff ? ((item) => setMgmtModal({ open: true, type: 'Employee', data: item })) : undefined}
           onDelete={manageStaff ? ((item) => handleDeleteGeneric('Employee', item.id)) : undefined}
@@ -393,7 +402,7 @@ const App: React.FC = () => {
       case 'sales': return <SalesList items={items} currencySymbol={cur} />;
       case 'gate_pass': return (
         <GatePassList
-          records={gatePasses} canManage={can('inv.move')}
+          company={settings.software_name} records={gatePasses} canManage={can('inv.move')}
           onAdd={() => setMgmtModal({ open: true, type: 'GatePass' })}
           onEdit={(r) => setMgmtModal({ open: true, type: 'GatePass', data: r })}
           onClose={(r) => itemAction(() => apiService.closeGatePass(r.id), 'Gate pass closed')}
@@ -404,7 +413,7 @@ const App: React.FC = () => {
       case 'departments': return (
         <GenericListView
           title="Departments & Teams" icon="fa-sitemap" items={departments} columns={['id', 'name', 'manager', 'head', 'budget_allocated']}
-          module="departments" canImport={can('system.settings')} canExport onUpdate={() => afterChange('departments')}
+          module="departments" canImport canExport onUpdate={() => afterChange('departments')}
           onAdd={() => setMgmtModal({ open: true, type: 'Department' })}
           onEdit={(item) => setMgmtModal({ open: true, type: 'Department', data: item })}
           onDelete={(item) => handleDeleteGeneric('Department', item.id)}
@@ -416,7 +425,7 @@ const App: React.FC = () => {
 
   if (!isInitialized) return <Spinner />;
 
-  const toaster = <><Toaster position="bottom-right" toastOptions={{ duration: 4000 }} /><ConfirmHost /></>;
+  const toaster = <><Toaster position="bottom-right" toastOptions={{ duration: 3500, removeDelay: 200 }} /><ToastLimit /><ConfirmHost /></>;
   const params = new URLSearchParams(window.location.search);
   const resetToken = window.location.pathname === '/reset' ? params.get('token') : null;
 
@@ -519,7 +528,12 @@ const App: React.FC = () => {
             {mgmtModal.type === 'Assignment' && (
               <AssignmentForm
                 items={items} departments={departments} people={people} initialItem={mgmtModal.data} onCancel={closeMgmt}
-                onSubmit={(itemId, body) => itemAction(() => apiService.assignItem(itemId, body), 'Asset assigned')}
+                onSubmit={async (itemId, body) => {
+                  if (!await itemAction(() => apiService.assignItem(itemId, body), 'Asset assigned')) return;
+                  const item = items.find(i => i.id === itemId), person = people.find(x => x.id === body.employee_id);
+                  if (!item || !await confirmDialog({ title: 'Print the handover form?', body: `${person?.name || body.assignedTo} can sign for ${item.name}.`, confirmLabel: 'Print' })) return;
+                  if (!await printHandover({ ...item, assignmentDate: undefined as any }, { name: person?.name || body.assignedTo || '', department: body.department || person?.department }, settings.software_name)) toast.error('Allow pop-ups to print');
+                }}
               />
             )}
             {mgmtModal.type === 'Maintenance' && <MaintenanceForm items={registerItems.filter(i => !i.is_kit)} onSubmit={handleSaveGeneric} initialData={mgmtModal.data} currencySymbol={settings.currency_symbol} busy={saving} />}
@@ -548,7 +562,7 @@ const App: React.FC = () => {
                 linkedUser={allUsers.find(u => u.id === viewModal.data.user_id)}
               />
             )}
-            {viewModal.type === 'Details' && <ItemDetails item={items.find(i => i.id === viewModal.data.id) || viewModal.data} currencySymbol={settings.currency_symbol} onChanged={() => refresh(['items'])} />}
+            {viewModal.type === 'Details' && <ItemDetails company={settings.software_name} item={items.find(i => i.id === viewModal.data.id) || viewModal.data} currencySymbol={settings.currency_symbol} onChanged={() => refresh(['items'])} />}
           </Suspense>
         </Modal>
       )}
@@ -557,7 +571,7 @@ const App: React.FC = () => {
         <ChangePasswordModal forced={false} onClose={() => setShowChangePassword(false)} onChanged={() => setShowChangePassword(false)} />
       )}
       {showProfile && (
-        <SelfProfileModal user={currentUser} onClose={() => setShowProfile(false)} onSaved={(s) => { applySession(s); setShowProfile(false); refresh(['directory', 'employees']); }} />
+        <SelfProfileModal user={currentUser} roleLabel={session!.role.label} onClose={() => setShowProfile(false)} onSaved={(s) => { applySession(s); setShowProfile(false); refresh(['directory', 'employees']); }} />
       )}
     </div>
   );

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { confirmDialog } from './Confirm.tsx';
+import { askRejectReason, confirmDialog } from './Confirm.tsx';
 import toast from 'react-hot-toast';
 import { User, LeaveRequest, LeaveBalance, LookupOption, SystemSettings, Employee } from '../types.ts';
 import { apiService } from '../api.ts';
@@ -7,7 +7,7 @@ import { can, getSession } from '../lib/permissions.ts';
 import { formatDate, todayYmd, ymdLocal } from '../lib/dates.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
 import Modal from './Modal.tsx';
-import { Field, SubmitButton, StatusBadge, inputCls, TableWrap } from './ui.tsx';
+import { Field, SubmitButton, StatusBadge, inputCls, TableWrap, usePaged } from './ui.tsx';
 
 interface LeaveModuleProps {
   currentUser: User;
@@ -54,12 +54,15 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, employees }) => 
   const isOwn = (l: LeaveRequest) => l.user_id === currentUser.id || (!!currentUser.employee_id && l.employee_id === currentUser.employee_id);
   const mayDecide = (l: LeaveRequest) => canApprove && (!isOwn(l) || isAdmin);
   const visible = useMemo(() => leaves.filter(l => !statusFilter || l.status === statusFilter), [leaves, statusFilter]);
+  const paged = usePaged(visible);
 
   const decide = async (leave: LeaveRequest, status: Decision) => {
     if (status === 'CANCELLED' && !await confirmDialog({ title: `Cancel the approved leave of ${leave.username}?`, body: 'The days go back to their balance.', confirmLabel: 'Cancel the leave', tone: 'danger' })) return;
+    const note = status === 'REJECTED' ? await askRejectReason(leave.username) : '';
+    if (note === null) return;
     setBusyId(leave.id);
     try {
-      await apiService.decideLeave(leave.id, status);
+      await apiService.decideLeave(leave.id, status, note);
       toast.success(`Leave ${status.toLowerCase()}`);
       await load();
     } catch (err: any) { toast.error(err.message || 'Could not update the request'); }
@@ -127,7 +130,7 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, employees }) => 
 
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
         <div className="p-6 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
-          <h3 className="font-bold text-slate-800 poppins">Leave Ledger</h3>
+          <h3 className="font-bold text-slate-800 poppins">Leave requests</h3>
           <select aria-label="Filter by status" value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-600">
             <option value="">All statuses</option>
             {['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'].map(s => <option key={s} value={s}>{s}</option>)}
@@ -153,7 +156,7 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, employees }) => 
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-50">
-              {visible.map(leave => {
+              {paged.rows.map(leave => {
                 const pending = leave.status === 'PENDING';
                 const decidable = pending && mayDecide(leave);
                 const busy = busyId === leave.id;
@@ -169,7 +172,7 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, employees }) => 
                     <td className="px-6 py-4 text-xs font-bold text-slate-700">{leave.days ?? '-'}</td>
                     <td className="px-6 py-4"><span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-xs font-bold whitespace-nowrap">{labelFor(leave.leave_type)}</span></td>
                     <td className="px-6 py-4 text-xs text-slate-500 max-w-xs truncate" title={leave.reason}>{leave.reason}</td>
-                    <td className="px-6 py-4"><StatusBadge status={leave.status} /></td>
+                    <td className="px-6 py-4"><StatusBadge status={leave.status} />{leave.decision_note && <p className="text-xs text-slate-500 mt-1 max-w-48">{leave.decision_note}</p>}</td>
                     <td className="px-6 py-4">
                       <div className="flex justify-center gap-2">
                         {decidable && (
@@ -196,6 +199,7 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, employees }) => 
             </tbody>
           </table>
         </TableWrap>
+        {paged.pager}
       </div>
 
       {form && (
@@ -227,7 +231,8 @@ const LeaveFormModal: React.FC<FormProps> = ({ leave, types, balances, canApprov
     start_date: leave ? ymdLocal(leave.start_date) : '',
     end_date: leave ? ymdLocal(leave.end_date) : '',
     leave_type: leave?.leave_type || types[0]?.value || '',
-    reason: leave?.reason || ''
+    reason: leave?.reason || '',
+    half_day: !!leave?.half_day
   });
   useEffect(() => { if (!f.leave_type && types[0]) setF(prev => ({ ...prev, leave_type: types[0].value })); }, [types, f.leave_type]);
 
@@ -237,11 +242,11 @@ const LeaveFormModal: React.FC<FormProps> = ({ leave, types, balances, canApprov
   const [save, busy] = useAsyncAction(async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const body = { start_date: f.start_date, end_date: f.end_date, leave_type: f.leave_type, reason: f.reason.trim() };
+      const body = { start_date: f.start_date, end_date: f.end_date, leave_type: f.leave_type, reason: f.reason.trim(), half_day: f.half_day && f.start_date === f.end_date };
       const res = leave
         ? await apiService.updateLeave(leave.id, body)
         : await apiService.createLeave(f.employee_id ? { ...body, employee_id: f.employee_id } : body);
-      toast.success(`${leave ? 'Request updated' : 'Request submitted'} — ${res.days} working day${res.days === 1 ? '' : 's'}`);
+      toast.success(`${leave ? 'Request updated' : 'Request submitted'} — ${res.days === 0.5 ? 'half a day' : `${res.days} working day${res.days === 1 ? '' : 's'}`}`);
       onSaved();
     } catch (err: any) { toast.error(err.message || 'Could not save the request'); }
   });
@@ -258,9 +263,12 @@ const LeaveFormModal: React.FC<FormProps> = ({ leave, types, balances, canApprov
           </Field>
         )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          <Field label="First day"><input required type="date" className={inputCls} value={f.start_date} onChange={e => setF({ ...f, start_date: e.target.value, end_date: f.end_date && f.end_date < e.target.value ? e.target.value : f.end_date })} /></Field>
+          <Field label="First day"><input required type="date" className={inputCls} value={f.start_date} onChange={e => setF({ ...f, start_date: e.target.value, end_date: !f.end_date || f.end_date < e.target.value || f.end_date === f.start_date ? e.target.value : f.end_date })} /></Field>
           <Field label="Last day"><input required type="date" min={f.start_date || undefined} className={inputCls} value={f.end_date} onChange={e => setF({ ...f, end_date: e.target.value })} /></Field>
         </div>
+        {!!f.start_date && f.start_date === f.end_date && (
+          <label className="flex items-center gap-3 text-sm text-slate-700"><input type="checkbox" className="w-4 h-4 accent-primary-600" checked={f.half_day} onChange={e => setF({ ...f, half_day: e.target.checked })} /> Only half of the day</label>
+        )}
         <Field label="Leave type" hint={bal ? `${bal.remaining_days ?? bal.total_days - bal.used_days} of ${bal.total_days} day(s) available` : 'Weekends and holidays are not counted'}>
           <select required className={inputCls} value={f.leave_type} onChange={e => setF({ ...f, leave_type: e.target.value })}>
             {!types.some(t => t.value === f.leave_type) && f.leave_type && <option value={f.leave_type}>{f.leave_type}</option>}

@@ -1,4 +1,4 @@
-
+import { usePaged } from './ui.tsx';
 import { formatDate } from '../lib/dates.ts';
 import React from 'react';
 import { InventoryItem, ItemStatus } from '../types.ts';
@@ -14,6 +14,7 @@ const SalesList: React.FC<SalesListProps> = ({ items, currencySymbol = 'Rs.' }) 
     // So we just filter by status SOLD.
     const soldItems = items.filter(i => i.status === ItemStatus.SOLD)
         .sort((a, b) => String(b.saleDate || '').localeCompare(String(a.saleDate || '')));
+    const paged = usePaged(soldItems);
 
     return (
         <div className="space-y-6 animate-fadeIn">
@@ -44,7 +45,7 @@ const SalesList: React.FC<SalesListProps> = ({ items, currencySymbol = 'Rs.' }) 
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-50">
-                        {soldItems.map(item => (
+                        {paged.rows.map(item => (
                             <tr key={item.id} className="hover:bg-slate-50 transition">
                                 <td className="px-6 py-4 text-xs font-bold text-slate-800">{formatDate(item.saleDate)}</td>
                                 <td className="px-6 py-4 text-xs font-medium text-slate-700">{item.name}</td>
@@ -66,6 +67,7 @@ const SalesList: React.FC<SalesListProps> = ({ items, currencySymbol = 'Rs.' }) 
                     </tbody>
                 </table>
             </div>
+        {paged.pager}
         </div>
     );
 };

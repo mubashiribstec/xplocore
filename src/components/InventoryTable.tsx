@@ -1,5 +1,5 @@
 
-import { TableWrap, StatusBadge } from './ui.tsx';
+import { TableWrap, StatusBadge, usePaged } from './ui.tsx';
 import React, { useMemo, useState } from 'react';
 import { confirmDialog } from './Confirm.tsx';
 import toast from 'react-hot-toast';
@@ -41,9 +41,10 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
     return items.filter(i => {
       if (filter !== '' && i.status !== filter) return false;
       if (!q) return true;
-      return [i.name, i.serial, i.id, i.assignedTo, i.category, i.model].some(v => String(v ?? '').toLowerCase().includes(q));
+      return [i.name, i.serial, i.id, i.assignedTo, i.category, i.model, i.location, i.department].some(v => String(v ?? '').toLowerCase().includes(q));
     });
   }, [items, search, filter]);
+  const paged = usePaged(filteredItems);
 
   const handleDelete = async (id: string) => {
     if (!await confirmDialog({ title: `Delete asset ${id}?`, body: 'It disappears from the register for good. To keep its history, use Sell / Scrap instead.', tone: 'danger', confirmLabel: 'Delete' })) return;
@@ -106,7 +107,7 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredItems.map(item => (
+              {paged.rows.map(item => (
                 <tr key={item.id} className="hover:bg-slate-50/50 transition">
                   <td className="px-6 py-4">
                     <div className="flex items-center gap-4">
@@ -211,6 +212,7 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
             </tbody>
           </table>
         </TableWrap>
+        {paged.pager}
       </div>
     </div>
   );

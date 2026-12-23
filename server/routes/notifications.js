@@ -10,7 +10,7 @@ const router = express.Router();
 
 router.get('/notifications', h(async (req, res) => {
   res.json(rowsOut('notifications', await query(
-    'SELECT * FROM notifications WHERE recipient_id = ? ORDER BY timestamp DESC LIMIT 500', [req.user.id]
+    'SELECT * FROM notifications WHERE recipient_id = ? ORDER BY timestamp DESC, id DESC LIMIT 500', [req.user.id]
   )));
 }));
 router.get('/notifications/unread-count', h(async (req, res) => {

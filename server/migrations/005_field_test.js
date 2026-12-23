@@ -12,7 +12,7 @@ module.exports = {
     ]);
     // Each leave type can have its own yearly allowance (empty = the general default).
     await addColumns(conn, 'lookup_options', [['default_days', 'DECIMAL(5,1)']]);
-    await addColumns(conn, 'leave_requests', [['half_day', 'BOOLEAN DEFAULT FALSE']]);
+    await addColumns(conn, 'leave_requests', [['half_day', 'BOOLEAN DEFAULT FALSE'], ['decision_note', 'VARCHAR(255)']]);
     // An administrator can let account managers (HR) hand out a role although it
     // contains access they do not have themselves.
     await addColumns(conn, 'roles', [['delegable', 'BOOLEAN DEFAULT FALSE']]);

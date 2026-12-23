@@ -169,7 +169,7 @@ const summaryFor = async (conn, from, to, { scopeUser = null, employeeIds = null
   for (const r of att) for (const k of key(r)) (attBy.get(k) || attBy.set(k, new Map()).get(k)).set(String(r.date).slice(0, 10), r);
   for (const r of leaves) for (const k of key(r)) (leaveBy.get(k) || leaveBy.set(k, []).get(k)).push(r);
 
-  const since = await attendanceStart(conn);
+  const startOf = await attendanceStart(conn);
   const days = eachDay(from, to);
   return people.map(p => {
     const shift = shiftOf(shifts, p.shift_id);
@@ -180,7 +180,8 @@ const summaryFor = async (conn, from, to, { scopeUser = null, employeeIds = null
     // employed_days = working days of the month between joining and leaving, past or future.
     const s = { employed_days: 0, records: 0, hours: 0, working_days: 0, month_working_days: 0, present: 0, late: 0, half_day: 0, on_leave: 0, unpaid_leave: 0, absent: 0 };
     let unpaid = 0;
-    // Nobody recorded this day. Before the company started keeping attendance that means nothing.
+    const since = startOf(p);
+    // Nothing was recorded. Before attendance was kept for this person that means nothing.
     const missed = (d) => d < today && !!joined && !!since && d >= since;
     // One code per day for the calendar grid:
     // P present, L late, D half-day, V paid leave, U unpaid leave, A absent, H holiday, O day off, '' nothing yet.
@@ -240,12 +241,21 @@ const monthlySummary = async (conn, ym, opts) => {
   }));
 };
 
-/** First day that counts for absences: the configured date, else the first day anyone was recorded. */
+/**
+ * First day that counts for a person's absences: the date set by the administrator,
+ * else the first day anything was recorded for that person. So starting with the
+ * system in the middle of a month, or team by team, never creates absences.
+ */
 const attendanceStart = async (conn) => {
   const set = settings.get().attendance_start_date;
-  if (set) return String(set).slice(0, 10);
-  const r = await conn.query('SELECT MIN(date) AS d FROM attendance');
-  return r[0].d ? String(r[0].d).slice(0, 10) : null;
+  if (set) return () => String(set).slice(0, 10);
+  const first = new Map();
+  for (const r of await conn.query('SELECT user_id, employee_id, MIN(date) AS d FROM attendance GROUP BY user_id, employee_id')) {
+    for (const k of [r.employee_id && `e:${r.employee_id}`, r.user_id && `u:${r.user_id}`]) {
+      if (k && (!first.has(k) || String(r.d) < first.get(k))) first.set(k, String(r.d).slice(0, 10));
+    }
+  }
+  return (p) => [first.get(`e:${p.employee_id}`), first.get(`u:${p.user_id}`)].filter(Boolean).sort()[0] || null;
 };
 
 /** Everyone the caller manages, with what is known about one day. */

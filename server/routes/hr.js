@@ -35,7 +35,7 @@ router.put('/leave_requests/:id', writeLimiter, requirePerm('hr.leaves'), h(asyn
 }));
 router.post('/leave_requests/:id/decision', writeLimiter, requirePerm('hr.leaves.approve'), h(async (req, res) => {
   const status = String(req.body?.status || '').toUpperCase();
-  const out = await tx(conn => leave.decide(conn, req.user, req.params.id, status));
+  const out = await tx(conn => leave.decide(conn, req.user, req.params.id, status, req.body?.note));
   if (!out.unchanged) await logAudit(req.user.id, status, 'leave_requests', req.params.id);
   res.json({ success: true, ...out });
 }));

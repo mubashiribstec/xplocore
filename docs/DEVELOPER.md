@@ -91,7 +91,7 @@ server/
   config.js           environment variables, production hard-fail
   db.js               pool, query(), withTx(fn), waitForDb()
   migrate.js          runs server/migrations/NNN_*.js once each
-  migrations/         001_baseline, 002_authz_links_rules, 003_rename_xplocore, 004_audit_21, helpers
+  migrations/         001_baseline, 002_authz_links_rules, 003_rename_xplocore, 004_audit_21, 005_field_test, helpers
   schema.js           column whitelist + type coercion (cleanRow), rowOut, insertSql / updateSql
   settings.js         cached settings row; brandingView / memberView / adminView
   time.js             orgNow / orgToday (organisation time zone) + date-string maths
@@ -105,6 +105,7 @@ server/
   authz/scope.js      personScope / employeeScope SQL filters, assertPersonInScope
   services/           business rules, each function takes a transaction connection
     accounts.js         every write to a login, and login ↔ staff record sync
+    importer.js         spreadsheet headings, dates and amounts → our columns
     people.js           shifts, holidays, resolvePerson (account ↔ staff record)
     leave.js  attendance.js  payroll.js  inventory.js  notify.js
   routes/
@@ -215,7 +216,7 @@ one there and write it with `utcNow()`. Business "now" is `orgNow()` /
 
 ### Adding a migration
 
-Create `server/migrations/005_<name>.js` (next free number):
+Create `server/migrations/006_<name>.js` (next free number):
 
 ```js
 'use strict';
@@ -292,7 +293,7 @@ export. Dedicated routes use `requirePerm('key')` and, for HR data,
 
 Example: a **Vehicles** list with a driver and a registration expiry.
 
-**1. Migration** — `server/migrations/005_vehicles.js`
+**1. Migration** — `server/migrations/006_vehicles.js`
 
 ```js
 'use strict';
@@ -409,7 +410,7 @@ a thrown error rolls everything back.
 | --- | --- |
 | Which days count (shift working days minus holidays) | `listWorkingDays`, `isWorkingDay` in `people.js` |
 | Balance check, pending days reserved | `assertBalance`, `pendingDays` |
-| Default allowance when no row exists | `lockBalance` (uses `settings.default_leave_days`) |
+| Default allowance when no row exists | `defaultDays` (leave type, else `settings.default_leave_days`) |
 | Overlap rule | `assertNoOverlap` |
 | Allowed status changes | `TRANSITIONS` (`PENDING → APPROVED / REJECTED`, `APPROVED → CANCELLED`) |
 | Who may decide (not own leave unless admin, inside scope) | `decide` |
@@ -428,8 +429,8 @@ a thrown error rolls everything back.
 | Removal requests | `requestDelete`, `decideDelete` |
 | Absences, unpaid days, day codes (P L D V U A H O) | `summaryFor` (any period), `monthlySummary` |
 
-`unpaid_days = absent + unpaid_leave + half_day × 0.5` — the last line of
-`summaryFor`. Payroll uses that number.
+Unpaid days are added up in `summaryFor`: absent and unpaid-leave days, half days
+not covered by leave. `attendanceStart` decides from when a person can be absent. Payroll uses that number.
 
 ### Payroll — `payroll.js`
 
@@ -467,6 +468,11 @@ Amounts are always computed on the server; the client sends only
 
 Screens, the Staff Directory and imports all go through these functions. Never
 write to `users` from anywhere else.
+
+### Imports — `importer.js`
+
+To understand another heading, add it to `HEADINGS`; the first name of each column
+is the one used in the template.
 
 ### Reports — `routes/reports.js`
 
@@ -545,7 +551,7 @@ Read settings on the server with `settings.get()`; after writing use
 | Suite | File | Needs |
 | --- | --- | --- |
 | Backend logic | `tests/server/unit.test.js` | nothing |
-| API regression (security, leave, attendance, payroll, assets, backup…) | `tests/server/api.test.js`, `audit21.test.js` | MariaDB via `TEST_DB_*` |
+| API regression (security, leave, attendance, payroll, assets, backup…) | `tests/server/api.test.js`, `audit21.test.js`, `field.test.js` | MariaDB via `TEST_DB_*` |
 | Frontend helpers | `tests/src/lib.test.ts` | nothing |
 | Browser smoke | `tests/e2e/smoke.mjs` | running server, fresh DB, Playwright |
 

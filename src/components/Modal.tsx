@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef } from 'react';
+import { createPortal } from 'react-dom';
 
 interface ModalProps {
   title: string;
@@ -14,6 +15,28 @@ interface ModalProps {
 const WIDTH = { sm: 'sm:max-w-md', md: 'sm:max-w-2xl', lg: 'sm:max-w-4xl' };
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex="0"]';
 const stack: symbol[] = [];            // only the topmost dialog reacts to keys
+const closers = new Map<symbol, () => void>();
+
+/*
+ * The Back button (on phones: the gesture) closes the open dialog instead of
+ * leaving the page. An open dialog adds one history entry for the same address;
+ * going back from it closes the dialog. The entry stays when a dialog is closed
+ * normally, and is skipped without the user noticing.
+ */
+const marked = () => !!window.history.state?.dialog;
+let onMark = false, page = '';
+const mark = () => { if (!marked()) window.history.pushState({ dialog: true }, ''); onMark = true; page = window.location.href; };
+window.addEventListener('popstate', () => {
+  const left = onMark;
+  onMark = marked();
+  if (window.location.href !== page && !onMark) return;          // a real move to another screen
+  const top = stack[stack.length - 1];
+  if (top) {
+    if (stack.length > 1 || !closers.has(top)) mark();        // more dialogs below, or one that must be answered
+    closers.get(top)?.();
+  } else if (onMark || (left && !marked())) window.history.back();
+});
+window.addEventListener('hashchange', () => { onMark = marked(); });
 
 /**
  * Dialog shell: full height on phones, keeps keyboard focus inside, Escape
@@ -29,6 +52,8 @@ const Modal: React.FC<ModalProps> = ({ title, onClose, children, dismissable = t
   useEffect(() => {
     const me = Symbol('modal');
     stack.push(me);
+    if (dismissable) closers.set(me, () => latestClose.current());
+    mark();
     const previous = document.activeElement as HTMLElement | null;
     if (!panel.current?.contains(document.activeElement)) panel.current?.focus();
     const onKey = (e: KeyboardEvent) => {
@@ -46,12 +71,14 @@ const Modal: React.FC<ModalProps> = ({ title, onClose, children, dismissable = t
     return () => {
       document.removeEventListener('keydown', onKey);
       stack.splice(stack.indexOf(me), 1);
+      closers.delete(me);
       if (!stack.length) document.body.style.overflow = '';
       previous?.focus?.();
     };
   }, [dismissable]);
 
-  return (
+  // Drawn on top of the whole page, so no parent can clip it or cover it with the menu.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
       <div className="absolute inset-0 bg-slate-900/60" aria-hidden="true"></div>
       <div
@@ -66,7 +93,8 @@ const Modal: React.FC<ModalProps> = ({ title, onClose, children, dismissable = t
         </div>
         <div className="p-5 sm:p-6 overflow-y-auto custom-scrollbar">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

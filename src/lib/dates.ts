@@ -35,7 +35,8 @@ export const ymdLocal = (input: Date | string | null | undefined = new Date()): 
   const d = parseDate(input);
   return d ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` : '';
 };
-export const toYmd = ymdLocal;
+/** A stored date for a form field. Nothing stored stays empty (ymdLocal() without a value means today). */
+export const toYmd = (input: Date | string | null | undefined): string => (input ? ymdLocal(input) : '');
 export const todayYmd = () => ymdLocal(new Date());
 
 /** Local 'YYYY-MM-DD HH:MM:SS' (what the server stores for wall-clock times). */

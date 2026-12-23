@@ -1,4 +1,4 @@
-import { Announcement, AttendanceRecord, AttendanceSummary, AuditLogEntry, Department, EmployeeDocument, Holiday, HomeData, InventoryItem, LeaveBalance, LeaveRequest, LookupOption, Notification, PayrollPreview, PersonalBudget, ReportInfo, ReportResult, Role, SalaryHistory, Shift, SystemInfo, SystemSettings, User } from './types.ts';
+import { Announcement, AttendanceRecord, AttendanceSummary, AuditLogEntry, ContactDetails, DaySheetData, Department, EmployeeDocument, Holiday, HomeData, ImportResult, InventoryItem, LeaveBalance, LeaveRequest, LookupOption, Notification, PayrollPreview, PersonalBudget, ReportInfo, ReportResult, Role, SalaryHistory, Shift, SystemInfo, SystemSettings, User } from './types.ts';
 import type { Session } from './lib/permissions.ts';
 import { datetimeLocal } from './lib/dates.ts';
 
@@ -86,7 +86,8 @@ export const apiService = {
     lookupCache = null;
   },
   getSession(): Promise<Session> { return request('GET', 'me'); },
-  updateMe(patch: Partial<Pick<User, 'full_name' | 'email'>>): Promise<Session> { return request('POST', 'me', { body: patch }); },
+  updateMe(patch: Partial<Pick<User, 'full_name' | 'email'> & ContactDetails>): Promise<Session> { return request('POST', 'me', { body: patch }); },
+  getMyContact(): Promise<ContactDetails> { return request('GET', 'my/contact'); },
   async refreshToken() {
     const { token } = await request('POST', 'refresh');
     localStorage.setItem(TOKEN_KEY, token);
@@ -143,12 +144,13 @@ export const apiService = {
   post(path: string, data: any) { return request('POST', path, { body: data }); },
 
   async exportCsv(module: string) { saveBlob(await request<Blob>('GET', `${module}/export`, { blob: true }), `${module}_export.csv`); },
-  importSpreadsheet(module: string, source: string | File): Promise<{ inserted: number; created: number; updated: number; failed: number; errors: string[]; ignored_columns: string[] }> {
+  importSpreadsheet(module: string, source: string | File): Promise<ImportResult> {
     if (typeof source === 'string') return request('POST', `${enc(module)}/import`, { body: { csv: source } });
     const form = new FormData();
     form.append('file', source);
     return request('POST', `${enc(module)}/import`, { form });
   },
+  async downloadTemplate(module: string) { saveBlob(await request<Blob>('GET', `${enc(module)}/template`, { blob: true }), `${module}_template.xlsx`); },
   async downloadBackup() {
     saveBlob(await request<Blob>('GET', 'backup', { blob: true }), `xplocore-backup-${new Date().toISOString().slice(0, 10)}.json`);
   },
@@ -198,6 +200,10 @@ export const apiService = {
     return request('POST', 'attendance/check-out', { body: { client_time: datetimeLocal() } });
   },
   getAttendanceSummary(month: string): Promise<AttendanceSummary> { return request('GET', `attendance/summary${qs({ month })}`); },
+  getDaySheet(date: string): Promise<DaySheetData> { return request('GET', `attendance/day${qs({ date })}`); },
+  saveDaySheet(date: string, entries: { employee_id: string; status: string; check_in: string; check_out: string }[]): Promise<{ saved: number; errors: { employee_id: string; error: string }[] }> {
+    return request('POST', 'attendance/day', { body: { date, entries } });
+  },
   requestAttendanceDelete(attendance_id: string, reason: string) { return request('POST', 'attendance_delete_requests', { body: { attendance_id, reason } }); },
   decideAttendanceDelete(id: string, status: 'APPROVED' | 'REJECTED') {
     return request('POST', `attendance_delete_requests/${enc(id)}/decision`, { body: { status } });
@@ -207,8 +213,8 @@ export const apiService = {
   getLeaveRequests(): Promise<LeaveRequest[]> { return this.get('leave_requests'); },
   createLeave(l: Partial<LeaveRequest>): Promise<{ id: string; days: number }> { return request('POST', 'leave_requests', { body: l }); },
   updateLeave(id: string, l: Partial<LeaveRequest>): Promise<{ id: string; days: number }> { return request('PUT', `leave_requests/${enc(id)}`, { body: l }); },
-  decideLeave(id: string, status: 'APPROVED' | 'REJECTED' | 'CANCELLED') {
-    return request('POST', `leave_requests/${enc(id)}/decision`, { body: { status } });
+  decideLeave(id: string, status: 'APPROVED' | 'REJECTED' | 'CANCELLED', note?: string) {
+    return request('POST', `leave_requests/${enc(id)}/decision`, { body: { status, note } });
   },
   deleteLeaveRequest(id: string) { return this.del('leave_requests', id); },
   getLeaveBalances(identityId: string, year?: number, kind: 'user' | 'employee' = 'user'): Promise<LeaveBalance[]> {
@@ -230,6 +236,9 @@ export const apiService = {
   // ------------------------------------------------------------------ inventory
   getBudgets(): Promise<PersonalBudget[]> { return this.get('budgets'); },
   receiveItem(id: string, body: { location?: string; serial?: string } = {}) { return request('POST', `items/${enc(id)}/receive`, { body }); },
+  createItems(item: Partial<InventoryItem>, quantity: number, serials: string[]): Promise<{ ids: string[]; warning?: string }> {
+    return request('POST', 'items/batch', { body: { item, quantity, serials } });
+  },
   assignItem(id: string, body: { employee_id?: string; assignedTo?: string; department?: string; location?: string; note?: string }) {
     return request('POST', `items/${enc(id)}/assign`, { body });
   },

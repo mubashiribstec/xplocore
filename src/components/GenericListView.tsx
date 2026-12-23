@@ -1,8 +1,9 @@
 
-import { TableWrap, StatusBadge, statusText } from './ui.tsx';
+import { Button, TableWrap, StatusBadge, statusText } from './ui.tsx';
 import React, { useMemo, useState } from 'react';
 import { confirmDialog } from './Confirm.tsx';
 import toast from 'react-hot-toast';
+import ImportDialog from './ImportDialog.tsx';
 import { apiService } from '../api.ts';
 import { formatDate, formatDateTime } from '../lib/dates.ts';
 
@@ -104,29 +105,6 @@ const GenericListView: React.FC<GenericListViewProps> = ({
     }
   };
 
-  const handleImport = async (file: File) => {
-    if (!module) return;
-    setImporting(true);
-    try {
-      // Pass the File directly: the server handles both CSV text and .xlsx
-      // binary via the same endpoint. Small CSVs still go through as JSON
-      // when the caller chooses; we use multipart here because it works for
-      // both formats without extra logic.
-      const r = await apiService.importSpreadsheet(module, file);
-      if (r.failed > 0) {
-        toast(`${r.inserted} imported, ${r.failed} failed. ${(r.errors || []).slice(0, 3).join(' · ')}`, { icon: '⚠️', duration: 10000 });
-      } else {
-        toast.success(`${r.created} added, ${r.updated} updated`);
-      }
-      if (r.ignored_columns?.length) toast(`Ignored unknown columns: ${r.ignored_columns.join(', ')}`, { duration: 8000 });
-      onUpdate?.();
-    } catch (err: any) {
-      toast.error(err.message || 'Import failed');
-    } finally {
-      setImporting(false);
-    }
-  };
-
   const formatValue = (item: any, col: string, val: any) => {
     if (col === 'is_active') {
       const active = val !== false && val !== 0 && val !== '0';
@@ -171,6 +149,7 @@ const GenericListView: React.FC<GenericListViewProps> = ({
     if (col === 'status' || col === 'budget_status' || col === 'action') {
       return <StatusBadge status={String(val || '')} />;
     }
+    if (col === 'id') return <span className="whitespace-nowrap">{val}</span>;
     if (DATE_COLS.has(col)) return val ? formatDate(val) : '-';
     if (DATETIME_COLS.has(col)) return <span className="text-xs text-slate-500">{formatDateTime(val)}</span>;
     if (val === null || val === undefined || val === '') return '-';
@@ -179,6 +158,7 @@ const GenericListView: React.FC<GenericListViewProps> = ({
 
   return (
     <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden animate-fadeIn">
+      {importing && module && <ImportDialog module={module} title={`Import: ${title}`} onClose={() => setImporting(false)} onDone={() => onUpdate?.()} />}
       <div className="p-6 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between bg-white sticky top-0 z-10 gap-3">
         <div className="flex items-center gap-3">
             <div className="w-10 h-10 bg-primary-50 text-primary-600 rounded-xl flex items-center justify-center">
@@ -194,21 +174,10 @@ const GenericListView: React.FC<GenericListViewProps> = ({
               className="px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm w-40"
             />
             {module && canExport && (
-              <button type="button" onClick={handleExport} className="px-3 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold hover:bg-emerald-700 hover:text-white transition" title="Export CSV" aria-label="Export CSV">
-                <i className="fas fa-file-csv"></i>
-              </button>
+              <Button tone="secondary" icon="fa-file-csv" onClick={handleExport}>Export</Button>
             )}
             {module && canImport && (
-              <label className="px-3 py-2 bg-amber-50 text-amber-700 border border-amber-200 rounded-xl text-xs font-bold hover:bg-amber-100 transition cursor-pointer" title="Import CSV">
-                {importing ? <i className="fas fa-spinner animate-spin"></i> : <i className="fas fa-file-import"></i>}
-                <input
-                  type="file"
-                  accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
-                  disabled={importing}
-                  className="hidden"
-                  onChange={e => { const f = e.target.files?.[0]; if (f) handleImport(f); e.target.value = ''; }}
-                />
-              </label>
+              <Button tone="secondary" icon="fa-file-import" onClick={() => setImporting(true)}>Import</Button>
             )}
             {onAdd && (
               <button

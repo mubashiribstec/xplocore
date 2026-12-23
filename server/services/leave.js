@@ -192,7 +192,8 @@ const update = async (conn, user, id, body) => {
 const TRANSITIONS = { PENDING: ['APPROVED', 'REJECTED'], APPROVED: ['CANCELLED'], REJECTED: [], CANCELLED: [] };
 
 /** Approve / reject / cancel. Idempotent: repeating a decision changes nothing. */
-const decide = async (conn, user, id, status) => {
+const decide = async (conn, user, id, status, note) => {
+  const why = String(note || '').trim().slice(0, 255) || null;
   const cur = await loadForUpdate(conn, id);
   if (cur.status === status) return { id, status, unchanged: true };
   if (!(TRANSITIONS[cur.status] || []).includes(status)) throw bad(`A ${cur.status.toLowerCase()} request cannot be set to ${String(status).toLowerCase()}`);
@@ -211,11 +212,11 @@ const decide = async (conn, user, id, status) => {
   } else if (status === 'CANCELLED') {
     await moveUsed(conn, person, cur.leave_type, chargesOf(cur), -1);
   }
-  await conn.query('UPDATE leave_requests SET status = ?, decided_by = ?, decided_at = UTC_TIMESTAMP() WHERE id = ?', [status, user.id, id]);
+  await conn.query('UPDATE leave_requests SET status = ?, decided_by = ?, decided_at = UTC_TIMESTAMP(), decision_note = ? WHERE id = ?', [status, user.id, why, id]);
   if (person.user_id && person.user_id !== user.id) {
     await notify(conn, person.user_id, {
       sender: user.full_name, type: 'LEAVE',
-      message: `Your ${cur.leave_type.toLowerCase()} leave from ${String(cur.start_date).slice(0, 10)} to ${String(cur.end_date).slice(0, 10)} was ${status.toLowerCase()}.`
+      message: `Your ${cur.leave_type.toLowerCase()} leave from ${String(cur.start_date).slice(0, 10)} to ${String(cur.end_date).slice(0, 10)} was ${status.toLowerCase()}.${why ? ` Reason: ${why}` : ''}`
     });
   }
   return { id, status };

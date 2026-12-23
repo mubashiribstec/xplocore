@@ -25,6 +25,8 @@ const ManagementForm: React.FC<ManagementFormProps> = ({ type, onSubmit, initial
     name: initialData?.name || '', email: initialData?.email || '', department: initialData?.department || '',
     role: initialData?.role || '', joining_date: toYmd(initialData?.joining_date) || (editing ? '' : todayYmd()),
     is_active: initialData?.is_active !== false, team_lead_id: initialData?.team_lead_id || '', manager_id: initialData?.manager_id || '',
+    phone: initialData?.phone || '', national_id: initialData?.national_id || '', address: initialData?.address || '',
+    emergency_contact: initialData?.emergency_contact || '', bank_account: initialData?.bank_account || '', last_increment_date: toYmd(initialData?.last_increment_date),
     shift_id: initialData?.shift_id || '', leaving_date: toYmd(initialData?.leaving_date), leaving_reason: initialData?.leaving_reason || '',
     base_salary: String(initialData?.base_salary ?? ''), probation_months: String(initialData?.probation_months ?? 3)
   });
@@ -46,10 +48,12 @@ const ManagementForm: React.FC<ManagementFormProps> = ({ type, onSubmit, initial
       joining_date: emp.joining_date || null, is_active: emp.is_active,
       team_lead_id: emp.team_lead_id || null, manager_id: emp.manager_id || null, shift_id: emp.shift_id || null
     };
+    for (const k of ['phone', 'national_id', 'address', 'emergency_contact', 'bank_account'] as const) payload[k] = emp[k].trim() || null;
     if (editing) Object.assign(payload, { leaving_date: emp.leaving_date || null, leaving_reason: emp.leaving_reason.trim() || null });
     if (seeSalary) {
       payload.base_salary = Number(emp.base_salary) || 0;
       payload.probation_months = parseInt(emp.probation_months, 10) || 0;
+      payload.last_increment_date = emp.last_increment_date || null;
     }
     onSubmit(payload);
   };
@@ -125,9 +129,18 @@ const ManagementForm: React.FC<ManagementFormProps> = ({ type, onSubmit, initial
           <>
             <Field label="Base salary (monthly)"><input type="number" min={0} step="0.01" className={inputCls} value={emp.base_salary} onChange={e => setEmp({ ...emp, base_salary: e.target.value })} placeholder="0 = not set" /></Field>
             <Field label="Probation (months)"><input type="number" min={0} max={120} className={inputCls} value={emp.probation_months} onChange={e => setEmp({ ...emp, probation_months: e.target.value })} /></Field>
+            <Field label="Last increment" hint="The next yearly increment is due 12 months later"><input type="date" className={inputCls} value={emp.last_increment_date} onChange={e => setEmp({ ...emp, last_increment_date: e.target.value })} /></Field>
           </>
         )}
       </div>
+      <fieldset className="p-4 border border-slate-200 rounded-xl grid grid-cols-1 sm:grid-cols-2 gap-5">
+        <legend className="px-2 text-sm font-semibold text-slate-700">Contact and personal details</legend>
+        <Field label="Phone"><input type="tel" maxLength={50} className={inputCls} value={emp.phone} onChange={e => setEmp({ ...emp, phone: e.target.value })} /></Field>
+        <Field label="Emergency contact" hint="Name and phone number"><input maxLength={255} className={inputCls} value={emp.emergency_contact} onChange={e => setEmp({ ...emp, emergency_contact: e.target.value })} /></Field>
+        <Field label="National ID"><input maxLength={50} className={inputCls} value={emp.national_id} onChange={e => setEmp({ ...emp, national_id: e.target.value })} /></Field>
+        <Field label="Bank account" hint="Shown in the payroll report"><input maxLength={100} className={inputCls} value={emp.bank_account} onChange={e => setEmp({ ...emp, bank_account: e.target.value })} /></Field>
+        <Field label="Home address" className="sm:col-span-2"><input maxLength={255} className={inputCls} value={emp.address} onChange={e => setEmp({ ...emp, address: e.target.value })} /></Field>
+      </fieldset>
       {editing && (
         <fieldset className="p-4 border border-slate-200 rounded-xl grid grid-cols-1 sm:grid-cols-2 gap-5">
           <legend className="px-2 text-sm font-semibold text-slate-700">Leaving</legend>

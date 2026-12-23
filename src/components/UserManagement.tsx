@@ -8,7 +8,7 @@ import { todayYmd, toYmd, formatDate } from '../lib/dates.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
 import Modal from './Modal.tsx';
 import ResetLinkModal from './ResetLinkModal.tsx';
-import { Field, SubmitButton, inputCls, TableWrap } from './ui.tsx';
+import { Field, SubmitButton, inputCls, TableWrap, usePaged } from './ui.tsx';
 
 interface UserManagementProps {
   currentUser: User;
@@ -53,6 +53,8 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser, onChanged 
   }, []);
   useEffect(() => { load(); }, [load]);
 
+  /** Same rule as the server: only access I have myself, unless an administrator opened the role for HR. */
+  const mayGive = (r: Role) => currentUser.role === 'ADMIN' || (r.id !== 'ADMIN' && (!!r.delegable || (r.permissions || '').split(',').filter(Boolean).every(p => can(p.trim()))));
   const roleLabel = (id: string) => roles.find(r => r.id === id)?.label || id;
   const nameOf = (id?: string | null) => users.find(u => u.id === id)?.full_name || '';
   const unlinkedStaff = useMemo(() => employees.filter(e => !e.user_id && e.is_active !== false), [employees]);
@@ -61,6 +63,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser, onChanged 
     if (!q) return users;
     return users.filter(u => [u.full_name, u.username, u.department, u.role, u.email].some(v => String(v ?? '').toLowerCase().includes(q)));
   }, [users, search]);
+  const paged = usePaged(filtered);
 
   const openForm = (u?: User) => {
     setEditing(u || null);
@@ -116,8 +119,12 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser, onChanged 
 
   const linkStaff = (id: string) => {
     const emp = unlinkedStaff.find(x => x.id === id);
+    // Suggest a free username (first name, or first.last when taken).
+    const taken = new Set(users.map(u => u.username.toLowerCase()));
+    const parts = (emp?.name || '').toLowerCase().replace(/[^a-z\s]/g, '').split(/\s+/).filter(Boolean);
+    const username = [parts[0], parts.join('.')].find(u => u && u.length >= 3 && !taken.has(u)) || '';
     setF(prev => emp
-      ? { ...prev, employee_id: id, full_name: emp.name, email: emp.email || '', department: emp.department || '', designation: emp.role || '', joining_date: toYmd(emp.joining_date) || prev.joining_date }
+      ? { ...prev, username: prev.username || username, employee_id: id, full_name: emp.name, email: emp.email || '', department: emp.department || '', designation: emp.role || '', joining_date: toYmd(emp.joining_date) || prev.joining_date }
       : { ...prev, employee_id: '' });
   };
 
@@ -147,7 +154,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser, onChanged 
               <th className="px-6 py-4">Reports to</th><th className="px-6 py-4">Joined</th><th className="px-6 py-4">Status</th><th className="px-6 py-4 text-center">Actions</th>
             </tr></thead>
             <tbody className="divide-y divide-slate-50">
-              {filtered.map(u => (
+              {paged.rows.map(u => (
                 <tr key={u.id} className="hover:bg-slate-50">
                   <td className="px-6 py-4"><p className="font-bold text-slate-800">{u.full_name}{u.id === currentUser.id && <span className="ml-2 text-xs text-primary-600 font-bold">You</span>}</p><p className="text-xs text-slate-500">@{u.username}{u.email ? ` · ${u.email}` : ''}</p></td>
                   <td className="px-6 py-4"><span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 font-bold text-xs">{roleLabel(u.role)}</span></td>
@@ -171,6 +178,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser, onChanged 
             </tbody>
           </table>
         </TableWrap>
+        {paged.pager}
       </div>
 
       {open && (
@@ -194,7 +202,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ currentUser, onChanged 
               <Field label="Role" hint={roles.find(r => r.id === f.role)?.description}>
                 <select required className={inputCls} value={f.role} onChange={set('role')}>
                   {!roles.some(r => r.id === f.role) && <option value={f.role}>{f.role}</option>}
-                  {roles.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
+                  {roles.map(r => <option key={r.id} value={r.id} disabled={!mayGive(r) && r.id !== editing?.role}>{r.label}{mayGive(r) ? '' : ' (administrator only)'}</option>)}
                 </select>
               </Field>
               <Field label="Department">

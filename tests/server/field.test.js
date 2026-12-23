@@ -65,9 +65,9 @@ d('field test', () => {
   it('days before the company started keeping attendance are not absences', async () => {
     const today = time.orgToday(), y = time.addDays(today, -1);
     const row = async () => (await api('get', `/reports/attendance?from=${time.addDays(today, -10)}&to=${today}`, 'admin')).body.rows.find(r => r.name === 'Imran Shah');
-    expect((await row()).absent).toBe(0);                        // nobody was ever recorded
+    expect((await row()).absent).toBe(0);                        // never recorded
     await send('post', '/attendance', 'hr', { employee_id: ids.sanaEmp, date: y, status: 'PRESENT' }, 201);
-    expect((await row()).absent).toBeLessThanOrEqual(1);         // only yesterday can count now
+    expect((await row()).absent).toBe(0);                        // recording a colleague changes nothing for him
     await send('post', '/settings', 'admin', { attendance_start_date: time.addDays(today, -10) }, 200);
     expect((await row()).absent).toBeGreaterThan(4);
     await send('post', '/settings', 'admin', { attendance_start_date: '' }, 200);
@@ -94,6 +94,13 @@ d('field test', () => {
     await send('post', `/leave_requests/${r.id}/decision`, 'hr', { status: 'APPROVED' }, 200);
     const b = (await api('get', `/leave-balances/${ids.sana}?year=${mon.slice(0, 4)}`, 'hr')).body.find(x => x.leave_type === 'CASUAL');
     expect(b.used_days).toBe(0.5);
+  });
+  it('the employee learns why leave was rejected', async () => {
+    let mon = `${Number(time.orgToday().slice(0, 4)) + 1}-04-01`; while (time.dayOfWeek(mon) !== 1) mon = time.addDays(mon, 1);
+    const r = await send('post', '/leave_requests', 'sana', { start_date: mon, end_date: mon, leave_type: 'CASUAL', reason: 'x' }, 201);
+    await send('post', `/leave_requests/${r.id}/decision`, 'hr', { status: 'REJECTED', note: 'Audit week' }, 200);
+    expect((await api('get', '/leave_requests', 'sana')).body.find(l => l.id === r.id).decision_note).toBe('Audit week');
+    expect((await api('get', '/notifications', 'sana')).body[0].message).toContain('Audit week');
   });
   it('each leave type has its own allowance', async () => {
     const o = await one("SELECT id FROM lookup_options WHERE category = 'LEAVE_TYPE' AND value = 'SICK'");

@@ -5,6 +5,7 @@ import { apiService } from '../api.ts';
 import { can } from '../lib/permissions.ts';
 import { daysBetween, formatDate, formatDateTime, formatTime } from '../lib/dates.ts';
 import { Button, Card, EmptyState, StatusBadge, statusText } from './ui.tsx';
+import { askRejectReason } from './Confirm.tsx';
 import PageSkeleton from './Skeleton.tsx';
 
 const Row: React.FC<{ title: React.ReactNode; sub?: React.ReactNode; children?: React.ReactNode }> = ({ title, sub, children }) => (
@@ -67,7 +68,7 @@ const Home: React.FC<{ currentUser: User; settings: SystemSettings; onNavigate: 
               {approvals.leave?.map(l => (
                 <Row key={l.id} title={`${l.username} · ${statusText(l.leave_type)} leave`} sub={`${formatDate(l.start_date)} – ${formatDate(l.end_date)}, ${l.days} day${Number(l.days) === 1 ? '' : 's'}${l.reason ? ` · ${l.reason}` : ''}`}>
                   <Button size="sm" tone="success" disabled={!!busy} onClick={() => act(l.id, () => apiService.decideLeave(l.id, 'APPROVED'), 'Leave approved')}>Approve</Button>
-                  <Button size="sm" tone="secondary" disabled={!!busy} onClick={() => act(l.id, () => apiService.decideLeave(l.id, 'REJECTED'), 'Leave rejected')}>Reject</Button>
+                  <Button size="sm" tone="secondary" disabled={!!busy} onClick={async () => { const note = await askRejectReason(l.username); if (note !== null) act(l.id, () => apiService.decideLeave(l.id, 'REJECTED', note), 'Leave rejected'); }}>Reject</Button>
                 </Row>
               ))}
               {approvals.removals?.map(r => (

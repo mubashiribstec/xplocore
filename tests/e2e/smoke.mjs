@@ -139,11 +139,12 @@ try {
   await page.getByText('Direct Stock Entry').click();
   await page.getByPlaceholder('e.g. ThinkPad T14').fill('<img src=x onerror=alert(1)> Laptop');
   await page.getByRole('button', { name: 'Add to stock' }).click();
-  await toast(page, 'Saved successfully');
+  await toast(page, 'Saved');
   await page.getByTitle('Assign').first().click();
   await page.getByRole('dialog').locator('select').nth(1).selectOption({ index: 1 });
   await page.getByRole('button', { name: 'Assign asset' }).click();
-  await toast(page, 'Asset assigned');
+  await page.getByText('Print the handover form?').waitFor();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   check(await page.getByText('Assigned', { exact: true }).count() > 0, 'asset shows as assigned');
   await shot(page, 'x-asset-register');
   await page.getByTitle('Return to stock').first().click();
@@ -165,6 +166,25 @@ try {
   await page.getByRole('button', { name: 'Check In' }).click();
   await toast(page, 'Checked in at');
   await shot(page, 'x-attendance');
+
+  step('a whole team is recorded in one go');
+  await page.getByRole('button', { name: 'Day before' }).click();
+  await page.getByRole('button', { name: /Mark the rest present \(/ }).click().catch(() => {});       // nobody left on a day off
+  if (await page.getByRole('button', { name: /^Save \(/ }).count()) { await page.getByRole('button', { name: /^Save \(/ }).click(); await toast(page, 'Attendance saved for'); }
+  await a11y(page, 'day sheet');
+
+  step('an office spreadsheet is understood');
+  await openTab(page, 'employees');
+  await page.getByRole('button', { name: 'Import' }).click();
+  await page.getByRole('dialog').locator('input[type=file]').setInputFiles({ name: 'staff.csv', mimeType: 'text/csv', buffer: Buffer.from('Employee Name,Dept,Salary,Date of Joining\nImported Person,it,"42,000",17/06/2023\nWrong,IT,1,31/02/2024\n') });
+  await page.getByText('Correct these rows').waitFor();
+  check(await page.getByText('row added').count() === 1, 'one row imported, the wrong date is explained');
+  await a11y(page, 'import'); await shot(page, 'x-import');
+
+  step('Back closes a dialog and stays on the page');
+  await page.goBack();
+  await page.waitForTimeout(300);
+  check(await page.getByRole('dialog').count() === 0 && page.url().endsWith('employees'), 'Back closed the dialog only');
 
   step('payroll preview');
   await openTab(page, 'salaries');
@@ -250,10 +270,11 @@ try {
   const d = new Date(); d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7));
   const monday = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const dates = sp.getByRole('dialog').locator('input[type=date]');
-  await dates.nth(0).fill(monday); await dates.nth(1).fill(monday);
+  await dates.nth(0).fill(monday);
+  await sp.getByLabel('Only half of the day').check();
   await sp.getByRole('dialog').locator('textarea').fill('Family event');
   await sp.getByRole('button', { name: 'Submit request' }).click();
-  await toast(sp, 'Request submitted');
+  await toast(sp, 'half a day');
   await shot(sp, 'x-staff-leave');
   await sctx.close();
   };

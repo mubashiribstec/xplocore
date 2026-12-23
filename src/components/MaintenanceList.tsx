@@ -1,5 +1,5 @@
 
-import { TableWrap } from './ui.tsx';
+import { TableWrap, usePaged } from './ui.tsx';
 import React, { useMemo } from 'react';
 import { MaintenanceLog, InventoryItem } from '../types.ts';
 
@@ -18,6 +18,7 @@ const MaintenanceList: React.FC<MaintenanceProps> = ({
 }) => {
   const names = useMemo(() => new Map(items.map(i => [i.id, i.name])), [items]);
   const itemNameFor = (id: string) => names.get(id) || id;
+  const paged = usePaged(logs);
 
   return (
     <div className="space-y-6 animate-fadeIn">
@@ -66,7 +67,7 @@ const MaintenanceList: React.FC<MaintenanceProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-50">
-              {logs.map(log => (
+              {paged.rows.map(log => (
                 <tr key={log.id} className="hover:bg-slate-50 transition">
                   <td className="px-6 py-4 text-xs font-bold text-slate-800">{itemNameFor(log.itemId)}</td>
                   <td className="px-6 py-4 text-xs font-medium text-slate-600">{log.issueType}</td>
@@ -118,6 +119,7 @@ const MaintenanceList: React.FC<MaintenanceProps> = ({
             </tbody>
           </table>
         </TableWrap>
+        {paged.pager}
       </div>
     </div>
   );

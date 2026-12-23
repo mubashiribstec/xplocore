@@ -3,8 +3,9 @@ import React, { useEffect, useState } from 'react';
 import { confirmDialog } from './Confirm.tsx';
 import toast from 'react-hot-toast';
 import { apiService } from '../api.ts';
-import { LookupOption, LookupCategory, LOOKUP_CATEGORIES, THEME_COLORS } from '../types.ts';
+import { LookupOption, LookupCategory, LOOKUP_CATEGORIES } from '../types.ts';
 import Modal from './Modal.tsx';
+import { ColorPicker, Field, inputCls } from './ui.tsx';
 
 const CATEGORY_LABELS: Record<LookupCategory, string> = {
   LEAVE_TYPE: 'Leave types',
@@ -106,7 +107,7 @@ const LookupManager: React.FC<LookupManagerProps> = ({ isOpen, onClose, onChange
   if (!isOpen) return null;
 
   return (
-    <Modal title="Admin: dropdown options" onClose={onClose}>
+    <Modal title="Dropdown options" onClose={onClose}>
       {!editing ? (
         <div className="space-y-4">
           <label className="block space-y-1">
@@ -144,7 +145,7 @@ const LookupManager: React.FC<LookupManagerProps> = ({ isOpen, onClose, onChange
                       {o.label}
                       {!o.active && <span className="ml-2 text-xs font-bold text-slate-500">hidden</span>}
                     </p>
-                    <p className="text-xs text-slate-500 font-mono">{o.value} · order {o.sort_order}</p>
+                    <p className="text-xs text-slate-500 font-mono">{o.value}{o.default_days != null ? ` · ${o.default_days} days a year` : ''}</p>
                   </div>
                 </div>
                 <div className="flex gap-1 shrink-0">
@@ -192,17 +193,12 @@ const LookupManager: React.FC<LookupManagerProps> = ({ isOpen, onClose, onChange
               </button>
             </div>
           </div>
-          <div className="space-y-1">
-            <p className="text-xs font-bold text-slate-500">Color</p>
-            <div className="grid grid-cols-9 gap-2">
-              {THEME_COLORS.map(c => (
-                <button key={c} type="button" onClick={() => setEditing({ ...editing, color: c })}
-                  className={`h-9 rounded-xl border-2 bg-${c}-500 ${editing.color === c ? 'ring-2 ring-offset-2 ring-slate-400 border-white' : 'border-transparent opacity-60 hover:opacity-100'}`}>
-                  {editing.color === c && <i className="fas fa-check text-white text-xs"></i>}
-                </button>
-              ))}
-            </div>
-          </div>
+          {editing.category === 'LEAVE_TYPE' && editing.value !== 'UNPAID' && (
+            <Field label="Days per year" hint="Empty = the general number from Settings. People who already have an allowance for the year keep it.">
+              <input type="number" min={0} max={365} step="0.5" className={inputCls} value={editing.default_days ?? ''} onChange={e => setEditing({ ...editing, default_days: e.target.value === '' ? null : Number(e.target.value) })} />
+            </Field>
+          )}
+          <ColorPicker value={editing.color} onChange={c => setEditing({ ...editing, color: c })} />
           <div className="flex gap-3 pt-2">
             <button type="button" onClick={() => setEditing(null)} className="flex-1 py-3 bg-slate-100 text-slate-600 rounded-2xl font-bold">Cancel</button>
             <button type="submit" disabled={busy} className="flex-1 py-3 bg-primary-600 text-white rounded-xl font-bold disabled:opacity-50">

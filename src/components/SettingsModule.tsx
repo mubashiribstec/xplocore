@@ -2,9 +2,9 @@ import React, { useState } from 'react';
 import toast from 'react-hot-toast';
 import { SystemSettings } from '../types.ts';
 import { apiService } from '../api.ts';
-import { formatDate } from '../lib/dates.ts';
+import { formatDate, toYmd } from '../lib/dates.ts';
 import { confirmDialog, promptDialog } from './Confirm.tsx';
-import { Button, Card, ColorPicker, Field, FieldGroup, Tabs, inputCls } from './ui.tsx';
+import { Button, Card, ColorPicker, DaysPicker, Field, FieldGroup, Tabs, inputCls } from './ui.tsx';
 import HolidayManager from './HolidayManager.tsx';
 import ShiftManager from './ShiftManager.tsx';
 import LookupManager from './LookupManager.tsx';
@@ -32,7 +32,7 @@ const TABS: { value: Tab; label: string; icon: string }[] = [
 // Each tab saves only its own fields.
 const FIELDS: Partial<Record<Tab, (keyof SystemSettings)[]>> = {
   general: ['software_name', 'software_description', 'software_logo', 'primary_color', 'currency_symbol', 'timezone', 'id_prefix'],
-  work: ['working_hours_start', 'working_hours_end', 'min_checkout_hours', 'default_leave_days', 'pf_amount', 'pf_percent_of_base', 'pf_eligible_after_months', 'annual_increment_percent', 'default_probation_months'],
+  work: ['working_days', 'attendance_start_date', 'working_hours_start', 'working_hours_end', 'min_checkout_hours', 'default_leave_days', 'pf_amount', 'pf_percent_of_base', 'pf_eligible_after_months', 'annual_increment_percent', 'default_probation_months'],
   email: ['smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_password', 'smtp_from', 'public_url'],
   data: ['audit_retention_days', 'notification_retention_days']
 };
@@ -139,11 +139,13 @@ const SettingsModule: React.FC<SettingsModuleProps> = ({ settings, onUpdate }) =
           <Card>
             <h2 className="font-bold text-slate-800 mb-4">Working time and leave</h2>
             <div className={grid}>
+              <DaysPicker className="sm:col-span-2" label="Working days" hint="Used for everyone without their own shift" value={form.working_days || '1,2,3,4,5'} onChange={v => set({ working_days: v })} />
               <Field label="Work starts" hint="Used for everyone without their own shift"><input type="time" className={inputCls} {...text('working_hours_start')} /></Field>
               <Field label="Work ends"><input type="time" className={inputCls} {...text('working_hours_end')} /></Field>
               <Field label="Shortest time between check-in and check-out (hours)"><input step="0.25" {...number('min_checkout_hours')} /></Field>
-              <Field label="Leave days per year" hint="Default for each leave type"><input {...number('default_leave_days')} /></Field>
+              <Field label="Leave days per year" hint="For leave types without their own number (Lists & calendar → Dropdown options → Leave types)"><input {...number('default_leave_days')} /></Field>
             </div>
+            <Field label="Count absences from" className="mt-5 sm:w-1/2 sm:pr-2.5" hint="Earlier days without a record are not absences. Empty = from each person’s first record."><input type="date" className={inputCls} value={toYmd(form.attendance_start_date)} onChange={e => set({ attendance_start_date: e.target.value })} /></Field>
             <h2 className="font-bold text-slate-800 mb-4 mt-8">Payroll</h2>
             <div className={grid}>
               <Field label="Provident fund: fixed amount per month"><input {...number('pf_amount')} /></Field>

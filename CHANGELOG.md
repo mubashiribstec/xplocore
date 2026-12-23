@@ -1,5 +1,34 @@
 # Changelog
 
+## 2.2.0
+
+Tested like a real office: owner, HR, accountant, manager, storekeeper and staff
+worked through a month on computers and phones, including month-end. This release
+fixes what slowed them down. The database is upgraded automatically at start.
+
+### Easier
+- **Imports** accept your own staff or asset list: usual headings, `15/07/2022`,
+  `145,000`. The result explains every row; existing people are skipped. HR can
+  import staff, a template is available.
+- **Attendance by day**: see the whole team and record everybody at once.
+- **Working days** of the company are a setting (six-day week).
+- **Half-day leave**, days per year for each leave type, a reason when rejecting.
+- **Quantity** for identical assets, *Receive all*, printed handover form and gate pass.
+- Phone, national ID, bank account, address and emergency contact of staff; the
+  payroll report shows the bank account.
+- HR reaches holidays and shifts from Attendance. An administrator can let HR give
+  chosen roles, such as Manager.
+- The Back button closes an open window instead of leaving the page.
+
+### Fixed
+- Starting in the middle of a month no longer marks everybody absent for the days
+  before, which payroll would then have deducted.
+- New assets no longer get today as their warranty end, with a false alert.
+- The asset register and other long lists are shown in pages; with 3,000 assets the
+  register opens in under half a second instead of 1.6.
+- Large windows no longer slide under the menu; payroll fits a laptop screen; at
+  most three messages are shown at a time.
+
 ## 2.1.0
 
 A second full audit. The database is upgraded automatically at start; take a

@@ -125,7 +125,6 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ currentUser, settings, onRe
     unpaid: rows.filter(r => !r.paid).length,
     paid: rows.filter(r => r.paid).reduce((a, r) => a + Number(r.paid!.amount_paid || 0), 0)
   }), [rows]);
-  const pfPct = Number(settings.pf_percent_of_base || 0);
 
   return (
     <div className="space-y-8 animate-fadeIn">
@@ -141,11 +140,11 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ currentUser, settings, onRe
 
       {tab === 'payouts' ? (
         <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-          <div className="p-6 sm:p-8 border-b border-slate-50 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="p-5 border-b border-slate-50 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div>
               <h3 className="text-xl font-bold text-slate-800 poppins">Payroll — {monthLabel(month)}</h3>
               <p className="text-xs font-bold text-slate-500 mt-1">
-                PF after {settings.pf_eligible_after_months ?? 3} month(s) and probation · {pfPct > 0 ? `${pfPct}% of base` : `${fmt(settings.pf_amount ?? 0)} flat`} · {totals.unpaid} unpaid · {fmt(totals.paid)} paid
+                {totals.unpaid} unpaid · {fmt(totals.paid)} paid
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
@@ -159,9 +158,9 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ currentUser, settings, onRe
             <table className="w-full text-left">
               <thead>
                 <tr className="bg-slate-50 text-slate-500 text-xs font-bold">
-                  <th className="px-6 py-5">Employee</th><th className="px-6 py-5">Attendance</th><th className="px-6 py-5 text-right">Base</th>
-                  <th className="px-6 py-5 text-right">PF</th><th className="px-6 py-5 text-center">Bonus / Deduction</th>
-                  <th className="px-6 py-5 text-right">Net</th><th className="px-6 py-5 text-center">Action</th>
+                  <th className="px-3 py-3">Name</th><th className="px-3 py-3">Attendance</th><th className="px-3 py-3 text-right">Base</th>
+                  <th className="px-3 py-3 text-right">Prov. fund</th><th className="px-3 py-3 text-center">Bonus / Deduction</th>
+                  <th className="px-3 py-3 text-right">Net</th><th className="px-3 py-3 text-center">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
@@ -170,37 +169,37 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ currentUser, settings, onRe
                   const net = r.paid ? Number(r.paid.amount_paid) : netOf(r);
                   return (
                     <tr key={r.employee_id} className="hover:bg-slate-50/50 transition">
-                      <td className="px-6 py-4">
+                      <td className="px-3 py-3 min-w-44">
                         <p className="text-sm font-bold text-slate-800 flex flex-wrap items-center gap-2">
                           {r.name}
                           {r.paid && <span className="bg-emerald-50 text-emerald-700 text-xs font-bold px-1.5 py-0.5 rounded-md border border-emerald-200">Paid</span>}
                           {r.on_probation && <span className="bg-slate-100 text-slate-500 text-xs font-bold px-1.5 py-0.5 rounded-md">Probation</span>}
                           {r.increment_due && <span className="bg-amber-50 text-amber-700 text-xs font-bold px-1.5 py-0.5 rounded-md border border-amber-200">Increment due</span>}
                         </p>
-                        <p className="text-xs text-slate-500">{r.department || '—'} · joined {formatDate(r.joining_date, 'n/a')}</p>
+                        <p className="text-xs text-slate-500">{r.department || '—'}</p>
                       </td>
-                      <td className="px-6 py-4 text-xs text-slate-500 whitespace-nowrap">
+                      <td className="px-3 py-3 text-xs text-slate-500 whitespace-nowrap">
                         {a.present}/{a.working_days} days{a.late ? ` · ${a.late} late` : ''}
                         {r.no_attendance && <span className="block font-bold text-amber-700">No attendance recorded</span>}
                         {r.earned_base !== r.base_salary && <span className="block font-bold text-primary-700">Employed {r.employed_days} of {a.working_days} days</span>}
                         {r.unpaid_days > 0 && <span className="block font-bold text-rose-700">{r.unpaid_days} unpaid day(s){a.absent ? ` (${a.absent} absent)` : ''}</span>}
                       </td>
-                      <td className="px-6 py-4 text-sm font-bold text-right whitespace-nowrap">
+                      <td className="px-3 py-3 text-sm font-bold text-right whitespace-nowrap">
                         {r.salary_missing ? <span className="text-rose-700 text-xs">Not set</span> : <span className="text-slate-600">{fmt(r.earned_base)}{r.earned_base !== r.base_salary && <span className="block text-xs font-medium text-slate-500">of {fmt(r.base_salary)}</span>}</span>}
                       </td>
-                      <td className="px-6 py-4 text-sm font-bold text-rose-700 text-right whitespace-nowrap">{(r.paid ? Number(r.paid.pf_deduction) : r.pf_deduction) > 0 ? `- ${fmt(r.paid ? r.paid.pf_deduction : r.pf_deduction)}` : '—'}</td>
-                      <td className="px-6 py-3">
+                      <td className="px-3 py-3 text-sm font-bold text-rose-700 text-right whitespace-nowrap">{(r.paid ? Number(r.paid.pf_deduction) : r.pf_deduction) > 0 ? `- ${fmt(r.paid ? r.paid.pf_deduction : r.pf_deduction)}` : '—'}</td>
+                      <td className="px-3 py-3">
                         {r.paid ? (
                           <p className="text-xs text-center text-slate-500">+{fmt(r.paid.bonus)} / -{fmt(r.paid.deduction || 0)}</p>
                         ) : (
                           <div className="flex items-center justify-center gap-2">
-                            <input type="number" min={0} step="0.01" placeholder="bonus" aria-label={`Bonus for ${r.name}`} value={adj(r.employee_id).bonus} onChange={e => setAdj(r.employee_id, { bonus: e.target.value })} className="w-24 px-2 py-1.5 bg-emerald-50/40 border border-emerald-100 rounded text-xs text-emerald-700 font-bold outline-none focus:ring-1 focus:ring-emerald-400" />
-                            <input type="number" min={0} step="0.01" placeholder="deduct" aria-label={`Deduction for ${r.name}`} title={r.suggested_deduction > 0 ? `Suggested: ${fmt(r.suggested_deduction)} for ${r.unpaid_days} unpaid day(s)` : undefined} value={adj(r.employee_id).deduction} onChange={e => setAdj(r.employee_id, { deduction: e.target.value })} className="w-24 px-2 py-1.5 bg-rose-50/40 border border-rose-100 rounded text-xs text-rose-700 font-bold outline-none focus:ring-1 focus:ring-rose-400" />
+                            <input type="number" min={0} step="0.01" placeholder="bonus" aria-label={`Bonus for ${r.name}`} value={adj(r.employee_id).bonus} onChange={e => setAdj(r.employee_id, { bonus: e.target.value })} className="w-20 px-2 py-1.5 bg-emerald-50/40 border border-emerald-100 rounded text-xs text-emerald-700 font-bold outline-none focus:ring-1 focus:ring-emerald-400" />
+                            <input type="number" min={0} step="0.01" placeholder="deduct" aria-label={`Deduction for ${r.name}`} title={r.suggested_deduction > 0 ? `Suggested: ${fmt(r.suggested_deduction)} for ${r.unpaid_days} unpaid day(s)` : undefined} value={adj(r.employee_id).deduction} onChange={e => setAdj(r.employee_id, { deduction: e.target.value })} className="w-20 px-2 py-1.5 bg-rose-50/40 border border-rose-100 rounded text-xs text-rose-700 font-bold outline-none focus:ring-1 focus:ring-rose-400" />
                           </div>
                         )}
                       </td>
-                      <td className={`px-6 py-4 text-sm font-bold text-right whitespace-nowrap ${net < 0 ? 'text-rose-700' : 'text-primary-600'}`}>{r.salary_missing && !r.paid ? '—' : fmt(net)}</td>
-                      <td className="px-6 py-4">
+                      <td className={`px-3 py-3 text-sm font-bold text-right whitespace-nowrap ${net < 0 ? 'text-rose-700' : 'text-primary-600'}`}>{r.salary_missing && !r.paid ? '—' : fmt(net)}</td>
+                      <td className="px-3 py-3">
                         <div className="flex justify-center gap-2">
                           {r.paid ? (
                             <button type="button" onClick={() => printSlip(r.paid!)} className="px-3 py-1.5 bg-slate-50 text-slate-600 rounded-lg text-xs font-bold border border-slate-200 hover:bg-slate-100"><i className="fas fa-print mr-1"></i>Slip</button>
@@ -226,7 +225,7 @@ const SalaryModule: React.FC<SalaryModuleProps> = ({ currentUser, settings, onRe
         </div>
       ) : (
         <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-          <div className="p-6 sm:p-8 border-b border-slate-50 flex items-center justify-between">
+          <div className="p-5 border-b border-slate-50 flex items-center justify-between">
             <h3 className="text-xl font-bold text-slate-800 poppins">Payslip history</h3>
             <button type="button" onClick={() => apiService.exportCsv('salary_history').catch(e => toast.error(e.message))} className="px-4 py-2.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-700 hover:text-white border border-emerald-200 rounded-xl text-sm font-bold transition"><i className="fas fa-file-csv mr-2"></i>Export CSV</button>
           </div>

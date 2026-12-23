@@ -3,18 +3,16 @@ import React, { useEffect, useState } from 'react';
 import { confirmDialog } from './Confirm.tsx';
 import toast from 'react-hot-toast';
 import { apiService } from '../api.ts';
-import { Shift, THEME_COLORS } from '../types.ts';
+import { Shift } from '../types.ts';
 import Modal from './Modal.tsx';
+import { ColorPicker, DaysPicker, dayNames } from './ui.tsx';
 
 interface ShiftManagerProps {
   isOpen: boolean;
   onClose: () => void;
-  onChanged: () => void;
+  onChanged?: () => void;
 }
 
-// Day numbers as the server uses them: 0 = Sunday … 6 = Saturday.
-const DAYS: [number, string][] = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
-const dayNames = (csv: string) => { const on = csv.split(',').filter(Boolean).map(Number); return DAYS.filter(([n]) => on.includes(n)).map(([, l]) => l).join(' '); };
 
 const emptyForm = (): Omit<Shift, 'id'> & { id?: string } => ({
   label: '',
@@ -47,7 +45,7 @@ const ShiftManager: React.FC<ShiftManagerProps> = ({ isOpen, onClose, onChanged 
       toast.success(editing.id ? 'Shift updated' : 'Shift created');
       setEditing(null);
       await load();
-      onChanged();
+      onChanged?.();
     } catch (err: any) { toast.error(err.message || 'Save failed'); }
     finally { setBusy(false); }
   };
@@ -58,16 +56,10 @@ const ShiftManager: React.FC<ShiftManagerProps> = ({ isOpen, onClose, onChanged 
       await apiService.genericDelete('shifts', s.id);
       toast.success('Shift deleted');
       await load();
-      onChanged();
+      onChanged?.();
     } catch (err: any) { toast.error(err.message || 'Delete failed'); }
   };
 
-  const toggleDay = (dayNum: number) => {
-    if (!editing) return;
-    const days = new Set(editing.working_days.split(',').filter(Boolean).map(Number));
-    days.has(dayNum) ? days.delete(dayNum) : days.add(dayNum);
-    setEditing({ ...editing, working_days: Array.from(days).sort().join(',') });
-  };
 
   if (!isOpen) return null;
 
@@ -95,7 +87,7 @@ const ShiftManager: React.FC<ShiftManagerProps> = ({ isOpen, onClose, onChanged 
                     {s.label}
                   </p>
                   <p className="text-xs text-slate-500 font-bold">
-                    {s.start_time}–{s.end_time} · +{s.grace_minutes}m grace · {dayNames(s.working_days || '')}
+                    {s.start_time}–{s.end_time} · {s.grace_minutes} min grace · {dayNames(s.working_days || '')}
                   </p>
                 </div>
                 <div className="flex gap-1">
@@ -130,31 +122,8 @@ const ShiftManager: React.FC<ShiftManagerProps> = ({ isOpen, onClose, onChanged 
               <input required type="number" min={0} value={editing.grace_minutes} onChange={e => setEditing({ ...editing, grace_minutes: Number(e.target.value) })} className="w-full px-3 py-3 bg-white border border-slate-300 rounded-xl font-bold" />
             </label>
           </div>
-          <div className="space-y-1">
-            <p className="text-xs font-bold text-slate-500">Working days</p>
-            <div className="grid grid-cols-7 gap-1">
-              {DAYS.map(([n, d]) => {
-                const active = editing.working_days.split(',').filter(Boolean).map(Number).includes(n);
-                return (
-                  <button key={d} type="button" onClick={() => toggleDay(n)}
-                    className={`py-2 rounded-lg text-xs font-bold transition ${active ? 'bg-primary-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
-                    {d}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <div className="space-y-1">
-            <p className="text-xs font-bold text-slate-500">Color</p>
-            <div className="grid grid-cols-9 gap-2">
-              {THEME_COLORS.map(c => (
-                <button key={c} type="button" onClick={() => setEditing({ ...editing, color: c })}
-                  className={`h-9 rounded-xl border-2 bg-${c}-500 ${editing.color === c ? 'ring-2 ring-offset-2 ring-slate-400 border-white' : 'border-transparent opacity-60 hover:opacity-100'}`}>
-                  {editing.color === c && <i className="fas fa-check text-white text-xs"></i>}
-                </button>
-              ))}
-            </div>
-          </div>
+          <DaysPicker label="Working days" value={editing.working_days} onChange={v => setEditing({ ...editing, working_days: v })} />
+          <ColorPicker value={editing.color} onChange={c => setEditing({ ...editing, color: c })} />
           <div className="flex gap-3 pt-2">
             <button type="button" onClick={() => setEditing(null)} className="flex-1 py-3 bg-slate-100 text-slate-600 rounded-2xl font-bold">Cancel</button>
             <button type="submit" disabled={busy} className="flex-1 py-3 bg-primary-600 text-white rounded-xl font-bold disabled:opacity-50">

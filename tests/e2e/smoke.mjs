@@ -24,6 +24,7 @@ const step = (msg) => console.log(`  • ${msg}`);
 const check = (cond, msg) => { if (!cond) { problems.push(msg); console.log(`  ✗ ${msg}`); } else console.log(`  ✓ ${msg}`); };
 
 const watch = (page, who) => {
+  track(page);
   page.on('pageerror', e => problems.push(`[${who}] page error: ${e.message}`));
   page.on('console', m => {
     const t = m.text();
@@ -61,10 +62,25 @@ const signIn = async (page, user, pw) => {
   await page.getByRole('button', { name: 'Sign in' }).click();
 };
 const HOME = /^Good (morning|afternoon|evening)/;
+/** Wait until requests are answered and the screen has stopped changing. ('networkidle' only works for the first load.) */
+const inFlight = new WeakMap();
+const track = (page) => {
+  inFlight.set(page, 0);
+  const add = n => () => inFlight.set(page, inFlight.get(page) + n);
+  page.on('request', add(1)); page.on('requestfinished', add(-1)); page.on('requestfailed', add(-1));
+};
+const settled = async (page) => {
+  let last = '', calm = 0;
+  for (let i = 0; i < 100 && calm < 3; i++) {
+    await page.waitForTimeout(100);
+    const now = await page.evaluate(() => `${document.querySelectorAll('*').length}|${document.querySelectorAll('button:disabled').length}|${document.querySelectorAll('main .animate-pulse, main .animate-spin').length}`);
+    calm = now === last && now.endsWith('|0') && inFlight.get(page) <= 0 ? calm + 1 : 0;
+    last = now;
+  }
+};
 const openTab = async (page, id) => {
   await page.evaluate(t => { window.location.hash = `/${t}`; }, id);
-  await page.waitForLoadState('networkidle');
-  await page.waitForTimeout(350);
+  await settled(page);
 };
 const toast = (page, text) => page.getByText(text, { exact: false }).first().waitFor({ timeout: 8000 });
 
@@ -171,6 +187,7 @@ try {
   await page.getByRole('button', { name: 'Day before' }).click();
   await page.getByRole('button', { name: /Mark the rest present \(/ }).click().catch(() => {});       // nobody left on a day off
   if (await page.getByRole('button', { name: /^Save \(/ }).count()) { await page.getByRole('button', { name: /^Save \(/ }).click(); await toast(page, 'Attendance saved for'); }
+  await settled(page);
   await a11y(page, 'day sheet');
 
   step('an office spreadsheet is understood');

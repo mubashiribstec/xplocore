@@ -3,7 +3,7 @@ const { bad, forbidden, conflict } = require('../http');
 const { ALL_PERMISSIONS, LABELS, SCOPES, ASSET_SCOPES, expand } = require('../authz/permissions');
 const { bumpRoleCache, bumpUserCache, jsonList } = require('../auth/middleware');
 const { THEME_COLORS } = require('../constants');
-const { utcNow } = require('../time');
+const { utcNow, orgToday } = require('../time');
 const custom = require('./custom');
 const { notifyAudience } = require('./notify');
 
@@ -184,7 +184,15 @@ const holidays = {
     if ('label' in data && !filled(data.label)) throw bad('Holiday name is required');
   },
   async beforeCreate(conn, req, data) { await this.check(conn, { date: '', label: '', ...data }, ''); },
-  async beforeUpdate(conn, req, data, cur) { await this.check(conn, data, cur.id); }
+  async beforeUpdate(conn, req, data, cur) { await this.check(conn, data, cur.id); },
+  /** Leave that was already requested or approved takes one day more or less from now on. */
+  async recount(conn, ...rows) {
+    const dates = rows.flatMap(r => { const d = String(r.date).slice(0, 10), y = Number(orgToday().slice(0, 4)); return r.recurring ? [d, `${y}${d.slice(4)}`, `${y + 1}${d.slice(4)}`] : [d]; });
+    return { leave_changed: await require('./leave').recountAround(conn, dates) };
+  },
+  async afterCreate(conn, req, row) { return this.recount(conn, row); },
+  async afterUpdate(conn, req, row, cur) { return this.recount(conn, row, cur); },
+  async afterDelete(conn, req, cur) { return this.recount(conn, cur); }
 };
 
 // ------------------------------------------------------------------ dropdown lists

@@ -77,8 +77,10 @@ module.exports = {
       ['kind', `${V(10)} DEFAULT 'REMOVE'`], ['employee_id', V(50)], ['date', 'DATE'], ['check_in', 'DATETIME'], ['check_out', 'DATETIME'],
       ['decision_note', V(255)], ['decided_at', 'DATETIME']
     ]);
-    await addColumns(conn, 'leave_balances', [['carried_days', 'DECIMAL(5,1) DEFAULT 0']]);
-    await addColumns(conn, 'lookup_options', [['carry_forward_max', 'DECIMAL(5,1)']]);
+    // Empty = follow the rules (allowance of the type, days carried over); a number was set by hand.
+    await addColumns(conn, 'leave_balances', [['carried_days', 'DECIMAL(5,1)']]);
+    await conn.query('ALTER TABLE leave_balances MODIFY total_days DECIMAL(6,1) NULL DEFAULT NULL');
+    await addColumns(conn, 'lookup_options', [['carry_forward_max', 'DECIMAL(5,1)'], ['notice_days', 'INT']]);
     await addColumns(conn, 'leave_requests', [['first_approved_by', V(50)], ['first_approved_at', 'DATETIME']]);
 
     // --- Payroll --------------------------------------------------------------------
@@ -98,8 +100,16 @@ module.exports = {
     await addColumns(conn, 'salary_history', [
       ['month', V(7)], ['breakdown', 'TEXT'], ['overtime_hours', 'DECIMAL(7,1) DEFAULT 0'], ['overtime_pay', `${MONEY} DEFAULT 0`],
       ['allowances', `${MONEY} DEFAULT 0`], ['other_deductions', `${MONEY} DEFAULT 0`], ['loan_deduction', `${MONEY} DEFAULT 0`],
-      ['rounding', 'DECIMAL(10,2) DEFAULT 0'], ['payment_method', V(50)], ['payment_ref', V(100)]
+      ['rounding', 'DECIMAL(10,2) DEFAULT 0'], ['payment_method', V(50)], ['payment_ref', V(100)],
+      // Last day whose attendance is part of the payslip.
+      ['counted_to', 'DATE']
     ]);
+    // What someone earns from which month on. '0000-00' = from the beginning.
+    await ensureTable(conn, 'salary_rates', [
+      ['id', `${V(70)} PRIMARY KEY`], ['employee_id', `${V(50)} NOT NULL`], ['from_month', `${V(7)} NOT NULL`], ['base_salary', `${MONEY} NOT NULL`],
+      ['reason', V(255)], ['created_by', V(50)], ['created_at', 'DATETIME']
+    ]);
+    await ensureIndex(conn, 'salary_rates', 'idx_salary_rates_employee', 'employee_id, from_month');
     await ensureIndex(conn, 'salary_history', 'idx_salary_history_ym', 'month');
     await ensureTable(conn, 'loans', [
       ['id', `${V(50)} PRIMARY KEY`], ['employee_id', V(50)], ['employee_name', V(100)], ['kind', `${V(20)} DEFAULT 'ADVANCE'`],
@@ -113,6 +123,9 @@ module.exports = {
       ['method', V(20)], ['note', V(255)], ['paid_at', 'DATETIME'], ['recorded_by', V(50)]
     ]);
     await ensureIndex(conn, 'loan_payments', 'idx_loan_payments_loan', 'loan_id');
+
+    // What was already sent or done once (reminders, daily jobs).
+    await ensureTable(conn, 'reminders', [['id', `${V(150)} PRIMARY KEY`], ['sent_at', 'DATETIME']]);
 
     // --- Documents and announcements ---------------------------------------------------
     await addColumns(conn, 'employee_documents', [['title', V(150)], ['expires_on', 'DATE']]);
@@ -164,6 +177,9 @@ module.exports = {
       const after = Array.from(set).join(',');
       if (after !== before) await conn.query('UPDATE roles SET permissions = ? WHERE id = ?', [after, r.id]);
     }
+    // Allowances equal to the general one were never set by hand: let them follow the rule.
+    await conn.query(`UPDATE leave_balances b JOIN lookup_options o ON o.category = 'LEAVE_TYPE' AND o.value = b.leave_type
+      SET b.total_days = NULL WHERE b.total_days = COALESCE(o.default_days, (SELECT default_leave_days FROM settings LIMIT 1), 20)`);
     await conn.query('UPDATE users SET password_changed_at = UTC_TIMESTAMP() WHERE password_changed_at IS NULL');
     await conn.query("UPDATE salary_history SET month = DATE_FORMAT(STR_TO_DATE(CONCAT('1 ', month_year), '%e %M %Y'), '%Y-%m') WHERE month IS NULL AND month_year IS NOT NULL");
     // A person who was renamed kept the old name on their assets and records.

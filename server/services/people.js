@@ -3,12 +3,15 @@ const settings = require('../settings');
 const { bad } = require('../http');
 const { dayOfWeek } = require('../time');
 
+/** The leave type without an allowance; those days are not paid. */
+const UNPAID = 'UNPAID';
+
 const parseDays = (s) => new Set(String(s || '1,2,3,4,5').split(',').map(Number).map(n => (n === 7 ? 0 : n)).filter(n => n >= 0 && n <= 6));
 const hm = (s) => { const [h, m] = String(s || '00:00').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
 
 const defaultShift = () => {
   const s = settings.get();
-  return { start: hm(s.working_hours_start || '09:00'), end: hm(s.working_hours_end || '17:00'), grace: 15, days: parseDays(s.working_days) };
+  return { start: hm(s.working_hours_start || '09:00'), end: hm(s.working_hours_end || '17:00'), grace: Number(s.grace_minutes ?? 15), days: parseDays(s.working_days) };
 };
 
 /** Map of shift id -> shift, loaded once per request that needs it. */
@@ -43,10 +46,10 @@ const isWorkingDay = (ymd, shift, holidays) => shift.days.has(dayOfWeek(ymd)) &&
 const resolvePerson = async (conn, { user_id = null, employee_id = null }) => {
   let user = null, emp = null;
   if (user_id) user = (await conn.query('SELECT id, full_name, department, shift_id, joining_date, is_active FROM users WHERE id = ?', [user_id]))[0] || null;
-  if (employee_id) emp = (await conn.query('SELECT id, user_id, name, department, joining_date, is_active, shift_id FROM employees WHERE id = ?', [employee_id]))[0] || null;
+  if (employee_id) emp = (await conn.query('SELECT id, user_id, name, department, joining_date, leaving_date, is_active, shift_id FROM employees WHERE id = ?', [employee_id]))[0] || null;
   if (user_id && !user) throw bad('User not found');
   if (employee_id && !emp) throw bad('Staff record not found');
-  if (user && !emp) emp = (await conn.query('SELECT id, user_id, name, department, joining_date, is_active, shift_id FROM employees WHERE user_id = ? LIMIT 1', [user.id]))[0] || null;
+  if (user && !emp) emp = (await conn.query('SELECT id, user_id, name, department, joining_date, leaving_date, is_active, shift_id FROM employees WHERE user_id = ? LIMIT 1', [user.id]))[0] || null;
   if (emp && !user && emp.user_id) user = (await conn.query('SELECT id, full_name, department, shift_id, joining_date, is_active FROM users WHERE id = ?', [emp.user_id]))[0] || null;
   if (!user && !emp) throw bad('A user or staff record is required');
   return {
@@ -55,7 +58,8 @@ const resolvePerson = async (conn, { user_id = null, employee_id = null }) => {
     name: user?.full_name || emp?.name || '',
     department: user?.department || emp?.department || null,
     shift_id: user?.shift_id || emp?.shift_id || null,
-    joining_date: (emp?.joining_date || user?.joining_date || null),
+    joining_date: String(emp?.joining_date || user?.joining_date || '').slice(0, 10) || null,
+    leaving_date: String(emp?.leaving_date || '').slice(0, 10) || null,
     is_active: !!(user ? user.is_active : emp.is_active)
   };
 };
@@ -75,4 +79,4 @@ const personWhere = (p, alias = '') => {
   return { sql: `(${parts.join(' OR ')})`, params };
 };
 
-module.exports = { hm, loadShifts, shiftOf, defaultShift, loadHolidays, isWorkingDay, resolvePerson, lockPerson, personWhere };
+module.exports = { UNPAID, hm, loadShifts, shiftOf, defaultShift, loadHolidays, isWorkingDay, resolvePerson, lockPerson, personWhere };

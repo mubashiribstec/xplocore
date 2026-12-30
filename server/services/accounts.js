@@ -124,7 +124,10 @@ const syncLeavingDate = (conn, employeeId) => conn.query(
 /** Lists keep a person's name next to the id: follow a rename. */
 const followName = async (conn, { user_id, employee_id }, name) => {
   if (!name) return;
-  if (employee_id) await conn.query('UPDATE items SET assignedTo = ? WHERE assigned_employee_id = ? AND assignedTo <> ?', [name, employee_id, name]);
+  if (employee_id) {
+    await conn.query('UPDATE items SET assignedTo = ? WHERE assigned_employee_id = ? AND assignedTo <> ?', [name, employee_id, name]);
+    await conn.query('UPDATE loans SET employee_name = ? WHERE employee_id = ?', [name, employee_id]);
+  }
   for (const t of ['attendance', 'leave_requests']) {
     await conn.query(`UPDATE \`${t}\` SET username = ? WHERE (employee_id = ? OR user_id = ?) AND username <> ?`, [name, employee_id || '', user_id || '', name]);
   }

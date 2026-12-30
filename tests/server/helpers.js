@@ -6,10 +6,12 @@ export const HAS_DB = !!process.env.TEST_DB_HOST;
 process.env.NODE_ENV = 'test';
 process.env.DB_HOST = process.env.TEST_DB_HOST || '127.0.0.1';
 process.env.DB_PORT = process.env.TEST_DB_PORT || '3306';
-process.env.DB_NAME = process.env.TEST_DB_NAME || 'smartstock_test';
+// One database per worker when the files run side by side (see vitest.config).
+const own = process.env.TEST_DB_PARALLEL === '1' ? `_${process.env.VITEST_POOL_ID || 1}` : '';
+process.env.DB_NAME = (process.env.TEST_DB_NAME || 'smartstock_test') + own;
 process.env.DB_USER = process.env.TEST_DB_USER || 'inventory_user';
 process.env.DB_PASSWORD = process.env.TEST_DB_PASSWORD || 'inventory_password';
-process.env.UPLOAD_DIR = process.env.TEST_UPLOAD_DIR || '/tmp/smartstock-test-uploads';
+process.env.UPLOAD_DIR = (process.env.TEST_UPLOAD_DIR || '/tmp/smartstock-test-uploads') + own;
 
 export const require = createRequire(import.meta.url);
 export const PW = 'Password#1';
@@ -34,6 +36,12 @@ export const mkUser = async (key, body) => {
 };
 /** Empty database -> migrated, licensed, administrator signed in with PW. */
 export const boot = async () => {
+  if (own) {
+    const { DB_HOST: host, DB_PORT: port, DB_USER: user, DB_PASSWORD: password, DB_NAME: name } = process.env;
+    const c = await require('mariadb').createConnection({ host, port: Number(port), user, password });
+    await c.query(`CREATE DATABASE IF NOT EXISTS \`${name}\``);
+    await c.end();
+  }
   const { query } = require('../../server/db');
   const { generateLicense } = require('../../server/license');
   for (const { t } of await query('SELECT TABLE_NAME AS t FROM information_schema.tables WHERE table_schema = DATABASE()')) await query(`DROP TABLE \`${t}\``);

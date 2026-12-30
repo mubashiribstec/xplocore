@@ -1,6 +1,7 @@
 'use strict';
 const { z } = require('zod');
 const { THEME_COLORS } = require('./constants');
+const { isIP } = require('net');
 const { isValidZone } = require('./time-zone');
 
 /**
@@ -57,12 +58,14 @@ const FIELDS = {
   week_start: { group: 'region', type: 'choice', options: [['1', 'Monday'], ['0', 'Sunday'], ['6', 'Saturday']], default: '1', see: 'member', label: 'The week starts on' },
   currency_symbol: { group: 'region', type: 'text', max: 10, required: true, default: 'Rs.', see: 'member', column: true, label: 'Currency' },
 
+  show_birthdays: { group: 'region', type: 'bool', default: false, see: 'member', label: 'Show birthdays of this week to everyone', hint: 'Name, day and month on the Home screen. Off: only people who may see private details' },
+
   // --- Attendance
   working_days: { group: 'attendance', type: 'days', default: '1,2,3,4,5', see: 'member', column: true, label: 'Working days', hint: 'For everyone without an own shift' },
   working_hours_start: { group: 'attendance', type: 'time', default: '09:00', see: 'member', column: true, label: 'Work starts' },
   working_hours_end: { group: 'attendance', type: 'time', default: '17:00', see: 'member', column: true, label: 'Work ends' },
   grace_minutes: { group: 'attendance', type: 'number', int: true, min: 0, max: 240, default: 15, unit: 'minutes', see: 'member', label: 'Late after', hint: 'Shifts have their own' },
-  break_minutes: { group: 'attendance', type: 'number', int: true, min: 0, max: 240, default: 0, unit: 'minutes', see: 'member', label: 'Unpaid break per day', hint: 'Taken off the hours worked' },
+  break_minutes: { group: 'attendance', type: 'number', int: true, min: 0, max: 240, default: 0, unit: 'minutes', see: 'member', label: 'Unpaid break per day', hint: 'Taken off on days with more than 5 hours' },
   self_checkin: { group: 'attendance', type: 'bool', default: true, see: 'member', label: 'Staff check in and out themselves', hint: 'Off: only managers record attendance' },
   checkin_networks: { group: 'attendance', type: 'area', max: 1000, default: null, see: 'admin', networks: true, label: 'Check-in only from these networks', hint: 'One address per line, such as 203.0.113.5 or 192.168.1.0/24. Empty = from anywhere. People marked "works remotely" are not limited.' },
   min_checkout_hours: { group: 'attendance', type: 'number', min: 0, max: 24, step: 0.25, default: 0.5, unit: 'hours', see: 'member', column: true, label: 'Check-out possible after' },
@@ -77,7 +80,9 @@ const FIELDS = {
   leave_counting: { group: 'leave', type: 'choice', options: [['WORKING', 'Working days only'], ['CALENDAR', 'Every day from first to last']], default: 'WORKING', see: 'member', label: 'What is taken from the allowance' },
   leave_approval: { group: 'leave', type: 'choice', options: [['ONE', 'One approval is enough'], ['TWO', 'The manager first, then HR']], default: 'ONE', see: 'member', label: 'Approval', hint: 'HR = approvers who see everyone' },
   leave_prorate: { group: 'leave', type: 'bool', default: false, see: 'member', label: 'New staff get a share of the yearly days', hint: 'By the months left in the year they joined' },
-  leave_backdate_days: { group: 'leave', type: 'number', int: true, min: 0, max: 366, default: 31, unit: 'days back', see: 'member', label: 'Staff can request past dates', hint: 'Approvers are not limited' },
+  leave_backdate_days: { group: 'leave', type: 'number', int: true, min: 0, max: 366, default: 31, unit: 'days back', see: 'member', label: 'Staff can request past dates', hint: 'Managers can record any date for others' },
+  leave_self_cancel: { group: 'leave', type: 'bool', default: true, see: 'member', label: 'Staff can cancel approved leave before it starts', hint: 'The days go back to the allowance and the managers are told' },
+  leave_visible: { group: 'leave', type: 'choice', options: [['NONE', 'Only their own leave'], ['DEPARTMENT', 'Who is away in their department'], ['ALL', 'Who is away in the whole company']], default: 'NONE', see: 'member', label: 'Staff see in the calendar', hint: 'Names and dates only, never the kind of leave' },
   leave_ahead_days: { group: 'leave', type: 'number', int: true, min: 30, max: 1000, default: 400, unit: 'days ahead', see: 'member', label: 'Requests can start at most' },
 
   // --- Payroll
@@ -93,6 +98,7 @@ const FIELDS = {
   pf_eligible_after_months: { group: 'payroll', type: 'number', int: true, min: 0, max: 600, default: 3, unit: 'months of service', see: 'member', column: true, label: 'Deducted after' },
   default_probation_months: { group: 'payroll', type: 'number', int: true, min: 0, max: 120, default: 3, unit: 'months', see: 'member', column: true, label: 'Probation' },
   annual_increment_percent: { group: 'payroll', type: 'number', min: 0, max: 100, step: 0.5, default: 10, unit: '%', see: 'member', column: true, label: 'Suggested yearly increment' },
+  setup_hidden: { group: 'look', type: 'bool', default: false, see: 'admin', hidden: true },
   loan_requests: { group: 'payroll', type: 'bool', default: true, see: 'member', label: 'Staff can ask for an advance themselves' },
   loan_max_salaries: { group: 'payroll', type: 'number', min: 0, max: 120, step: 0.5, default: 0, unit: '× monthly salary', see: 'member', label: 'Highest advance or loan', hint: '0 = no limit' },
   lock_paid_months: { group: 'payroll', type: 'bool', default: true, see: 'member', label: 'Lock attendance once a month is paid', hint: 'To change it, undo the payslip first' },
@@ -154,7 +160,7 @@ const addFeatureSwitches = (features) => {
   }
 };
 
-const NETWORK = /^(\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?|[0-9a-f:]+(\/\d{1,3})?)$/i;
+const isNetwork = (v) => { const [ip, bits, more] = v.split('/'), kind = isIP(ip); return !!kind && more === undefined && (bits === undefined || (/^\d{1,3}$/.test(bits) && Number(bits) <= (kind === 4 ? 32 : 128))); };
 const empty = (rule) => z.preprocess(v => (typeof v === 'string' && v.trim() === '' ? null : v), rule.nullable());
 const ruleFor = (f) => {
   switch (f.type) {
@@ -177,7 +183,7 @@ const ruleFor = (f) => {
     default: {
       let r = z.string().trim().max(f.max, `At most ${f.max} characters`);
       if (f.pattern) r = r.regex(f.pattern, f.message);
-      if (f.networks) r = r.refine(v => v.split(/[\s,;]+/).filter(Boolean).every(n => NETWORK.test(n)), 'Write one network address per line');
+      if (f.networks) r = r.refine(v => v.split(/[\s,;]+/).filter(Boolean).every(isNetwork), 'Write one network address per line, such as 192.168.1.0/24');
       return f.required ? r.min(1, 'Must not be empty') : empty(r);
     }
   }

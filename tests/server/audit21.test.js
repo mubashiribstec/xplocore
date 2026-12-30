@@ -180,7 +180,7 @@ d('B: logic', () => {
   });
   it('B11: leave across New Year is charged to both years', async () => {
     // 2030-12-30 (Mon) .. 2031-01-03 (Fri): 2 working days in 2030, 3 in 2031
-    const r = await send('post', '/leave_requests', 'sara', { start_date: '2030-12-30', end_date: '2031-01-03', leave_type: 'VACATION', reason: 'trip' }, 201);
+    const r = await send('post', '/leave_requests', 'hr', { user_id: ids.sara, start_date: '2030-12-30', end_date: '2031-01-03', leave_type: 'VACATION', reason: 'trip' }, 201);
     expect(r.days).toBe(5);
     const bal = async y => (await api('get', `/leave-balances/${ids.sara}?year=${y}`, 'hr')).body.find(b => b.leave_type === 'VACATION');
     expect([(await bal(2030)).pending_days, (await bal(2031)).pending_days]).toEqual([2, 3]);

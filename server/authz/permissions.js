@@ -106,6 +106,7 @@ const MODULES = {
   maintenance_logs: { read: ['inv.maintenance', 'inv.view'], write: 'inv.maintenance', scoped: 'itemRef' },
   licenses:      { read: 'sys.licenses', write: 'sys.licenses' },
   salary_history: { read: 'hr.salaries.view', write: false, scoped: 'salary' },
+  loans:         { read: 'hr.loans', write: false, scoped: 'salary', feature: 'loans' },
   attendance_delete_requests: { read: 'hr.attendance', write: false, scoped: 'request' },
   holidays:      { read: null, write: 'hr.calendar' },
   shifts:        { read: null, write: 'hr.calendar' },

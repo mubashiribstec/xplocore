@@ -5,6 +5,10 @@ const { orgToday } = require('./time');
 const { logAudit } = require('./audit');
 const { bumpUserCache } = require('./auth/middleware');
 const sessions = require('./auth/sessions');
+const { isOn } = require('./authz/features');
+const attendance = require('./services/attendance');
+const salaries = require('./services/salaries');
+const reminders = require('./services/reminders');
 
 /** Staff whose last day has passed become inactive, together with their login. Safe to repeat. */
 const closeLeavers = () => withTx(async (conn) => {
@@ -33,6 +37,9 @@ const cleanUp = async () => {
 const runDaily = async () => {
   const left = await closeLeavers();
   for (const r of left) { bumpUserCache(r.user_id); await logAudit('SYSTEM', 'UPDATE', 'employees', r.id, 'leaving date passed'); }
+  await withTx(salaries.applyDue);                                             // rises agreed for this month
+  if (isOn('attendance')) await withTx(conn => attendance.closeForgotten(conn, reminders.remindOnce));
+  await withTx(reminders.run);
   await cleanUp();
 };
 

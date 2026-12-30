@@ -4,56 +4,82 @@ const { nextId } = require('../ids');
 const { cleanRow, insertSql, updateSql } = require('../schema');
 const { bad, forbidden, notFound, conflict } = require('../http');
 const { can } = require('../authz/permissions');
-const { isSelf, assertPersonInScope } = require('../authz/scope');
-const { eachDay, utcNow } = require('../time');
-const { loadShifts, shiftOf, loadHolidays, isWorkingDay, resolvePerson, lockPerson, personWhere } = require('./people');
-const { notify } = require('./notify');
+const { isSelf, assertPersonInScope, personScope, employeeScope, seesAll } = require('../authz/scope');
+const { eachDay, utcNow, orgToday, addDays, monthRange } = require('../time');
+const { UNPAID, loadShifts, shiftOf, loadHolidays, isWorkingDay, resolvePerson, lockPerson, personWhere } = require('./people');
+const { notify, notifyAll, holders, decidersFor } = require('./notify');
+const { longDate } = require('./attendance');
 
+/** Requests for time off, their approval, and how many days a person has. */
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
-const UNPAID = 'UNPAID';          // leave type that is not limited by a balance
 const MAX_SPAN_DAYS = 366;
-
 const yearOf = (ymd) => Number(String(ymd).slice(0, 4));
+const ymd = (v) => (v ? String(v).slice(0, 10) : null);
+const half = (n) => Math.round(Number(n) * 2) / 2;
 const isApprover = (user) => can(user, 'hr.leaves.approve');
 
-const assertLeaveType = async (conn, type) => {
-  const rows = await conn.query("SELECT 1 FROM lookup_options WHERE category = 'LEAVE_TYPE' AND value = ? AND active = TRUE", [type]);
-  if (!rows.length) throw bad(`Unknown leave type "${type}"`);
+const loadType = async (conn, value) => (await conn.query("SELECT value, label, default_days, carry_forward_max, notice_days, active FROM lookup_options WHERE category = 'LEAVE_TYPE' AND value = ?", [value]))[0] || null;
+const assertLeaveType = async (conn, value) => {
+  const t = await loadType(conn, value);
+  if (!t || !t.active) throw bad(`Unknown leave type "${value}"`);
+  return t;
 };
 
-/** The working days between two dates for a person: their shift's days minus holidays. */
-const listWorkingDays = async (conn, person, start, end) => {
-  const shift = shiftOf(await loadShifts(conn), person.shift_id);
-  const holidays = await loadHolidays(conn);
-  return eachDay(start, end).filter(d => isWorkingDay(d, shift, holidays));
+// ------------------------------------------------------------------ allowances
+/** How many days of a type a person gets in a year when nobody set it by hand. */
+const byRule = (type, person, year) => {
+  const s = settings.get(), full = Number(type.default_days ?? s.default_leave_days ?? 20), joined = ymd(person.joining_date);
+  if (!s.leave_prorate || !joined || yearOf(joined) !== year) return full;
+  const months = 12 - Number(joined.slice(5, 7)) + (Number(joined.slice(8, 10)) <= 15 ? 1 : 0);
+  return half((full * months) / 12);
 };
+/**
+ * Allowance, carried and used days of one person, type and year. `rows` are the
+ * stored balances of that person. A stored value of null follows the rules, so
+ * changing a rule changes everybody who was not set by hand.
+ */
+const figures = (type, person, year, rows, firstYear) => {
+  const rowOf = (y) => rows.find(r => r.leave_type === type.value && Number(r.year) === y);
+  const totalOf = (y) => Number(rowOf(y)?.total_days ?? byRule(type, person, y));
+  const max = Number(type.carry_forward_max || 0), joined = ymd(person.joining_date);
+  // Days left at the end of a year move to the next one, up to the limit of the type.
+  const start = Math.max(year - 3, firstYear ?? year, joined ? yearOf(joined) : 0);
+  let carried = 0;
+  for (let y = start; y < year; y++) {
+    const left = totalOf(y) + Number(rowOf(y)?.carried_days ?? carried) - Number(rowOf(y)?.used_days || 0);
+    carried = Math.max(0, Math.min(max, half(left)));
+  }
+  const row = rowOf(year);
+  return { row, total: totalOf(year), carried: Number(row?.carried_days ?? (max > 0 ? carried : 0)), used: Number(row?.used_days || 0) };
+};
+/** The first year in which leave was kept here. Nothing is carried over from before that. */
+const firstLeaveYear = async (conn) => Number((await conn.query('SELECT MIN(YEAR(start_date)) AS y FROM leave_requests'))[0]?.y) || null;
 
+const balanceWhere = (p) => (p.user_id ? { sql: 'user_id = ?', params: [p.user_id] } : { sql: 'employee_id = ? AND user_id IS NULL', params: [p.employee_id] });
 const balanceId = (p, type, year) => `${p.user_id || `emp-${p.employee_id}`}-${type}-${year}`;
-
-/** Yearly allowance of a leave type when nothing was set for the person. */
-const defaultDays = async (conn, type) => {
-  const r = await conn.query("SELECT default_days FROM lookup_options WHERE category = 'LEAVE_TYPE' AND value = ?", [type]);
-  return Number(r[0]?.default_days ?? settings.get().default_leave_days ?? 20);
-};
 
 /** Lock (creating if needed) the balance row for a person / type / year. */
 const lockBalance = async (conn, person, type, year) => {
-  const w = person.user_id ? { sql: 'user_id = ?', params: [person.user_id] } : { sql: 'employee_id = ? AND user_id IS NULL', params: [person.employee_id] };
+  const w = balanceWhere(person);
   const find = () => conn.query(`SELECT * FROM leave_balances WHERE ${w.sql} AND leave_type = ? AND year = ? FOR UPDATE`, [...w.params, type, year]);
   let rows = await find();
   if (!rows.length) {
-    await conn.query(
-      'INSERT IGNORE INTO leave_balances (id, user_id, employee_id, leave_type, year, total_days, used_days) VALUES (?, ?, ?, ?, ?, ?, 0)',
-      [balanceId(person, type, year).slice(0, 80), person.user_id, person.employee_id, type, year, await defaultDays(conn, type)]
-    );
+    await conn.query('INSERT IGNORE INTO leave_balances (id, user_id, employee_id, leave_type, year, total_days, carried_days, used_days) VALUES (?, ?, ?, ?, ?, NULL, NULL, 0)',
+      [balanceId(person, type, year).slice(0, 80), person.user_id, person.employee_id, type, year]);
     rows = await find();
   }
   return rows[0];
 };
+/** What is left for a person / type / year, with the balance row locked. */
+const leftFor = async (conn, person, type, year) => {
+  await lockBalance(conn, person, type.value, year);
+  const w = balanceWhere(person);
+  const f = figures(type, person, year, await conn.query(`SELECT * FROM leave_balances WHERE ${w.sql} AND leave_type = ?`, [...w.params, type.value]), await firstLeaveYear(conn));
+  return f.total + f.carried - f.used;
+};
 
 // Days of a request that belong to the bound year: before or after New Year.
 const DAYS_IN_YEAR = 'IF(YEAR(start_date) = ?, days - COALESCE(days_next_year, 0), COALESCE(days_next_year, 0))';
-
 const pendingDays = async (conn, person, type, year, excludeId) => {
   const w = personWhere(person);
   const r = await conn.query(
@@ -63,6 +89,56 @@ const pendingDays = async (conn, person, type, year, excludeId) => {
   );
   return Number(r[0].d);
 };
+
+/** Balances of many people for one year, with every active leave type filled in. */
+const balanceTable = async (conn, people, year) => {
+  const def = await conn.query("SELECT value, label, default_days, carry_forward_max FROM lookup_options WHERE category = 'LEAVE_TYPE' AND active = TRUE AND value <> ? ORDER BY sort_order, label", [UNPAID]);
+  if (!people.length || !def.length) return [];
+  const one = people.length === 1 ? personWhere(people[0]) : { sql: '1 = 1', params: [] };
+  const own = people.length === 1 ? balanceWhere(people[0]) : { sql: '1 = 1', params: [] };
+  const rows = await conn.query(`SELECT * FROM leave_balances WHERE ${own.sql} AND year BETWEEN ? AND ?`, [...own.params, year - 3, year]);
+  const pend = await conn.query(
+    `SELECT user_id, employee_id, leave_type, SUM(${DAYS_IN_YEAR}) AS d FROM leave_requests
+      WHERE ${one.sql} AND status = 'PENDING' AND YEAR(start_date) IN (?, ?) GROUP BY user_id, employee_id, leave_type`, [year, ...one.params, year, year - 1]);
+  const first = await firstLeaveYear(conn);
+  const group = (list, key) => { const m = new Map(); for (const r of list) { const k = key(r); (m.get(k) || m.set(k, []).get(k)).push(r); } return m; };
+  const key = (r) => (r.user_id ? `u:${r.user_id}` : `e:${r.employee_id}`);
+  const rowsOfPerson = group(rows, key), pendOf = group(pend, key);
+  return people.map(p => {
+    const mine = rowsOfPerson.get(key(p)) || [], waiting = pendOf.get(key(p)) || [];
+    return {
+      person: p,
+      balances: def.map(t => {
+        const f = figures(t, p, year, mine, first), pending = Number(waiting.find(r => r.leave_type === t.value)?.d || 0);
+        return {
+          id: f.row?.id || balanceId(p, t.value, year), user_id: p.user_id, employee_id: p.employee_id, leave_type: t.value, year,
+          total_days: f.total, carried_days: f.carried, used_days: f.used, pending_days: pending,
+          remaining_days: Math.max(0, f.total + f.carried - f.used - pending), set_by_hand: f.row?.total_days !== null && f.row?.total_days !== undefined
+        };
+      })
+    };
+  });
+};
+const balancesFor = async (conn, person, year) => (await balanceTable(conn, [person], year))[0]?.balances || [];
+
+/** Everyone the caller may see, with their days left in a year. */
+const balancesOfAll = async (conn, user, year, department = null) => {
+  const sc = employeeScope(user, 'e');
+  const people = await conn.query(
+    `SELECT e.id AS employee_id, e.user_id, e.name, e.department, e.joining_date FROM employees e
+      WHERE e.is_active = TRUE${department ? ' AND e.department = ?' : ''}${sc ? ` AND ${sc.sql}` : ''} ORDER BY e.name`, [...(department ? [department] : []), ...(sc ? sc.params : [])]);
+  return (await balanceTable(conn, Array.from(people), year)).map(({ person, balances }) => ({ employee_id: person.employee_id, user_id: person.user_id, name: person.name, department: person.department, balances }));
+};
+
+// ------------------------------------------------------------------ requests
+/** The days a request takes from the allowance: working days, or every day when the administrator chose so. */
+const countedDays = async (conn, person, start, end) => {
+  const all = eachDay(start, end);
+  if (settings.get().leave_counting === 'CALENDAR') return all;
+  const shift = shiftOf(await loadShifts(conn), person.shift_id), holidays = await loadHolidays(conn);
+  return all.filter(d => isWorkingDay(d, shift, holidays));
+};
+const costOf = (list, start) => ({ days: list.length, days_next_year: list.filter(d => yearOf(d) > yearOf(start)).length });
 
 const assertNoOverlap = async (conn, person, start, end, excludeId) => {
   const w = personWhere(person);
@@ -74,20 +150,31 @@ const assertNoOverlap = async (conn, person, start, end, excludeId) => {
   if (r.length) throw conflict('These dates overlap another leave request');
 };
 
+/** Limits that count for staff only; approvers may record what really happened. */
+const assertInTime = (type, start) => {
+  const s = settings.get(), today = orgToday(), back = Number(s.leave_backdate_days ?? 31), ahead = Number(s.leave_ahead_days ?? 400), notice = Number(type.notice_days || 0);
+  if (start < addDays(today, -back)) throw bad(back ? `Leave can be requested at most ${back} days back. Please talk to your manager.` : 'Leave cannot be requested for past dates. Please talk to your manager.');
+  if (start > addDays(today, ahead)) throw bad(`Leave can be requested at most ${ahead} days ahead`);
+  if (notice > 0 && start < addDays(today, notice)) throw bad(`${type.label} must be requested at least ${notice} day${notice === 1 ? '' : 's'} ahead. Please talk to your manager if it is urgent.`);
+};
+
 /** Validate dates + type and work out the chargeable days. */
-const assess = async (conn, person, { start_date, end_date, leave_type, half_day }, excludeId) => {
+const assess = async (conn, person, type, { start_date, end_date, half_day }, { excludeId, own }) => {
   if (!YMD.test(String(start_date)) || !YMD.test(String(end_date))) throw bad('Start and end dates are required');
   if (end_date < start_date) throw bad('End date must be on or after the start date');
   if (eachDay(start_date, end_date).length > MAX_SPAN_DAYS) throw bad('A leave request cannot span more than a year');
-  await assertLeaveType(conn, leave_type);
+  if (!person.is_active) throw bad(`${person.name} no longer works here`);
+  if (person.joining_date && start_date < person.joining_date) throw bad(`${person.name} joined on ${longDate(person.joining_date)}`);
+  if (person.leaving_date && end_date > person.leaving_date) throw bad(`${person.name} leaves on ${longDate(person.leaving_date)}`);
+  if (own) assertInTime(type, start_date);
   await assertNoOverlap(conn, person, start_date, end_date, excludeId);
-  const list = await listWorkingDays(conn, person, start_date, end_date);
+  const list = await countedDays(conn, person, start_date, end_date);
   if (!list.length) throw bad('The selected dates contain no working days');
   if (half_day) {
     if (start_date !== end_date) throw bad('Half a day can only be taken on a single date');
     return { days: 0.5, days_next_year: 0, half_day: true };
   }
-  return { days: list.length, days_next_year: list.filter(d => yearOf(d) > yearOf(start_date)).length, half_day: false };
+  return { ...costOf(list, start_date), half_day: false };
 };
 /** [[year, days], …] a request charges, given its row (or the result of assess + dates). */
 const chargesOf = (r) => {
@@ -96,11 +183,10 @@ const chargesOf = (r) => {
 };
 
 const assertBalance = async (conn, person, type, charges, excludeId) => {
-  if (type === UNPAID) return;
+  if (type.value === UNPAID) return;
   for (const [year, days] of charges) {
-    const bal = await lockBalance(conn, person, type, year);
-    const remaining = Number(bal.total_days) - Number(bal.used_days) - await pendingDays(conn, person, type, year, excludeId);
-    if (days > remaining) throw bad(`Only ${Math.max(0, remaining)} ${type.toLowerCase()} day(s) remaining for ${year}`);
+    const remaining = await leftFor(conn, person, type, year) - await pendingDays(conn, person, type.value, year, excludeId);
+    if (days > remaining) throw bad(`Only ${Math.max(0, remaining)} ${type.label.toLowerCase()} day(s) left in ${year}`);
   }
 };
 
@@ -114,6 +200,9 @@ const moveUsed = async (conn, person, type, charges, sign) => {
 };
 
 const personOfRow = (row) => ({ user_id: row.user_id, employee_id: row.employee_id });
+const labelOf = async (conn, value) => (await loadType(conn, value))?.label || value;
+const span = (r) => (ymd(r.start_date) === ymd(r.end_date) ? `on ${longDate(r.start_date)}` : `from ${longDate(r.start_date)} to ${longDate(r.end_date)}`);
+const dayCount = (n) => (Number(n) === 0.5 ? 'half a day' : `${Number(n)} day${Number(n) === 1 ? '' : 's'}`);
 
 const create = async (conn, user, body) => {
   const onBehalf = (body.user_id && body.user_id !== user.id) || (body.employee_id && body.employee_id !== user.employee_id);
@@ -125,31 +214,25 @@ const create = async (conn, user, body) => {
     await assertPersonInScope(conn, user, person);
   }
   await lockPerson(conn, person);
-  const leave_type = String(body.leave_type || '');
-  const cost = await assess(conn, person, { ...body, leave_type });
-  const { days } = cost;
-  await assertBalance(conn, person, leave_type, chargesOf({ ...body, ...cost }));
+  const type = await assertLeaveType(conn, String(body.leave_type || ''));
+  const cost = await assess(conn, person, type, body, { own: !onBehalf && !user.isAdmin });
+  await assertBalance(conn, person, type, chargesOf({ ...body, ...cost }));
   const id = await nextId(conn, 'leave_requests');
   const row = cleanRow('leave_requests', {
     id, user_id: person.user_id, employee_id: person.employee_id, username: person.name,
-    start_date: body.start_date, end_date: body.end_date, leave_type,
+    start_date: body.start_date, end_date: body.end_date, leave_type: type.value,
     reason: String(body.reason || '').slice(0, 2000), status: 'PENDING', ...cost,
     logged_by: user.id, created_at: utcNow()
   });
   const q = insertSql('leave_requests', row);
   await conn.query(q.sql, q.params);
-  // Tell the people who can act on it.
-  if (person.user_id) {
-    const boss = await conn.query('SELECT team_lead_id, manager_id FROM users WHERE id = ?', [person.user_id]);
-    const targets = new Set([boss[0]?.team_lead_id, boss[0]?.manager_id].filter(t => t && t !== user.id));
-    for (const t of targets) {
-      await notify(conn, t, {
-        sender: user.full_name, type: 'LEAVE',
-        message: `${person.name} requested ${leave_type.toLowerCase()} leave from ${body.start_date} to ${body.end_date} (${days} day${days === 1 ? '' : 's'}).`
-      });
-    }
-  }
-  return { id, days };
+  // An approver who records leave for someone else can approve it in the same step.
+  if (body.approve && onBehalf) return { days: cost.days, ...(await decide(conn, user, id, 'APPROVED')) };
+  await notifyAll(conn, await decidersFor(conn, 'hr.leaves.approve', person, user.id), {
+    sender: user.full_name, type: 'LEAVE', event: 'leave_request',
+    message: `${person.name} asks for ${type.label.toLowerCase()} ${span(row)} (${dayCount(cost.days)}).${row.reason ? ` Reason: ${row.reason.slice(0, 200)}` : ''}`
+  });
+  return { id, days: cost.days, status: 'PENDING' };
 };
 
 const loadForUpdate = async (conn, id) => {
@@ -157,12 +240,15 @@ const loadForUpdate = async (conn, id) => {
   if (!rows.length) throw notFound('Leave request not found');
   return rows[0];
 };
+const tell = async (conn, user, person, message) => {
+  if (person.user_id && person.user_id !== user.id) await notify(conn, person.user_id, { sender: user.full_name, type: 'LEAVE', event: 'leave_decision', message });
+};
 
 /** Change dates / type / reason. Owners while pending; approvers at any time (balance follows). */
 const update = async (conn, user, id, body) => {
   const cur = await loadForUpdate(conn, id);
-  const owner = isSelf(user, cur);
-  if (owner && !(isApprover(user) && user.isAdmin)) {
+  const owner = isSelf(user, cur) && !user.isAdmin;
+  if (owner) {
     if (cur.status !== 'PENDING') throw bad('Only pending requests can be changed');
   } else {
     if (!isApprover(user)) throw forbidden();
@@ -171,22 +257,27 @@ const update = async (conn, user, id, body) => {
   if (cur.status === 'REJECTED' || cur.status === 'CANCELLED') throw bad(`A ${cur.status.toLowerCase()} request cannot be changed`);
   const person = await resolvePerson(conn, personOfRow(cur));
   const next = {
-    start_date: body.start_date || String(cur.start_date).slice(0, 10),
-    end_date: body.end_date || String(cur.end_date).slice(0, 10),
-    leave_type: body.leave_type || cur.leave_type,
-    half_day: 'half_day' in body ? !!body.half_day : !!cur.half_day
+    start_date: body.start_date || ymd(cur.start_date), end_date: body.end_date || ymd(cur.end_date),
+    leave_type: body.leave_type || cur.leave_type, half_day: 'half_day' in body ? !!body.half_day : !!cur.half_day
   };
   await lockPerson(conn, person);
-  const cost = await assess(conn, person, next, id);
-  const { days } = cost;
+  const type = next.leave_type === cur.leave_type ? (await loadType(conn, cur.leave_type)) || { value: cur.leave_type, label: cur.leave_type } : await assertLeaveType(conn, next.leave_type);
+  const cost = await assess(conn, person, type, next, { excludeId: id, own: owner });
   const charges = chargesOf({ ...next, ...cost });
   if (cur.status === 'APPROVED') await moveUsed(conn, person, cur.leave_type, chargesOf(cur), -1);
-  await assertBalance(conn, person, next.leave_type, charges, id);
-  if (cur.status === 'APPROVED') await moveUsed(conn, person, next.leave_type, charges, 1);
-  const row = cleanRow('leave_requests', { ...next, ...cost, ...('reason' in body ? { reason: String(body.reason || '').slice(0, 2000) } : {}) });
+  await assertBalance(conn, person, type, charges, id);
+  if (cur.status === 'APPROVED') await moveUsed(conn, person, type.value, charges, 1);
+  const row = cleanRow('leave_requests', {
+    ...next, ...cost, ...('reason' in body ? { reason: String(body.reason || '').slice(0, 2000) } : {}),
+    // Other dates need the first approval again.
+    ...(owner ? { first_approved_by: null, first_approved_at: null } : {})
+  });
   const q = updateSql('leave_requests', row, id);
   await conn.query(q.sql, q.params);
-  return { id, days };
+  if (!owner && (next.start_date !== ymd(cur.start_date) || next.end_date !== ymd(cur.end_date) || next.leave_type !== cur.leave_type || Number(cost.days) !== Number(cur.days))) {
+    await tell(conn, user, person, `Your leave was changed. It is now ${type.label.toLowerCase()} ${span(next)} (${dayCount(cost.days)}).`);
+  }
+  return { id, days: cost.days };
 };
 
 const TRANSITIONS = { PENDING: ['APPROVED', 'REJECTED'], APPROVED: ['CANCELLED'], REJECTED: [], CANCELLED: [] };
@@ -197,27 +288,40 @@ const decide = async (conn, user, id, status, note) => {
   const cur = await loadForUpdate(conn, id);
   if (cur.status === status) return { id, status, unchanged: true };
   if (!(TRANSITIONS[cur.status] || []).includes(status)) throw bad(`A ${cur.status.toLowerCase()} request cannot be set to ${String(status).toLowerCase()}`);
-  if (!isApprover(user)) throw forbidden('You do not have permission to decide leave requests');
-  if (isSelf(user, cur) && !user.isAdmin) throw forbidden('You cannot decide your own leave request');
-  await assertPersonInScope(conn, user, personOfRow(cur));
+  const self = isSelf(user, cur) && !user.isAdmin;
   const person = await resolvePerson(conn, personOfRow(cur));
+  if (self && status === 'CANCELLED' && settings.get().leave_self_cancel !== false) {
+    // Plans change: approved leave that has not started can be given back by the person.
+    if (ymd(cur.start_date) <= orgToday()) throw forbidden('This leave has already started. Ask your manager to change it.');
+  } else {
+    if (!isApprover(user)) throw forbidden('You do not have permission to decide leave requests');
+    if (self) throw forbidden('You cannot decide your own leave request');
+    await assertPersonInScope(conn, user, personOfRow(cur));
+  }
+  const label = (await labelOf(conn, cur.leave_type)).toLowerCase();
   if (status === 'APPROVED') {
-    if (cur.leave_type !== UNPAID) {
-      for (const [year, days] of chargesOf(cur)) {
-        const bal = await lockBalance(conn, person, cur.leave_type, year);
-        if (days > Number(bal.total_days) - Number(bal.used_days)) throw bad(`${person.name} does not have enough ${cur.leave_type.toLowerCase()} days left in ${year}`);
-      }
+    if (settings.get().leave_approval === 'TWO' && !seesAll(user)) {
+      if (cur.first_approved_by) throw bad('The first approval is already given. HR decides now.');
+      await conn.query('UPDATE leave_requests SET first_approved_by = ?, first_approved_at = UTC_TIMESTAMP() WHERE id = ?', [user.id, id]);
+      const all = (await holders(conn, 'hr.leaves.approve')).filter(u => seesAll(u) && u.id !== user.id && u.id !== person.user_id), hr = all.filter(u => !u.isAdmin);
+      await notifyAll(conn, (hr.length ? hr : all).map(u => u.id), {
+        sender: user.full_name, type: 'LEAVE', event: 'leave_request', message: `${user.full_name} approved ${label} for ${person.name} ${span(cur)}. Your approval is needed as well.`
+      });
+      return { id, status: 'PENDING', first_approved: true };
+    }
+    const type = (await loadType(conn, cur.leave_type)) || { value: cur.leave_type, label: cur.leave_type };
+    if (type.value !== UNPAID) {
+      for (const [year, days] of chargesOf(cur)) if (days > await leftFor(conn, person, type, year)) throw bad(`${person.name} does not have enough ${label} days left in ${year}`);
     }
     await moveUsed(conn, person, cur.leave_type, chargesOf(cur), 1);
   } else if (status === 'CANCELLED') {
     await moveUsed(conn, person, cur.leave_type, chargesOf(cur), -1);
   }
   await conn.query('UPDATE leave_requests SET status = ?, decided_by = ?, decided_at = UTC_TIMESTAMP(), decision_note = ? WHERE id = ?', [status, user.id, why, id]);
-  if (person.user_id && person.user_id !== user.id) {
-    await notify(conn, person.user_id, {
-      sender: user.full_name, type: 'LEAVE',
-      message: `Your ${cur.leave_type.toLowerCase()} leave from ${String(cur.start_date).slice(0, 10)} to ${String(cur.end_date).slice(0, 10)} was ${status.toLowerCase()}.${why ? ` Reason: ${why}` : ''}`
-    });
+  if (self) {
+    await notifyAll(conn, await decidersFor(conn, 'hr.leaves.approve', person, user.id), { sender: user.full_name, type: 'LEAVE', event: 'leave_request', message: `${person.name} cancelled ${label} ${span(cur)}.` });
+  } else {
+    await tell(conn, user, person, `Your ${label} ${span(cur)} was ${status === 'REJECTED' ? 'declined' : status.toLowerCase()}.${why ? ` ${why}` : ''}`);
   }
   return { id, status };
 };
@@ -236,47 +340,74 @@ const remove = async (conn, user, id) => {
     await moveUsed(conn, person, cur.leave_type, chargesOf(cur), -1);
   }
   await conn.query('DELETE FROM leave_requests WHERE id = ?', [id]);
+  return cur;
 };
 
-/** Balances for one person and year, with defaults filled in for every active leave type. */
-const balancesFor = async (conn, person, year) => {
-  const w = person.user_id ? { sql: 'user_id = ?', params: [person.user_id] } : { sql: 'employee_id = ? AND user_id IS NULL', params: [person.employee_id] };
-  const rows = await conn.query(`SELECT * FROM leave_balances WHERE ${w.sql} AND year = ?`, [...w.params, year]);
-  const types = await conn.query("SELECT value, default_days FROM lookup_options WHERE category = 'LEAVE_TYPE' AND active = TRUE AND value <> ? ORDER BY sort_order", [UNPAID]);
-  const pw = personWhere(person);
-  const pend = await conn.query(
-    `SELECT leave_type, COALESCE(SUM(${DAYS_IN_YEAR}), 0) AS d FROM leave_requests
-      WHERE ${pw.sql} AND status = 'PENDING' AND YEAR(start_date) IN (?, ?) GROUP BY leave_type`, [year, ...pw.params, year, year - 1]
-  );
-  const pendMap = new Map(pend.map(r => [r.leave_type, Number(r.d)]));
-  const def = Number(settings.get().default_leave_days ?? 20);
-  return types.map(({ value, default_days }) => {
-    const row = rows.find(r => r.leave_type === value);
-    const total = Number(row?.total_days ?? default_days ?? def), used = Number(row?.used_days ?? 0), pending = pendMap.get(value) || 0;
-    return {
-      id: row?.id || balanceId(person, value, year), user_id: person.user_id, employee_id: person.employee_id,
-      leave_type: value, year, total_days: total, used_days: used, pending_days: pending,
-      remaining_days: Math.max(0, total - used - pending)
-    };
-  });
-};
-
-/** Set the yearly allowance. Never touches used days. */
+/** Set the yearly allowance by hand; empty goes back to the rules. Never touches used days. */
 const allocate = async (conn, user, body) => {
   if (!isApprover(user)) throw forbidden('You do not have permission to set leave allowances');
   const person = await resolvePerson(conn, { user_id: body.user_id || null, employee_id: body.employee_id || null });
   if (isSelf(user, person) && !user.isAdmin) throw forbidden('You cannot change your own leave allowance');
   await assertPersonInScope(conn, user, person);
-  const type = String(body.leave_type || '');
-  await assertLeaveType(conn, type);
+  const type = await assertLeaveType(conn, String(body.leave_type || ''));
   const year = Number(body.year);
-  const total = Number(body.total_days);
   if (!Number.isInteger(year) || year < 2000 || year > 2100) throw bad('Invalid year');
-  if (!Number.isFinite(total) || total < 0 || total > 366) throw bad('Total days must be between 0 and 366');
-  const bal = await lockBalance(conn, person, type, year);
-  if (total < Number(bal.used_days)) throw bad(`${person.name} has already used ${bal.used_days} day(s); the allowance cannot be lower`);
-  await conn.query('UPDATE leave_balances SET total_days = ?, employee_id = COALESCE(employee_id, ?) WHERE id = ?', [total, person.employee_id, bal.id]);
+  const read = (v, label) => {
+    if (v === undefined) return undefined;
+    if (v === null || v === '') return null;
+    if (!(Number(v) >= 0 && Number(v) <= 366)) throw bad(`${label} must be between 0 and 366`);
+    return half(v);
+  };
+  const total = read(body.total_days, 'Total days'), carried = read(body.carried_days, 'Carried days');
+  const bal = await lockBalance(conn, person, type.value, year);
+  await conn.query('UPDATE leave_balances SET total_days = ?, carried_days = ?, employee_id = COALESCE(employee_id, ?) WHERE id = ?',
+    [total === undefined ? bal.total_days : total, carried === undefined ? bal.carried_days : carried, person.employee_id, bal.id]);
+  if (await leftFor(conn, person, type, year) < 0) throw bad(`${person.name} has already used ${Number(bal.used_days)} day(s); the allowance cannot be lower`);
   return { id: bal.id };
 };
 
-module.exports = { create, update, decide, remove, balancesFor, allocate, UNPAID };
+/** A holiday was added, moved or removed: requests on these dates may need more or fewer days. */
+const recountAround = async (conn, dates) => {
+  const thisYear = yearOf(orgToday()), list = Array.from(new Set(dates)).filter(d => yearOf(d) >= thisYear);
+  if (!list.length || settings.get().leave_counting === 'CALENDAR') return 0;
+  const rows = await conn.query(
+    `SELECT * FROM leave_requests WHERE status IN ('PENDING', 'APPROVED') AND COALESCE(half_day, 0) = 0 AND (${list.map(() => '(start_date <= ? AND end_date >= ?)').join(' OR ')}) FOR UPDATE`, list.flatMap(d => [d, d]));
+  let changed = 0;
+  for (const r of rows) {
+    const person = await resolvePerson(conn, personOfRow(r)).catch(() => null);
+    if (!person) continue;
+    const cost = costOf(await countedDays(conn, person, ymd(r.start_date), ymd(r.end_date)), ymd(r.start_date));
+    if (cost.days === Number(r.days) && cost.days_next_year === Number(r.days_next_year || 0)) continue;
+    if (r.status === 'APPROVED') {
+      await moveUsed(conn, person, r.leave_type, chargesOf(r), -1);
+      await moveUsed(conn, person, r.leave_type, chargesOf({ ...r, ...cost }), 1);
+    }
+    await conn.query('UPDATE leave_requests SET days = ?, days_next_year = ? WHERE id = ?', [cost.days, cost.days_next_year, r.id]);
+    changed++;
+  }
+  return changed;
+};
+
+// ------------------------------------------------------------------ calendar
+/** Who is away in a month. Approvers see their people with the kind of leave; others only who and when, if that is switched on. */
+const calendar = async (conn, user, ym) => {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(ym))) throw bad('Month must be YYYY-MM');
+  const { from, to } = monthRange(ym), full = isApprover(user), show = settings.get().leave_visible || 'NONE';
+  const base = `SELECT l.id, l.user_id, l.employee_id, l.username, l.start_date, l.end_date, l.half_day, l.status, l.leave_type, COALESCE(e.department, u.department) AS department
+     FROM leave_requests l LEFT JOIN employees e ON e.id = l.employee_id LEFT JOIN users u ON u.id = l.user_id WHERE l.start_date <= ? AND l.end_date >= ?`;
+  const mine = personScope(user, 'l');
+  const rows = Array.from(await conn.query(`${base} AND l.status IN ('PENDING', 'APPROVED')${mine ? ` AND ${mine.sql}` : ''} ORDER BY l.username, l.start_date`, [to, from, ...(mine ? mine.params : [])]));
+  if (!full && show !== 'NONE') {
+    const seen = new Set(rows.map(r => r.id)), deps = user.departments.length ? user.departments : [''];
+    const more = await conn.query(
+      `${base} AND l.status = 'APPROVED'${show === 'ALL' ? '' : ` AND COALESCE(e.department, u.department) IN (${deps.map(() => '?').join(',')})`} ORDER BY l.username, l.start_date`, [to, from, ...(show === 'ALL' ? [] : deps)]);
+    rows.push(...Array.from(more).filter(r => !seen.has(r.id)));
+  }
+  const holidays = await loadHolidays(conn);
+  return {
+    month: ym, from, to, holidays: eachDay(from, to).filter(d => holidays.has(d)),
+    rows: rows.map(({ user_id, employee_id, leave_type, half_day, ...r }) => ({ ...r, half_day: !!half_day, person: employee_id || user_id, self: isSelf(user, { user_id, employee_id }), leave_type: full || isSelf(user, { user_id, employee_id }) ? leave_type : null }))
+  };
+};
+
+module.exports = { create, update, decide, remove, balancesFor, balancesOfAll, allocate, recountAround, calendar, UNPAID };

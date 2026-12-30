@@ -18,6 +18,8 @@ const attendance = require('../services/attendance');
 const custom = require('../services/custom');
 const inventory = require('../services/inventory');
 const lists = require('../services/lists');
+const salaries = require('../services/salaries');
+const { slipsOut } = require('../services/payroll');
 
 const SEARCHABLE = {
   employees: ['id', 'name', 'email', 'phone', 'department', 'role'],
@@ -32,7 +34,7 @@ const SEARCHABLE = {
   budgets: ['person_name', 'category'],
   licenses: ['softwareName', 'supplier'],
   roles: ['label', 'description'],
-  salary_history: ['employee_name', 'month_year'],
+  salary_history: ['employee_name', 'month_year', 'payment_ref', 'notes'], loans: ['id', 'employee_name', 'status', 'reason'],
   attendance_delete_requests: ['requested_by', 'status', 'reason'],
   holidays: ['label', 'type'], shifts: ['label'],
   lookup_options: ['category', 'value', 'label'],
@@ -41,11 +43,11 @@ const SEARCHABLE = {
 const ORDER = {
   attendance: 'date DESC, check_in DESC', movements: 'date DESC, id DESC', leave_requests: 'start_date DESC, id DESC',
   announcements: 'pinned DESC, posted_at DESC', salary_history: 'payment_date DESC, id DESC', holidays: 'date',
-  lookup_options: 'category, sort_order, label', attendance_delete_requests: 'timestamp DESC',
+  lookup_options: 'category, sort_order, label', attendance_delete_requests: 'timestamp DESC', loans: 'created_at DESC, id DESC',
   maintenance_logs: 'startDate DESC, id DESC', gate_passes: 'date DESC, id DESC', employees: 'name', departments: 'name',
   custom_fields: 'entity, sort_order, label', letter_templates: 'sort_order, name', salary_components: 'sort_order, label'
 };
-const DATE_COLUMN = { attendance: 'date', movements: 'date', leave_requests: 'start_date', salary_history: 'payment_date', gate_passes: 'date', maintenance_logs: 'startDate' };
+const DATE_COLUMN = { attendance: 'date', movements: 'date', leave_requests: 'start_date', salary_history: 'payment_date', loans: 'created_at', gate_passes: 'date', maintenance_logs: 'startDate' };
 const EQUALS = ['user_id', 'employee_id', 'itemId', 'category', 'department', 'assigned_employee_id', 'month', 'entity'];
 const MAX_ROWS = 20000;
 const SALARY_FIELDS = ['base_salary', 'probation_months', 'last_increment_date'];
@@ -81,6 +83,11 @@ const employees = {
       const next = cleanRow('employees', data);
       if (SALARY_FIELDS.some(k => k in next && String(next[k] ?? '') !== String(cur[k] ?? ''))) throw forbidden('You cannot change your own salary details');
     }
+    // A new salary is noted with the month from which it counts, so older months keep the old one.
+    if ('base_salary' in data) {
+      const next = Number(cleanRow('employees', { base_salary: data.base_salary }).base_salary ?? 0);
+      if (next !== Number(cur.base_salary || 0)) data.base_salary = (await salaries.setSalary(conn, req.user, cur, next, data.salary_from || null, data.salary_reason || null)).base_salary;
+    }
     const joined = data.joining_date ?? cur.joining_date;
     if (data.leaving_date && joined && String(data.leaving_date).slice(0, 10) < String(joined).slice(0, 10)) throw bad('The leaving date cannot be before the joining date');
     if (!seesAll(req.user) && !self && 'department' in data && data.department !== cur.department && !req.user.departments.includes(data.department)) {
@@ -108,7 +115,7 @@ const employees = {
     if (has.length) throw conflict(`${cur.name} has ${has.join(', ')}. Mark the person as left instead, so nothing is lost.`);
   },
   async afterDelete(conn, req, cur) {
-    for (const t of ['leave_balances', 'employee_components', 'payroll_adjustments', 'employee_documents']) await conn.query(`DELETE FROM \`${t}\` WHERE employee_id = ?`, [cur.id]);
+    for (const t of ['leave_balances', 'employee_components', 'payroll_adjustments', 'salary_rates', 'employee_documents']) await conn.query(`DELETE FROM \`${t}\` WHERE employee_id = ?`, [cur.id]);
     const dir = path.join(config.UPLOAD_DIR, 'employee-docs', String(cur.id).replace(/[^A-Za-z0-9_-]/g, '_'));
     conn.afterCommit.push(() => fs.rm(dir, { recursive: true, force: true }, () => {}));
   }
@@ -128,6 +135,14 @@ const HOOKS = {
 };
 
 // ------------------------------------------------------------------ read helpers
+/** Announcements meant for this person. */
+const audienceOf = (user) => {
+  const deps = user.departments.length ? user.departments : [''];
+  return {
+    sql: `(audience IS NULL OR audience = 'ALL' OR (audience = 'DEPT' AND audience_value IN (${deps.map(() => '?').join(',')})) OR (audience = 'ROLE' AND audience_value = ?))`,
+    params: [...deps, user.role]
+  };
+};
 /** Rows of a table the caller may see: { where: [], params: [] }. */
 const readFilter = (m, mod, user) => {
   const where = [], params = [];
@@ -147,8 +162,7 @@ const readFilter = (m, mod, user) => {
     else if (p) add({ sql: `(user_id = ? OR ${p.sql} OR attendance_id IN (SELECT id FROM attendance WHERE ${p.sql}))`, params: [user.id, ...p.params, ...p.params] });
   }
   if (m === 'announcements' && !can(user, 'hr.announce')) {
-    const deps = user.departments.length ? user.departments : [''];
-    add({ sql: `(audience IS NULL OR audience = 'ALL' OR (audience = 'DEPT' AND audience_value IN (${deps.map(() => '?').join(',')})) OR (audience = 'ROLE' AND audience_value = ?))`, params: [...deps, user.role] });
+    add(audienceOf(user));
     add({ sql: '(expires_at IS NULL OR expires_at > ?)', params: [orgNow()] });
   }
   return { where, params };
@@ -157,6 +171,7 @@ const readFilter = (m, mod, user) => {
 const COST_FIELDS = { items: ['cost', 'salePrice'], maintenance_logs: ['cost'] };
 /** Values as JSON, without what this caller may not see. */
 const shapeRows = async (m, rows, user) => {
+  if (m === 'salary_history') return slipsOut(rows);
   const out = rowsOut(m, rows);
   if (m === 'employees') {
     const hide = [...(can(user, 'hr.salaries.view') ? [] : SALARY_FIELDS), ...(can(user, 'hr.private') ? [] : PRIVATE_FIELDS)];
@@ -311,4 +326,4 @@ for (const [m, mod] of Object.entries(MODULES)) {
   }));
 }
 
-module.exports = { router, listQuery, readFilter, shapeRows, createRecord, updateRecord, mayUse, SALARY_FIELDS, PRIVATE_FIELDS };
+module.exports = { router, listQuery, readFilter, audienceOf, shapeRows, createRecord, updateRecord, mayUse, SALARY_FIELDS, PRIVATE_FIELDS };

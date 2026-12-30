@@ -5,9 +5,12 @@ const { rowsOut } = require('../schema');
 const { audit } = require('../audit');
 const { h, bad, forbidden, notFound } = require('../http');
 const { can, requirePerm } = require('../authz/permissions');
+const { isOn } = require('../authz/features');
 const { personScope, employeeScope, itemScope } = require('../authz/scope');
 const { eachDay, orgToday, monthsBetween } = require('../time');
-const { summaryFor } = require('../services/attendance');
+const { summaryFor } = require('../services/timesheet');
+const leave = require('../services/leave');
+const settings = require('../settings');
 const { toCsv } = require('../csv');
 
 const router = express.Router();
@@ -17,6 +20,7 @@ const num = (key, label, total = true) => ({ key, label, type: 'number', total }
 const money = (key, label) => ({ key, label, type: 'money', total: true });
 const date = (key, label) => ({ key, label, type: 'date' });
 
+const withConn = async (fn) => { const conn = await pool.getConnection(); try { return await fn(conn); } finally { conn.release(); } };
 /** AND-able scope fragment, or nothing. */
 const and = (f) => (f ? { sql: ` AND ${f.sql}`, params: f.params } : { sql: '', params: [] });
 
@@ -28,12 +32,9 @@ const REPORTS = {
   attendance: {
     title: 'Attendance', perm: 'hr.attendance', hint: 'Per person for the period',
     columns: [text('name', 'Name'), text('department', 'Department'), num('working_days', 'Working days'), num('present', 'Present'), num('late', 'Late'),
-      num('half_day', 'Half days'), num('on_leave', 'Leave'), num('unpaid_leave', 'Unpaid leave'), num('absent', 'Absent'), num('hours', 'Hours')],
-    async rows({ user, from, to, department }) {
-      const conn = await pool.getConnection();
-      try { return (await summaryFor(conn, from, to, { scopeUser: user, department })).filter(r => r.is_active || r.records > 0); }
-      finally { conn.release(); }
-    }
+      num('half_day', 'Half days'), num('on_leave', 'Leave'), num('unpaid_leave', 'Unpaid leave'), num('absent', 'Absent'), num('unpaid_days', 'Days not paid'), num('hours', 'Hours'), num('extra', 'Overtime hours')],
+    rows: ({ user, from, to, department }) => withConn(async conn => (await summaryFor(conn, from, to, { scopeUser: user, department }))
+      .filter(r => r.is_active || r.records > 0).map(r => ({ ...r, extra: Math.round((r.overtime + r.overtime_off) * 10) / 10 })))
   },
   leave: {
     title: 'Leave', perm: 'hr.leaves', hint: 'Requests that fall in the period',
@@ -48,18 +49,84 @@ const REPORTS = {
         [to, from, ...(department ? [department] : []), ...s.params]);
     }
   },
+  leave_days: {
+    title: 'Leave days left', perm: 'hr.leaves.approve', hint: 'For the year in which the period ends',
+    columns: [text('name', 'Name'), text('department', 'Department'), text('type_label', 'Type'), num('total_days', 'Days a year', false), num('carried_days', 'Carried over', false),
+      num('used_days', 'Used'), num('pending_days', 'Waiting'), num('remaining_days', 'Left')],
+    rows: ({ user, to, department }) => withConn(async (conn) => {
+      const labels = Object.fromEntries((await conn.query("SELECT value, label FROM lookup_options WHERE category = 'LEAVE_TYPE'")).map(r => [r.value, r.label]));
+      return (await leave.balancesOfAll(conn, user, Number(to.slice(0, 4)), department)).flatMap(p => p.balances.map(b => ({ name: p.name, department: p.department, type_label: labels[b.leave_type] || b.leave_type, ...b })));
+    })
+  },
+  staff: {
+    title: 'Joined and left', perm: 'hr.view', hint: 'Staff who started or finished in the period',
+    columns: [text('name', 'Name'), text('department', 'Department'), text('role', 'Job title'), text('what', 'What'), date('date', 'Date'), text('reason', 'Reason')],
+    rows({ user, from, to, department }) {
+      const s = and(employeeScope(user, 'e')), dep = department ? ' AND e.department = ?' : '', p = [from, to, ...(department ? [department] : []), ...s.params];
+      return query(
+        `SELECT e.name, e.department, e.role, 'Joined' AS what, e.joining_date AS date, NULL AS reason FROM employees e WHERE e.joining_date BETWEEN ? AND ?${dep}${s.sql}
+         UNION ALL SELECT e.name, e.department, e.role, 'Left', e.leaving_date, COALESCE(o.label, e.leaving_reason) FROM employees e
+           LEFT JOIN lookup_options o ON o.category = 'LEAVING_REASON' AND o.value = e.leaving_reason WHERE e.leaving_date BETWEEN ? AND ?${dep}${s.sql} ORDER BY date, name`, [...p, ...p]);
+    }
+  },
+  documents: {
+    title: 'Documents that expire', perm: 'hr.documents', hint: 'Staff documents that are valid until a day in the period', ahead: true,
+    columns: [date('expires_on', 'Valid until'), text('name', 'Name'), text('department', 'Department'), text('kind', 'Kind'), text('title', 'Document')],
+    rows({ user, from, to, department }) {
+      const s = and(employeeScope(user, 'e'));
+      return query(
+        `SELECT d.expires_on, e.name, e.department, COALESCE(o.label, d.type) AS kind, COALESCE(d.title, d.original_filename) AS title FROM employee_documents d JOIN employees e ON e.id = d.employee_id
+           LEFT JOIN lookup_options o ON o.category = 'DOC_TYPE' AND o.value = d.type
+          WHERE e.is_active = TRUE AND d.expires_on BETWEEN ? AND ?${department ? ' AND e.department = ?' : ''}${s.sql} ORDER BY d.expires_on, e.name`, [from, to, ...(department ? [department] : []), ...s.params]);
+    }
+  },
   payroll: {
     title: 'Payroll', perm: 'hr.salaries.view', hint: 'Payslips paid in the period',
-    columns: [date('payment_date', 'Paid on'), text('month_year', 'Month'), text('employee_name', 'Name'), text('department', 'Department'), text('bank_account', 'Bank account'), money('earned', 'Salary'),
-      money('bonus', 'Bonus'), money('pf_deduction', 'Provident fund'), money('deduction', 'Deduction'), money('amount_paid', 'Net paid')],
+    columns: [date('payment_date', 'Paid on'), text('month_year', 'Month'), text('employee_name', 'Name'), text('department', 'Department'), money('earned', 'Salary'), money('allowances', 'Allowances'), money('overtime_pay', 'Overtime'),
+      money('bonus', 'Bonus'), { ...money('pf_deduction', 'Provident fund'), setting: 'pf_label' }, money('other_deductions', 'Other deductions'), money('loan_deduction', 'Advance or loan'),
+      money('deduction', 'Deduction'), money('amount_paid', 'Net paid')],
     rows({ user, from, to, department }) {
       const f = employeeScope(user, 'e'), s = and(f);
       return query(
-        `SELECT s.payment_date, s.month_year, s.employee_name, e.department, e.bank_account, COALESCE(s.earned_base, s.base_salary, s.amount_paid + s.pf_deduction + COALESCE(s.deduction, 0) - s.bonus) AS earned,
+        `SELECT s.payment_date, s.month_year, s.employee_name, e.department, s.allowances, s.overtime_pay, s.other_deductions, s.loan_deduction, COALESCE(s.earned_base, s.base_salary, s.amount_paid + s.pf_deduction + COALESCE(s.deduction, 0) - s.bonus) AS earned,
                 s.bonus, s.pf_deduction, COALESCE(s.deduction, 0) AS deduction, s.amount_paid
            FROM salary_history s LEFT JOIN employees e ON e.id = s.employee_id
           WHERE s.payment_date BETWEEN ? AND ? ${department ? 'AND e.department = ?' : ''}${s.sql} ORDER BY s.payment_date, s.employee_name`,
         [from, to, ...(department ? [department] : []), ...s.params]);
+    }
+  },
+  bank: {
+    title: 'Bank transfers', perm: 'hr.salaries.view', hint: 'What the bank needs: everyone paid by transfer in the period',
+    columns: [text('employee_name', 'Name'), { ...text('bank_account', 'Bank account'), perm: 'hr.private' }, text('month_year', 'Month'), date('payment_date', 'Paid on'), text('payment_ref', 'Reference'), money('amount_paid', 'Amount')],
+    rows({ user, from, to, department }) {
+      const s = and(employeeScope(user, 'e'));
+      return query(
+        `SELECT s.employee_name, e.bank_account, s.month_year, s.payment_date, s.payment_ref, s.amount_paid FROM salary_history s LEFT JOIN employees e ON e.id = s.employee_id
+          WHERE s.payment_date BETWEEN ? AND ? AND COALESCE(s.payment_method, 'BANK') = 'BANK'${department ? ' AND e.department = ?' : ''}${s.sql} ORDER BY s.payment_date, s.employee_name`, [from, to, ...(department ? [department] : []), ...s.params]);
+    }
+  },
+  fund: {
+    title: 'Provident fund', setting: 'pf_label', perm: 'hr.salaries.view', hint: 'Taken from salaries in the period, and altogether',
+    columns: [text('employee_name', 'Name'), text('department', 'Department'), num('slips', 'Payslips'), money('period', 'In the period'), money('so_far', 'Altogether')],
+    rows({ user, from, to, department }) {
+      const s = and(employeeScope(user, 'e'));
+      return query(
+        `SELECT MAX(s.employee_name) AS employee_name, e.department, SUM(s.payment_date BETWEEN ? AND ? AND s.pf_deduction > 0) AS slips,
+                SUM(IF(s.payment_date BETWEEN ? AND ?, s.pf_deduction, 0)) AS period, SUM(IF(s.payment_date <= ?, s.pf_deduction, 0)) AS so_far
+           FROM salary_history s LEFT JOIN employees e ON e.id = s.employee_id WHERE 1 = 1${department ? ' AND e.department = ?' : ''}${s.sql}
+          GROUP BY s.employee_id, e.department HAVING so_far > 0 ORDER BY 1`, [from, to, from, to, to, ...(department ? [department] : []), ...s.params]);
+    }
+  },
+  loans: {
+    title: 'Advances and loans', perm: 'hr.loans', hint: 'Given in the period, and everything that is still open',
+    columns: [text('employee_name', 'Name'), text('department', 'Department'), text('kind', 'Kind'), date('given', 'Given on'), text('status', 'Status'), money('amount', 'Amount'), money('paid_back', 'Paid back'), money('open', 'Open')],
+    rows({ user, from, to, department }) {
+      const s = and(employeeScope(user, 'e'));
+      return query(
+        `SELECT l.employee_name, e.department, IF(l.kind = 'LOAN', 'Loan', 'Advance') AS kind, DATE(COALESCE(l.decided_at, l.created_at)) AS given, CASE l.status WHEN 'ACTIVE' THEN 'Running' WHEN 'PAID' THEN 'Paid back' ELSE 'Written off' END AS status,
+                l.amount, (SELECT COALESCE(SUM(p.amount), 0) FROM loan_payments p WHERE p.loan_id = l.id) AS paid_back, IF(l.status = 'ACTIVE', l.balance, 0) AS open
+           FROM loans l LEFT JOIN employees e ON e.id = l.employee_id
+          WHERE l.status IN ('ACTIVE', 'PAID', 'WRITTEN_OFF') AND (l.status = 'ACTIVE' OR DATE(COALESCE(l.decided_at, l.created_at)) BETWEEN ? AND ?)${department ? ' AND e.department = ?' : ''}${s.sql} ORDER BY l.employee_name, given`, [from, to, ...(department ? [department] : []), ...s.params]);
     }
   },
   assets: {
@@ -74,7 +141,7 @@ const REPORTS = {
       const today = orgToday();
       return Array.from(rows, ({ rate, ...r }) => ({
         ...r,
-        book_value: ['SOLD', 'SCRAPPED'].includes(r.status) ? 0
+        book_value: ['SOLD', 'SCRAPPED', 'LOST'].includes(r.status) ? 0
           : Math.round(r.cost * Math.max(0, 1 - (rate / 100) * (Math.max(0, monthsBetween(r.purchaseDate, today)) / 12)) * 100) / 100
       }));
     }
@@ -91,9 +158,11 @@ const REPORTS = {
   }
 };
 
+// Some titles are chosen in Settings, such as the name of the provident fund.
+const named = (x, fallback) => (x.setting && settings.get()[x.setting]) || fallback;
 router.use('/reports', requirePerm('reports.view'));
 router.get('/reports', (req, res) => res.json(Object.entries(REPORTS)
-  .filter(([, r]) => can(req.user, r.perm)).map(([id, { title, hint }]) => ({ id, title, hint }))));
+  .filter(([id, r]) => can(req.user, r.perm) && (id !== 'loans' || isOn('loans'))).map(([id, r]) => ({ id, title: named(r, r.title), hint: r.hint, ahead: !!r.ahead }))));
 
 router.get('/reports/:id', h(async (req, res) => {
   const report = Object.hasOwn(REPORTS, req.params.id) ? REPORTS[req.params.id] : null;
@@ -104,7 +173,7 @@ router.get('/reports/:id', h(async (req, res) => {
   if (to < from) throw bad('The end date must not be before the start date');
   if (Date.parse(to) - Date.parse(from) > 366 * 86400000 || eachDay(from, to).length > 366) throw bad('A report can cover at most one year');
   const department = req.query.department ? String(req.query.department) : null;
-  const columns = report.columns.filter(c => can(req.user, c.perm)).map(({ perm: _p, ...c }) => c);
+  const columns = report.columns.filter(c => can(req.user, c.perm)).map(({ perm: _p, setting, ...c }) => ({ ...c, label: named({ setting }, c.label) }));
   const keys = columns.map(c => c.key);
   const rows = Array.from(await report.rows({ user: req.user, from, to, department }), r => Object.fromEntries(keys.map(k => [k, r[k] ?? null])));
   if (req.query.format === 'csv') {
@@ -116,7 +185,7 @@ router.get('/reports/:id', h(async (req, res) => {
   }
   const totals = Object.fromEntries(columns.filter(c => c.total)
     .map(c => [c.key, Math.round(rows.reduce((a, r) => a + (Number(r[c.key]) || 0), 0) * 100) / 100]));
-  res.json({ id: req.params.id, title: report.title, columns, rows, totals, from, to, department });
+  res.json({ id: req.params.id, title: named(report, report.title), columns, rows, totals, from, to, department });
 }));
 
 module.exports = { router };

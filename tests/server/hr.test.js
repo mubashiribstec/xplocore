@@ -266,7 +266,7 @@ d('payroll', () => {
     await record('omar', '2026-03-02', '09:00', '19:00'); await record('omar', '2026-03-03', '09:00', '17:20'); await record('omar', '2026-03-07', '10:00', '14:00');
     await query("UPDATE settings SET attendance_start_date = '2030-01-01'"); await settings.load();
     // 44000 / 22 days / 8 hours = 250 an hour: 2 h x 1.5 + 4 h x 2
-    expect(await pay(month, 'omar')).toMatchObject({ suggested: { overtime: 2750 }, net: 46750 });
+    expect(await pay(month, 'omar')).toMatchObject({ overtime_info: { hours: 2, hours_off: 4, amount: 2750 }, suggested: { overtime: 2750 }, overtime: 2750, net: 46750 });
     await set({ overtime: 'OFF' });
     expect((await pay(month, 'omar')).net).toBe(44000);
     await query('UPDATE settings SET attendance_start_date = NULL'); await settings.load();
@@ -282,6 +282,7 @@ d('payroll', () => {
     expect(await one('SELECT amount_paid, bonus, rounding, payment_method, payment_ref, payment_date, counted_to FROM salary_history WHERE employee_id = ?', [ids.saraEmp]))
       .toMatchObject({ amount_paid: 61200, bonus: 1230, rounding: -30, payment_method: 'CASH', payment_ref: 'March run', payment_date: '2026-03-31', counted_to: '2026-03-31' });
     expect(Number((await one('SELECT COUNT(*) AS c FROM payroll_adjustments')).c)).toBe(0);
+    await send('put', `/payroll/${month}/${ids.saraEmp}`, 'hr', { bonus: 9 }, 409);
     expect((await lastAlert('sara')).message).toMatch(/payslip for March 2026/);
     const mine = await get('/my/payslips', 'sara');
     expect(mine[0]).toMatchObject({ amount_paid: 61200, breakdown: { attendance: { working_days: 22 } } });

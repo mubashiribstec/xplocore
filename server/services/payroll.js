@@ -5,6 +5,7 @@ const { cleanRow, insertSql, rowsOut } = require('../schema');
 const { bad, forbidden, notFound, conflict } = require('../http');
 const { employeeScope, isSelf, assertPersonInScope } = require('../authz/scope');
 const { isOn } = require('../authz/features');
+const { can } = require('../authz/permissions');
 const { orgToday, addDays, monthsBetween, monthLabel, monthRange } = require('../time');
 const { monthlySummary } = require('./timesheet');
 const { money, loadRates, salaryIn, loadParts, linesFor } = require('./salaries');
@@ -117,7 +118,7 @@ const workOut = (emp, m, typed = {}) => {
   }
   const exact = money(fixed + chosen.bonus + chosen.overtime - chosen.deduction - chosen.loan), net = exact < 0 ? exact : round(exact);
   return {
-    ...t, no_attendance: a.records === 0, unpaid_days: unpaidDays, late_days: a.late_days, carry, overtime, suggested, ...chosen, notes: typed.notes ?? draft.notes ?? null,
+    ...t, no_attendance: a.records === 0, unpaid_days: unpaidDays, late_days: a.late_days, carry, overtime_info: overtime, suggested, ...chosen, notes: typed.notes ?? draft.notes ?? null,
     changed: DRAFT.filter(k => chosen[k] !== suggested[k]), loans: myLoans.map(l => ({ id: l.id, kind: l.kind, balance: Number(l.balance), instalment: Number(l.instalment) })),
     rounding: money(net - exact), net, method: emp.bank_account && m.methods.includes('BANK') ? 'BANK' : (m.methods.includes('CASH') ? 'CASH' : m.methods[0] || null)
   };
@@ -150,7 +151,7 @@ const preview = async (conn, user, ym) => {
     rows: emps.map(e => {
       const a = m.sums.get(e.id), w = workOut(e, m);
       return {
-        employee_id: e.id, name: e.name, department: e.department, joining_date: e.joining_date, leaving_date: e.leaving_date, bank_account: e.bank_account,
+        employee_id: e.id, name: e.name, department: e.department, joining_date: e.joining_date, leaving_date: e.leaving_date, ...(can(user, 'hr.private') ? { bank_account: e.bank_account } : {}),
         self: isSelf(user, { employee_id: e.id, user_id: e.user_id }) && !user.isAdmin, base_salary: w.base, salary_missing: w.base <= 0, ...w,
         attendance: { present: a.present, late: a.late, half_day: a.half_day, on_leave: a.on_leave, unpaid_leave: a.unpaid_leave, absent: a.absent, working_days: a.month_working_days, hours: a.hours },
         suggested_deduction: w.suggested.deduction, total_pf: pfBy.get(e.id) || 0, paid: m.paid.has(e.id) ? slipsOut([m.paid.get(e.id)])[0] : null
@@ -164,6 +165,7 @@ const saveDraft = async (conn, user, ym, employeeId, body) => {
   if (!YM.test(String(ym))) throw bad('Month must be YYYY-MM');
   const emp = await lockStaff(conn, user, employeeId);
   if (!user.isAdmin && isSelf(user, { employee_id: emp.id, user_id: emp.user_id })) throw forbidden('Your own payslip is recorded as it is worked out. Ask a colleague for changes.');
+  if ((await conn.query('SELECT id FROM salary_history WHERE employee_id = ? AND month = ? LIMIT 1', [emp.id, ym])).length) throw conflict(`${emp.name} has already been paid for ${monthLabel(ym)}`);
   const id = `${emp.id}:${ym}`.slice(0, 70), row = { notes: String(body.notes || '').trim().slice(0, 255) || null };
   for (const k of DRAFT) {
     row[k] = body[k] === undefined || body[k] === null || body[k] === '' ? null : money(body[k]);

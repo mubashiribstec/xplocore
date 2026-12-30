@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { askRejectReason, confirmDialog } from './Confirm.tsx';
 import toast from 'react-hot-toast';
-import { User, LeaveRequest, LeaveBalance, LookupOption, SystemSettings, Employee } from '../types.ts';
+import { User, LeaveRequest, LeaveBalance, SystemSettings, Employee } from '../types.ts';
 import { apiService } from '../api.ts';
-import { can, getSession } from '../lib/permissions.ts';
+import { can, isAdmin as adminNow } from '../lib/permissions.ts';
+import { labelOf, optionsOf } from '../lib/lists.ts';
 import { formatDate, todayYmd, ymdLocal } from '../lib/dates.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
 import Modal from './Modal.tsx';
@@ -24,10 +25,9 @@ type Decision = 'APPROVED' | 'REJECTED' | 'CANCELLED';
  */
 const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, employees }) => {
   const canApprove = can('hr.leaves.approve');
-  const isAdmin = getSession()?.permissions.includes('*') ?? false;
+  const isAdmin = adminNow();
   const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
   const [balances, setBalances] = useState<LeaveBalance[]>([]);
-  const [types, setTypes] = useState<LookupOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -48,9 +48,8 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, employees }) => 
     } finally { setLoading(false); }
   }, [currentUser.id]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { apiService.getLookups('LEAVE_TYPE').then(setTypes).catch(() => setTypes([])); }, []);
 
-  const labelFor = (value: string) => types.find(t => t.value === value)?.label || value;
+  const labelFor = (value: string) => labelOf('LEAVE_TYPE', value);
   const isOwn = (l: LeaveRequest) => l.user_id === currentUser.id || (!!currentUser.employee_id && l.employee_id === currentUser.employee_id);
   const mayDecide = (l: LeaveRequest) => canApprove && (!isOwn(l) || isAdmin);
   const visible = useMemo(() => leaves.filter(l => !statusFilter || l.status === statusFilter), [leaves, statusFilter]);
@@ -204,18 +203,17 @@ const LeaveModule: React.FC<LeaveModuleProps> = ({ currentUser, employees }) => 
 
       {form && (
         <LeaveFormModal
-          leave={form.leave} types={types} balances={balances} canApprove={canApprove} currentUser={currentUser} employees={employees}
+          leave={form.leave} balances={balances} canApprove={canApprove} currentUser={currentUser} employees={employees}
           onClose={() => setForm(null)} onSaved={async () => { setForm(null); await load(); }}
         />
       )}
-      {allocOpen && <AllowanceModal employees={employees} types={types} onClose={() => { setAllocOpen(false); load(); }} />}
+      {allocOpen && <AllowanceModal employees={employees} onClose={() => { setAllocOpen(false); load(); }} />}
     </div>
   );
 };
 
 interface FormProps {
   leave?: LeaveRequest;
-  types: LookupOption[];
   balances: LeaveBalance[];
   canApprove: boolean;
   currentUser: User;
@@ -224,17 +222,16 @@ interface FormProps {
   onSaved: () => void;
 }
 
-const LeaveFormModal: React.FC<FormProps> = ({ leave, types, balances, canApprove, currentUser, employees, onClose, onSaved }) => {
+const LeaveFormModal: React.FC<FormProps> = ({ leave, balances, canApprove, currentUser, employees, onClose, onSaved }) => {
   const staff = useMemo(() => employees.filter(e => e.is_active !== false).sort((a, b) => a.name.localeCompare(b.name)), [employees]);
   const [f, setF] = useState({
     employee_id: '',                                   // '' = myself
     start_date: leave ? ymdLocal(leave.start_date) : '',
     end_date: leave ? ymdLocal(leave.end_date) : '',
-    leave_type: leave?.leave_type || types[0]?.value || '',
+    leave_type: leave?.leave_type || optionsOf('LEAVE_TYPE')[0]?.[0] || '',
     reason: leave?.reason || '',
     half_day: !!leave?.half_day
   });
-  useEffect(() => { if (!f.leave_type && types[0]) setF(prev => ({ ...prev, leave_type: types[0].value })); }, [types, f.leave_type]);
 
   const forSelf = !leave && !f.employee_id;
   const bal = forSelf ? balances.find(b => b.leave_type === f.leave_type) : undefined;
@@ -271,8 +268,7 @@ const LeaveFormModal: React.FC<FormProps> = ({ leave, types, balances, canApprov
         )}
         <Field label="Leave type" hint={bal ? `${bal.remaining_days ?? bal.total_days - bal.used_days} of ${bal.total_days} day(s) available` : 'Weekends and holidays are not counted'}>
           <select required className={inputCls} value={f.leave_type} onChange={e => setF({ ...f, leave_type: e.target.value })}>
-            {!types.some(t => t.value === f.leave_type) && f.leave_type && <option value={f.leave_type}>{f.leave_type}</option>}
-            {types.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+            {optionsOf('LEAVE_TYPE', leave?.leave_type).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
         </Field>
         <Field label="Reason"><textarea required rows={3} maxLength={2000} className={inputCls} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} /></Field>
@@ -283,7 +279,7 @@ const LeaveFormModal: React.FC<FormProps> = ({ leave, types, balances, canApprov
 };
 
 /** Yearly allowance per person and leave type. Used days are never changed here. */
-const AllowanceModal: React.FC<{ employees: Employee[]; types: LookupOption[]; onClose: () => void }> = ({ employees, types, onClose }) => {
+const AllowanceModal: React.FC<{ employees: Employee[]; onClose: () => void }> = ({ employees, onClose }) => {
   const staff = useMemo(() => employees.filter(e => e.is_active !== false).sort((a, b) => a.name.localeCompare(b.name)), [employees]);
   const [employeeId, setEmployeeId] = useState('');
   const [year, setYear] = useState(Number(todayYmd().slice(0, 4)));
@@ -315,7 +311,7 @@ const AllowanceModal: React.FC<{ employees: Employee[]; types: LookupOption[]; o
     } catch (err: any) { toast.error(err.message || 'Could not save allowances'); }
   });
 
-  const label = (v: string) => types.find(t => t.value === v)?.label || v;
+  const label = (v: string) => labelOf('LEAVE_TYPE', v);
   return (
     <Modal title="Leave allowances" onClose={onClose}>
       <form onSubmit={save} className="space-y-5">

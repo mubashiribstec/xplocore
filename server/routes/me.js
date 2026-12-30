@@ -3,10 +3,10 @@ const express = require('express');
 const { query, pool } = require('../db');
 const { rowsOut } = require('../schema');
 const { h } = require('../http');
-const { can } = require('../authz/permissions');
-const { personScope } = require('../authz/scope');
+const { can, MODULES } = require('../authz/permissions');
+const { isOn, requireFeature } = require('../authz/features');
+const { personScope, itemScope } = require('../authz/scope');
 const { readFilter } = require('./crud');
-const { MODULES } = require('../authz/permissions');
 const { orgToday, orgNow, addDays } = require('../time');
 const { resolvePerson, personWhere } = require('../services/people');
 const leave = require('../services/leave');
@@ -38,15 +38,15 @@ router.get('/home', h(async (req, res) => {
       balances: can(user, 'hr.leaves') ? await leave.balancesFor(conn, person, Number(today.slice(0, 4))) : null,
       requests: can(user, 'hr.leaves') ? rowsOut('leave_requests', await conn.query(
         `SELECT * FROM leave_requests WHERE ${w.sql} AND (status = 'PENDING' OR (status = 'APPROVED' AND end_date >= ?)) ORDER BY start_date LIMIT 5`, [...w.params, today])) : null,
-      assets: person.employee_id ? rowsOut('items', await conn.query(
+      assets: person.employee_id && isOn('assets') ? rowsOut('items', await conn.query(
         "SELECT id, name, serial, category, assignmentDate FROM items WHERE assigned_employee_id = ? AND status IN ('ASSIGNED', 'IN-USE') ORDER BY name", [person.employee_id])) : []
     };
   } finally { conn.release(); }
 
   const others = !user.isAdmin && user.scope === 'SELF' ? null : personScope(user);
-  const seesTeam = user.isAdmin || user.scope !== 'SELF';
+  const seesTeam = user.isAdmin || user.scope !== 'SELF', mine = itemScope(user);
   const [announcements, holidays, pendingLeave, removals, away, passes, warranties, stock] = await Promise.all([
-    visible('announcements', user, '(expires_at IS NULL OR expires_at > ?)', [orgNow()], 'ORDER BY pinned DESC, posted_at DESC LIMIT 4'),
+    isOn('announcements') ? visible('announcements', user, '(expires_at IS NULL OR expires_at > ?)', [orgNow()], 'ORDER BY pinned DESC, posted_at DESC LIMIT 4') : [],
     query('SELECT date, label, recurring FROM holidays').then(rows => rows
       .map(r => { // a yearly holiday counts for its next occurrence
         const d = String(r.date).slice(0, 10);
@@ -60,13 +60,15 @@ router.get('/home', h(async (req, res) => {
       ? visible('attendance_delete_requests', user, "status = 'PENDING'", [], 'ORDER BY timestamp LIMIT 20') : null,
     can(user, 'hr.leaves') && seesTeam
       ? query(`SELECT username, leave_type, end_date FROM leave_requests WHERE status = 'APPROVED' AND start_date <= ? AND end_date >= ? ${others ? `AND ${others.sql}` : ''} ORDER BY username LIMIT 20`, [today, today, ...(others ? others.params : [])]).then(r => Array.from(r)) : null,
-    can(user, ['inv.view', 'inv.move'])
-      ? query("SELECT id, itemName, personName, expectedReturn FROM gate_passes WHERE type = 'OUT' AND status = 'OPEN' AND expectedReturn < ? ORDER BY expectedReturn LIMIT 20", [today]).then(r => Array.from(r)) : null,
+    can(user, ['inv.view', 'inv.move']) && isOn('gatepass')
+      ? visible('gate_passes', user, "type = 'OUT' AND status = 'OPEN' AND expectedReturn < ?", [today], 'ORDER BY expectedReturn LIMIT 20')
+        .then(r => r.map(({ id, itemId, itemName, personName, expectedReturn }) => ({ id, itemId, itemName, personName, expectedReturn }))) : null,
     can(user, 'inv.view')
-      ? query("SELECT id, name, warranty FROM items WHERE warranty BETWEEN ? AND ? AND COALESCE(is_kit, 0) = 0 AND status NOT IN ('SOLD', 'SCRAPPED') ORDER BY warranty LIMIT 20", [today, addDays(today, 30)]).then(r => Array.from(r)) : null,
+      ? query(`SELECT id, name, warranty FROM items WHERE warranty BETWEEN ? AND ? AND COALESCE(is_kit, 0) = 0 AND status NOT IN ('SOLD', 'SCRAPPED') ${mine ? `AND ${mine.sql}` : ''} ORDER BY warranty LIMIT 20`,
+        [today, addDays(today, Number(settings.get().warranty_notice_days ?? 30)), ...(mine ? mine.params : [])]).then(r => Array.from(r)) : null,
     can(user, 'inv.view')
       ? query(`SELECT COALESCE(NULLIF(category, ''), 'Uncategorised') AS category, SUM(status IN ('AVAILABLE', 'BACKUP')) AS available, MAX(COALESCE(low_stock_threshold, 0)) AS threshold
-                 FROM items WHERE COALESCE(is_kit, 0) = 0 AND status NOT IN ('SOLD', 'SCRAPPED') GROUP BY 1 HAVING threshold > 0 AND available <= threshold ORDER BY 1`)
+                 FROM items WHERE COALESCE(is_kit, 0) = 0 AND status NOT IN ('SOLD', 'SCRAPPED') ${mine ? `AND ${mine.sql}` : ''} GROUP BY 1 HAVING threshold > 0 AND available <= threshold ORDER BY 1`, mine ? mine.params : [])
         .then(r => Array.from(r, x => ({ category: x.category, available: Number(x.available), threshold: Number(x.threshold) }))) : null
   ]);
   res.json({
@@ -83,7 +85,7 @@ router.get('/my/contact', h(async (req, res) => {
 }));
 
 // A person's own payslips; no payroll permission needed.
-router.get('/my/payslips', h(async (req, res) => {
+router.get('/my/payslips', requireFeature('payroll'), h(async (req, res) => {
   if (!req.user.employee_id) return res.json([]);
   res.json(rowsOut('salary_history', await query(
     `SELECT id, employee_id, employee_name, month_year, payment_date, base_salary, earned_base, bonus, pf_deduction, deduction, unpaid_days, amount_paid, notes

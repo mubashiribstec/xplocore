@@ -1,129 +1,76 @@
-
-import { can } from '../lib/permissions.ts';
-import { formatDate } from '../lib/dates.ts';
-import React, { useEffect, useState } from 'react';
-import { confirmDialog } from './Confirm.tsx';
+import React, { useCallback, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import { apiService } from '../api.ts';
 import { EmployeeDocument } from '../types.ts';
+import { apiService } from '../api.ts';
+import { can } from '../lib/permissions.ts';
+import { addDaysYmd, formatDate, todayYmd } from '../lib/dates.ts';
+import { labelOf, optionsOf } from '../lib/lists.ts';
+import { confirmDialog } from './Confirm.tsx';
+import Modal from './Modal.tsx';
+import { Button, Field, IconButton, inputCls } from './ui.tsx';
 
-interface Props {
-  employeeId: string;
-}
+const size = (b: number) => (b >= 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round((b || 0) / 1024))} KB`);
+const blank = () => ({ type: optionsOf('DOC_TYPE')[0]?.[0] || 'OTHER', title: '', expires_on: '' });
 
-const FALLBACK_TYPES = ['CONTRACT', 'NID', 'PASSPORT', 'CERTIFICATE', 'OFFER_LETTER', 'OTHER'];
-
-const fmtSize = (b: number) => {
-  if (!b) return '0 B';
-  const u = ['B', 'KB', 'MB']; let i = 0; let n = b;
-  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
-  return `${n.toFixed(n >= 10 ? 0 : 1)} ${u[i]}`;
-};
-
-const EmployeeDocumentsPanel: React.FC<Props> = ({ employeeId }) => {
-  const [docs, setDocs] = useState<EmployeeDocument[]>([]);
+/** Papers of a staff member: contracts, ID copies, certificates. */
+const EmployeeDocumentsPanel: React.FC<{ employeeId: string }> = ({ employeeId }) => {
+  const [docs, setDocs] = useState<EmployeeDocument[] | null>(null);
+  const [form, setForm] = useState<{ doc?: EmployeeDocument; about: ReturnType<typeof blank>; file: File | null } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [docType, setDocType] = useState('CONTRACT');
-  const [docTypes, setDocTypes] = useState<string[]>(FALLBACK_TYPES);
-  useEffect(() => {
-    apiService.getLookups('DOC_TYPE').then(rows => {
-      const vals = (rows || []).map(r => r.value).filter(Boolean);
-      if (vals.length) {
-        setDocTypes(vals);
-        setDocType(prev => vals.includes(prev) ? prev : vals[0]);
-      }
-    }).catch(() => {});
-  }, []);
+  const canEdit = can('hr.documents');
+  const load = useCallback(() => apiService.getEmployeeDocuments(employeeId).then(setDocs).catch((e: any) => { setDocs([]); toast.error(e.message || 'Could not load the documents'); }), [employeeId]);
+  useEffect(() => { load(); }, [load]);
 
-  const canEdit = can('hr.employees.manage');
-
-  const load = async () => {
-    try { setDocs(await apiService.getEmployeeDocuments(employeeId)); }
-    catch (err: any) { toast.error(err.message || 'Failed to load documents'); }
-  };
-
-  useEffect(() => { load(); }, [employeeId]); // eslint-disable-line react-hooks/exhaustive-deps -- reload when the employee changes
-
-  const handleUpload = async (file: File) => {
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form) return;
     setBusy(true);
     try {
-      await apiService.uploadEmployeeDocument(employeeId, file, docType);
-      toast.success('Document uploaded');
-      load();
-    } catch (err: any) {
-      toast.error(err.message || 'Upload failed');
-    } finally { setBusy(false); }
+      if (form.doc) await apiService.updateEmployeeDocument(form.doc.id, form.about);
+      else if (form.file) await apiService.uploadEmployeeDocument(employeeId, form.file, form.about);
+      toast.success('Document saved'); setForm(null); load();
+    } catch (err: any) { toast.error(err.message || 'Could not save the document', { duration: 6000 }); }
+    finally { setBusy(false); }
   };
-
-  const handleDownload = async (d: EmployeeDocument) => {
-    try { await apiService.downloadEmployeeDocument(d.id, d.original_filename); }
-    catch (err: any) { toast.error(err.message || 'Download failed'); }
+  const remove = async (d: EmployeeDocument) => {
+    if (!await confirmDialog({ title: 'Delete this document?', body: d.title || d.original_filename, tone: 'danger', confirmLabel: 'Delete' })) return;
+    try { await apiService.deleteEmployeeDocument(d.id); toast.success('Deleted'); load(); } catch (e: any) { toast.error(e.message || 'Could not delete'); }
   };
-
-  const handleDelete = async (d: EmployeeDocument) => {
-    if (!await confirmDialog({ title: 'Delete this document?', body: d.original_filename, tone: 'danger', confirmLabel: 'Delete' })) return;
-    try {
-      await apiService.deleteEmployeeDocument(d.id);
-      toast.success('Deleted');
-      load();
-    } catch (err: any) { toast.error(err.message || 'Delete failed'); }
-  };
+  const expiry = (d?: string | null) => (!d ? null : d < todayYmd() ? <b className="text-rose-700">ended {formatDate(d)}</b> : d <= addDaysYmd(todayYmd(), 30) ? <b className="text-amber-800">ends {formatDate(d)}</b> : <>ends {formatDate(d)}</>);
 
   return (
-    <div className="bg-slate-50 rounded-2xl border border-slate-100 p-4 space-y-3">
-      <div className="flex items-center justify-between">
-        <h4 className="text-xs font-bold text-slate-500">Documents</h4>
-        {canEdit && (
-          <label className="px-3 py-1.5 bg-primary-600 text-white rounded-lg text-xs font-bold cursor-pointer hover:bg-primary-700 transition">
-            {busy ? <i className="fas fa-spinner animate-spin"></i> : <><i className="fas fa-upload mr-1"></i> Upload</>}
-            <input
-              type="file"
-              className="hidden"
-              disabled={busy}
-              onChange={e => { const f = e.target.files?.[0]; if (f) handleUpload(f); e.target.value = ''; }}
-            />
-          </label>
-        )}
+    <section>
+      <div className="flex items-center justify-between gap-3 mb-2">
+        <h3 className="font-bold text-slate-800">Documents</h3>
+        {canEdit && <Button size="sm" tone="secondary" icon="fa-plus" onClick={() => setForm({ about: blank(), file: null })}>Add document</Button>}
       </div>
-      {canEdit && (
-        <label className="block flex items-center gap-2">
-          <span className="text-xs font-bold text-slate-500">Type</span>
-          <select value={docType} onChange={e => setDocType(e.target.value)} className="px-2 py-1 bg-white border border-slate-100 rounded text-xs">
-            {docTypes.map(t => <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>)}
-          </select>
-          <p className="text-xs text-slate-500">PDF / DOC / image · max 10 MB</p>
-        </label>
-      )}
-      <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-        {docs.length === 0 && (
-          <p className="text-xs text-slate-500 italic text-center py-4">No documents on file yet.</p>
-        )}
-        {docs.map(d => (
-          <div key={d.id} className="flex items-center justify-between p-3 bg-white border border-slate-100 rounded-xl">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 bg-slate-50 text-slate-500 rounded-lg flex items-center justify-center text-sm">
-                <i className={`fas ${d.mime_type?.startsWith('image/') ? 'fa-image' : 'fa-file-alt'}`}></i>
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-slate-800 truncate">{d.original_filename}</p>
-                <p className="text-xs text-slate-500">{(d.type || 'OTHER').replace(/_/g, ' ')} · {fmtSize(d.size)} · {formatDate(d.uploaded_at)}</p>
-              </div>
+      {docs && !docs.length && <p className="text-sm text-slate-500">No documents yet.</p>}
+      <ul className="divide-y divide-slate-100">
+        {docs?.map(d => (
+          <li key={d.id} className="py-2.5 flex items-center gap-3">
+            <i className={`fas ${d.mime_type?.startsWith('image/') ? 'fa-image' : 'fa-file-lines'} text-slate-500 w-5 text-center`} aria-hidden="true"></i>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-semibold text-slate-800 truncate">{d.title || d.original_filename}</p>
+              <p className="text-xs text-slate-500">{labelOf('DOC_TYPE', d.type)} · {size(d.size)} · added {formatDate(d.uploaded_at)}{d.expires_on && <> · {expiry(d.expires_on)}</>}</p>
             </div>
-            <div className="flex gap-1 ml-2 shrink-0">
-              <button type="button" onClick={() => handleDownload(d)} className="w-8 h-8 rounded-lg bg-primary-50 text-primary-600 hover:bg-primary-100" title="Download" aria-label="Download">
-                <i className="fas fa-download text-xs"></i>
-              </button>
-              {canEdit && (
-                <button type="button" onClick={() => handleDelete(d)} className="w-8 h-8 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100" title="Delete" aria-label="Delete">
-                  <i className="fas fa-trash-alt text-xs"></i>
-                </button>
-              )}
-            </div>
-          </div>
+            <IconButton icon="fa-download" label={`Download ${d.title || d.original_filename}`} onClick={() => apiService.downloadEmployeeDocument(d.id, d.original_filename).catch(e => toast.error(e.message))} />
+            {canEdit && <IconButton icon="fa-pen" label={`Edit ${d.title || d.original_filename}`} onClick={() => setForm({ doc: d, about: { type: d.type || 'OTHER', title: d.title || '', expires_on: d.expires_on || '' }, file: null })} />}
+            {canEdit && <IconButton icon="fa-trash-alt" tone="danger" label={`Delete ${d.title || d.original_filename}`} onClick={() => remove(d)} />}
+          </li>
         ))}
-      </div>
-    </div>
+      </ul>
+      {form && (
+        <Modal title={form.doc ? 'Edit document' : 'Add document'} size="sm" onClose={() => setForm(null)}>
+          <form onSubmit={save} className="space-y-5">
+            {!form.doc && <Field label="File" hint="PDF, Word, Excel, text or a picture, up to 10 MB"><input type="file" required accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,image/png,image/jpeg,image/webp" className={`${inputCls} file:mr-3 file:border-0 file:bg-transparent file:font-semibold`} onChange={e => setForm({ ...form, file: e.target.files?.[0] || null })} /></Field>}
+            <Field label="Kind"><select className={inputCls} value={form.about.type} onChange={e => setForm({ ...form, about: { ...form.about, type: e.target.value } })}>{optionsOf('DOC_TYPE', form.about.type).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+            <Field label="Name (optional)"><input maxLength={150} className={inputCls} value={form.about.title} onChange={e => setForm({ ...form, about: { ...form.about, title: e.target.value } })} placeholder="For example Passport" /></Field>
+            <Field label="Valid until (optional)" hint="HR is reminded before this day"><input type="date" className={inputCls} value={form.about.expires_on} onChange={e => setForm({ ...form, about: { ...form.about, expires_on: e.target.value } })} /></Field>
+            <div className="flex justify-end gap-3"><Button tone="secondary" onClick={() => setForm(null)}>Cancel</Button><Button type="submit" icon="fa-save" busy={busy}>Save</Button></div>
+          </form>
+        </Modal>
+      )}
+    </section>
   );
 };
-
 export default EmployeeDocumentsPanel;

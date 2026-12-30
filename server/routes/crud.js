@@ -8,8 +8,8 @@ const { cleanRow, rowsOut, insertSql, updateSql, columnsOf } = require('../schem
 const { nextId } = require('../ids');
 const { audit, changesOf, snapshot } = require('../audit');
 const { h, bad, forbidden, notFound, conflict, writeLimiter } = require('../http');
-const { MODULES, NATURAL_KEY_TABLES, can } = require('../authz/permissions');
-const { isOn } = require('../authz/features');
+const { MODULES, NATURAL_KEY_TABLES, can, requirePerm } = require('../authz/permissions');
+const { isOn, requireFeature } = require('../authz/features');
 const { personScope, employeeScope, itemScope, isSelf, assertPersonInScope, seesAll } = require('../authz/scope');
 const { orgNow, orgToday } = require('../time');
 const { searchWhere } = require('../search');
@@ -163,7 +163,11 @@ const shapeRows = async (m, rows, user) => {
     for (const r of out) if (!isSelf(user, { user_id: r.user_id, employee_id: r.id })) for (const k of hide) delete r[k];
   }
   if (COST_FIELDS[m] && !can(user, 'inv.costs')) for (const r of out) for (const k of COST_FIELDS[m]) delete r[k];
-  if (m === 'roles' && !can(user, ['system.roles', 'hr.users'])) return out.map(({ id, label, color }) => ({ id, label, color }));
+  if (m === 'roles') {
+    if (!can(user, ['system.roles', 'hr.users'])) return out.map(({ id, label, color }) => ({ id, label, color }));
+    const used = Object.fromEntries((await query('SELECT role, COUNT(*) AS c FROM users WHERE is_active = TRUE GROUP BY role')).map(r => [r.role, Number(r.c)]));
+    for (const r of out) r.people = used[r.id] || 0;
+  }
   if (custom.ENTITIES.includes(m)) await custom.shape(m, out, user);
   if (m === 'announcements') {
     const done = new Set((await query('SELECT announcement_id FROM announcement_acks WHERE user_id = ?', [user.id])).map(r => r.announcement_id));
@@ -242,6 +246,28 @@ const listQuery = (m, req) => {
 };
 
 const router = express.Router();
+
+// "I have read this" on an announcement, and who has done so.
+const announcementFor = async (req) => {
+  const f = readFilter('announcements', MODULES.announcements, req.user);
+  const a = (await query(`SELECT * FROM announcements WHERE ${[...f.where, 'id = ?'].join(' AND ')}`, [...f.params, req.params.id]))[0];
+  if (!a) throw notFound('Announcement not found');
+  return a;
+};
+router.post('/announcements/:id/ack', writeLimiter, requireFeature('announcements'), h(async (req, res) => {
+  const a = await announcementFor(req);
+  await query('INSERT IGNORE INTO announcement_acks (id, announcement_id, user_id, acked_at) VALUES (?, ?, ?, UTC_TIMESTAMP())', [`${a.id}:${req.user.id}`.slice(0, 110), a.id, req.user.id]);
+  res.json({ success: true });
+}));
+router.get('/announcements/:id/acks', requirePerm('hr.announce'), h(async (req, res) => {
+  const a = await announcementFor(req);
+  const rows = await query(
+    `SELECT u.id, u.full_name, u.department, k.acked_at FROM users u LEFT JOIN announcement_acks k ON k.user_id = u.id AND k.announcement_id = ?
+      WHERE u.is_active = TRUE AND (? IN ('', 'ALL') OR (? = 'DEPT' AND u.department = ?) OR (? = 'ROLE' AND u.role = ?)) ORDER BY k.acked_at IS NOT NULL, u.full_name`,
+    [a.id, a.audience || '', a.audience || '', a.audience_value || '', a.audience || '', a.audience_value || '']);
+  res.json(rowsOut('announcement_acks', rows));
+}));
+
 for (const [m, mod] of Object.entries(MODULES)) {
   if (m === 'users') continue;                 // dedicated router (routes/users.js)
   const allow = (perm) => (req, _res, next) => next(mayUse(m, req.user, perm) ? undefined : forbidden());

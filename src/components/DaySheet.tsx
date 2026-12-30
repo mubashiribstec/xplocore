@@ -3,7 +3,8 @@ import toast from 'react-hot-toast';
 import { DaySheetData } from '../types.ts';
 import { apiService } from '../api.ts';
 import { addDaysYmd } from '../lib/dates.ts';
-import { Button, Card, EmptyRow, IconButton, TableWrap, inputCls, statusText } from './ui.tsx';
+import { labelOf } from '../lib/lists.ts';
+import { Button, Card, EmptyRow, IconButton, TableWrap, inputCls } from './ui.tsx';
 
 type Line = { status: string; check_in: string; check_out: string };
 const CHOICES: [string, string][] = [['PRESENT', 'Present'], ['LATE', 'Late'], ['HALF-DAY', 'Half day'], ['ABSENT', 'Absent'], ['ON-LEAVE', 'On leave']];
@@ -92,7 +93,7 @@ const DaySheet: React.FC<{ today: string; onSaved: () => void }> = ({ today, onS
                   <td>{r.department || '—'}</td>
                   <td>
                     <select aria-label={`Attendance of ${r.name}`} disabled={r.self} title={r.self ? 'You cannot record your own attendance' : undefined} className={`${inputCls} !w-40 !py-2`} value={l.status} onChange={e => set(r, { status: e.target.value })}>
-                      <option value="" disabled={!!r.record}>{r.leave ? `Leave: ${statusText(r.leave.type)}${r.leave.half_day ? ' (half)' : ''}` : r.working ? 'Not recorded' : data?.holiday ? 'Holiday' : 'Day off'}</option>
+                      <option value="" disabled={!!r.record}>{r.leave ? `Leave: ${labelOf('LEAVE_TYPE', r.leave.type)}${r.leave.half_day ? ' (half)' : ''}` : r.working ? 'Not recorded' : data?.holiday ? 'Holiday' : 'Day off'}</option>
                       {CHOICES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
                     </select>
                   </td>

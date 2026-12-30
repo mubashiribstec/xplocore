@@ -165,8 +165,10 @@ const mayImport = (req, _res, next) => {
   next(can(req.user, 'data.import') && can(req.user, m === 'users' ? 'hr.users' : MODULES[m].write) ? undefined : forbidden());
 };
 
+const ownFields = async (m, user) => (custom.ENTITIES.includes(m) ? (await custom.fieldsOf(m)).filter(f => !custom.hidden(f, user)) : []);
+
 router.get('/:module/template', mayImport, h(async (req, res) => {
-  const file = await importer.template(req.params.module);
+  const file = await importer.template(req.params.module, await ownFields(req.params.module, req.user));
   if (!file) throw notFound('There is no template for this list');
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="${req.params.module}_template.xlsx"`);
@@ -191,14 +193,20 @@ router.post('/:module/import', writeLimiter, mayImport, (req, res, next) => {
   const { headers, rows } = parsed;
   if (!headers.length || !rows.length) throw bad('No data rows found');
   if (rows.length > MAX_IMPORT_ROWS) throw bad(`Too many rows (${rows.length}); the limit is ${MAX_IMPORT_ROWS} per file`);
-  const sheet = importer.normalise(m, headers, rows);
+  const sheet = importer.normalise(m, headers, rows, await ownFields(m, req.user));
   if (!sheet.used.length) throw bad(`None of the headings (${headers.slice(0, 6).join(', ')}…) is known. Download the template to see which ones are.`);
 
   let inserted = 0, updated = 0, skipped = 0, failed = 0;
   const errors = [], notes = new Set();
   const departments = await query('SELECT name FROM departments');
   req.importing = true;                        // an import may describe assets that are already assigned
-  for (const [i, row] of sheet.rows.entries()) {
+  // A test run does everything for real inside one transaction and then takes it all back.
+  const dry = req.query.dry === '1';
+  const importRows = async (perRow) => {
+    inserted = updated = skipped = failed = 0; errors.length = 0; notes.clear();
+    for (const [i, row] of sheet.rows.entries()) await importRow(i, row, perRow);
+  };
+  const importRow = async (i, row, perRow) => {
     try {
       if (row.error) throw bad(row.error);
       const data = Object.fromEntries(Object.entries(row.data).filter(([k]) => !(IMPORT_DENY[m] || []).includes(k)));
@@ -208,7 +216,7 @@ router.post('/:module/import', writeLimiter, mayImport, (req, res, next) => {
         if (hit) data.department = hit.name; else notes.add(`Department "${data.department}" is not in the department list yet`);
       }
       // Every row goes through the same rules as the screens, in its own transaction.
-      const exists = await withTx(async (conn) => {
+      const exists = await perRow(async (conn) => {
         const id = data.id ? String(data.id) : null;
         if (m === 'users') {
           const cur = (await conn.query('SELECT id FROM users WHERE id = ? OR username = ?', [id || '', String(data.username || '')]));
@@ -235,12 +243,25 @@ router.post('/:module/import', writeLimiter, mayImport, (req, res, next) => {
       if (exists === 'same') skipped++; else if (exists) updated++; else inserted++;
     } catch (e) {
       failed++;
+      if (dry && [1213, 1205].includes(e.errno)) throw e;                     // let the whole test run start again
       if (errors.length < 100) errors.push(`Row ${i + 2}: ${e.expose || !e.errno ? e.message : (e.errno === 1062 ? 'duplicate value' : 'invalid value')}`);
     }
+  };
+  if (dry) {
+    const TAKE_BACK = new Error('test run');
+    await withTx(async (conn) => {
+      await importRows(async (fn) => {
+        await conn.query('SAVEPOINT import_row');
+        try { return await fn(conn); } catch (e) { await conn.query('ROLLBACK TO SAVEPOINT import_row').catch(() => {}); throw e; }
+      });
+      throw TAKE_BACK;
+    }).catch(e => { if (e !== TAKE_BACK) throw e; });
+  } else {
+    await importRows(withTx);
+    await audit(req, 'IMPORT', m, `+${inserted} ~${updated} !${failed}`);
   }
   bumpUserCache();
-  await audit(req, 'IMPORT', m, `+${inserted} ~${updated} !${failed}`);
-  res.json({ success: true, inserted: inserted + updated, created: inserted, updated, skipped, failed, errors, notes: Array.from(notes).slice(0, 20), used_columns: sheet.used, ignored_columns: sheet.ignored });
+  res.json({ success: true, dry_run: dry, inserted: inserted + updated, created: inserted, updated, skipped, failed, errors, notes: Array.from(notes).slice(0, 20), used_columns: sheet.used, ignored_columns: sheet.ignored });
 }));
 
 // ------------------------------------------------------------------ backup / restore

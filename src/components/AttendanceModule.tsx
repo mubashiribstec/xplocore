@@ -4,13 +4,12 @@ import toast from 'react-hot-toast';
 import { AttendanceRecord, AttendanceDeleteRequest, AttendanceSummary, User, Employee, SystemSettings } from '../types.ts';
 import { apiService } from '../api.ts';
 import { can } from '../lib/permissions.ts';
+import { go } from '../lib/route.ts';
 import { html, raw, printDocument } from '../lib/html.ts';
 import { parseDate, formatDate, formatTime, formatDateTime, todayYmd, addDaysYmd, monthKey, monthLabel, ymdLocal } from '../lib/dates.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
 import Modal from './Modal.tsx';
 import DaySheet from './DaySheet.tsx';
-import HolidayManager from './HolidayManager.tsx';
-import ShiftManager from './ShiftManager.tsx';
 import { Button, Field, SubmitButton, StatusBadge, inputCls, TableWrap } from './ui.tsx';
 
 interface AttendanceModuleProps {
@@ -47,7 +46,6 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, employ
   const [requests, setRequests] = useState<AttendanceDeleteRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<'matrix' | 'list' | 'day'>(canManage ? 'day' : 'matrix');
-  const [dialog, setDialog] = useState<'' | 'holidays' | 'shifts'>('');
   const [ledgerLimit, setLedgerLimit] = useState(50);
   const [editing, setEditing] = useState<{ record?: AttendanceRecord } | null>(null);
 
@@ -178,7 +176,7 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, employ
               <i className="fas fa-sign-in-alt"></i> Check In
             </button>
           )}
-          {canManage && <><Button tone="secondary" icon="fa-calendar-day" onClick={() => setDialog('holidays')}>Holidays</Button><Button tone="secondary" icon="fa-business-time" onClick={() => setDialog('shifts')}>Shifts</Button></>}
+          {can('hr.calendar') && <><Button tone="secondary" icon="fa-umbrella-beach" onClick={() => go('lists', 'holidays')}>Holidays</Button><Button tone="secondary" icon="fa-clock" onClick={() => go('lists', 'shifts')}>Shifts</Button></>}
         </div>
       </div>
 
@@ -350,8 +348,6 @@ const AttendanceModule: React.FC<AttendanceModuleProps> = ({ currentUser, employ
         </div>
       )}
 
-      <HolidayManager isOpen={dialog === 'holidays'} onClose={() => { setDialog(''); load(); }} />
-      <ShiftManager isOpen={dialog === 'shifts'} onClose={() => { setDialog(''); load(); }} />
       {editing && (
         <AttendanceEntryModal
           record={editing.record} employees={employees} today={today}

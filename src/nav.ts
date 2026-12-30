@@ -1,66 +1,77 @@
+import { can, feature } from './lib/permissions.ts';
+
 /** One definition of every screen: who may open it, its menu entry and title. */
-export interface NavItem { id: string; icon: string; label: string; permission?: string | string[] }
+export interface NavItem {
+  id: string; icon: string; label: string;
+  permission?: string | string[];
+  /** Part of the software that must be switched on. */
+  feature?: string;
+  /** Other words people may search for. */
+  words?: string;
+}
 export interface NavGroup { title: string; items: NavItem[] }
 
 export const NAV_GROUPS: NavGroup[] = [
   {
     title: 'My work',
     items: [
-      { id: 'home', icon: 'fa-house', label: 'Home' },
-      { id: 'announcements', icon: 'fa-bullhorn', label: 'Announcements' },
-      { id: 'notifications', icon: 'fa-bell', label: 'Alerts' },
-      { id: 'my-payslips', icon: 'fa-receipt', label: 'My Payslips' }
+      { id: 'home', icon: 'fa-house', label: 'Home', words: 'start dashboard today' },
+      { id: 'announcements', icon: 'fa-bullhorn', label: 'Announcements', feature: 'announcements', words: 'news policy' },
+      { id: 'notifications', icon: 'fa-bell', label: 'Alerts', words: 'notifications messages' },
+      { id: 'my-payslips', icon: 'fa-receipt', label: 'My payslips', feature: 'payroll', words: 'salary pay' }
     ]
   },
   {
-    title: 'Human Resources',
+    title: 'Human resources',
     items: [
-      { id: 'employees', icon: 'fa-users-cog', label: 'Staff Directory', permission: 'hr.view' },
-      { id: 'org-chart', icon: 'fa-sitemap', label: 'Org Chart', permission: 'hr.view' },
-      { id: 'attendance', icon: 'fa-user-clock', label: 'Attendance', permission: 'hr.attendance' },
-      { id: 'leaves', icon: 'fa-calendar-alt', label: 'Leave', permission: 'hr.leaves' },
-      { id: 'salaries', icon: 'fa-file-invoice-dollar', label: 'Payroll', permission: 'hr.salaries' }
+      { id: 'employees', icon: 'fa-users', label: 'Staff', permission: 'hr.view', words: 'employees directory people' },
+      { id: 'org-chart', icon: 'fa-sitemap', label: 'Org chart', permission: 'hr.view', words: 'managers teams reporting' },
+      { id: 'attendance', icon: 'fa-user-clock', label: 'Attendance', permission: 'hr.attendance', words: 'check in out time absent late' },
+      { id: 'leaves', icon: 'fa-calendar-alt', label: 'Leave', permission: 'hr.leaves', words: 'vacation holiday sick time off' },
+      { id: 'salaries', icon: 'fa-file-invoice-dollar', label: 'Payroll', permission: 'hr.salaries.view', words: 'salary payslip pay' }
     ]
   },
   {
     title: 'Assets',
     items: [
-      { id: 'dashboard', icon: 'fa-chart-pie', label: 'Asset Overview', permission: 'inv.view' },
-      { id: 'items', icon: 'fa-cube', label: 'Asset Register', permission: 'inv.view' },
-      { id: 'kits', icon: 'fa-cubes-stacked', label: 'Asset Kits', permission: 'inv.view' },
-      { id: 'purchases', icon: 'fa-shopping-cart', label: 'Procurement', permission: 'inv.procure' },
-      { id: 'reorder', icon: 'fa-cart-plus', label: 'Reorder Suggestions', permission: 'inv.procure' },
-      { id: 'budgets', icon: 'fa-wallet', label: 'Budgets', permission: 'inv.budget' },
-      { id: 'gate_pass', icon: 'fa-ticket-alt', label: 'Gate Pass', permission: ['inv.view', 'inv.move'] },
-      { id: 'movements', icon: 'fa-exchange-alt', label: 'Movements', permission: ['inv.move', 'inv.view'] },
-      { id: 'maintenance', icon: 'fa-tools', label: 'Maintenance', permission: 'inv.maintenance' },
-      { id: 'sales', icon: 'fa-tags', label: 'Sales & Disposal', permission: 'inv.view' }
+      { id: 'dashboard', icon: 'fa-chart-pie', label: 'Asset overview', permission: 'inv.view', words: 'charts value' },
+      { id: 'items', icon: 'fa-cube', label: 'Asset register', permission: 'inv.view', words: 'inventory equipment laptop' },
+      { id: 'kits', icon: 'fa-cubes-stacked', label: 'Kits', permission: 'inv.view', words: 'bundle set' },
+      { id: 'purchases', icon: 'fa-shopping-cart', label: 'Purchases', permission: 'inv.procure', words: 'orders procurement buy' },
+      { id: 'reorder', icon: 'fa-cart-plus', label: 'Reorder', permission: 'inv.procure', words: 'low stock' },
+      { id: 'budgets', icon: 'fa-wallet', label: 'Budgets', permission: 'inv.budget', words: 'money limit' },
+      { id: 'gate_pass', icon: 'fa-ticket-alt', label: 'Gate passes', permission: ['inv.view', 'inv.move'], feature: 'gatepass', words: 'out return' },
+      { id: 'movements', icon: 'fa-exchange-alt', label: 'Movements', permission: ['inv.move', 'inv.view'], words: 'history ledger' },
+      { id: 'maintenance', icon: 'fa-tools', label: 'Maintenance', permission: 'inv.maintenance', words: 'repair ticket broken' },
+      { id: 'sales', icon: 'fa-tags', label: 'Sold and scrapped', permission: 'inv.view', words: 'disposal sales written off' }
     ]
   },
   {
     title: 'Organisation',
     items: [
-      { id: 'departments', icon: 'fa-building', label: 'Departments', permission: 'hr.departments' },
-      { id: 'suppliers', icon: 'fa-truck-loading', label: 'Suppliers', permission: 'sys.suppliers' },
-      { id: 'licenses', icon: 'fa-key', label: 'Software Licences', permission: 'sys.licenses' },
-      { id: 'reports', icon: 'fa-chart-column', label: 'Reports', permission: ['hr.attendance', 'hr.leaves', 'hr.salaries', 'inv.view', 'inv.move'] }
+      { id: 'departments', icon: 'fa-building', label: 'Departments', permission: 'hr.departments', words: 'teams' },
+      { id: 'suppliers', icon: 'fa-truck-loading', label: 'Suppliers', permission: 'sys.suppliers', words: 'vendors' },
+      { id: 'licenses', icon: 'fa-key', label: 'Software licences', permission: 'sys.licenses', words: 'keys seats subscriptions' },
+      { id: 'reports', icon: 'fa-chart-column', label: 'Reports', permission: 'reports.view', words: 'export statistics' }
     ]
   },
   {
     title: 'Administration',
     items: [
-      { id: 'user-mgmt', icon: 'fa-user-shield', label: 'Accounts', permission: 'hr.users' },
-      { id: 'roles', icon: 'fa-id-badge', label: 'Roles & Permissions', permission: 'system.settings' },
-      { id: 'audit-logs', icon: 'fa-clipboard-list', label: 'Audit Log', permission: 'system.settings' },
-      { id: 'system-health', icon: 'fa-heartbeat', label: 'System Health', permission: 'system.settings' }
+      { id: 'user-mgmt', icon: 'fa-user-shield', label: 'Accounts', permission: 'hr.users', words: 'users logins password' },
+      { id: 'roles', icon: 'fa-id-badge', label: 'Roles', permission: 'system.roles', words: 'permissions access rights' },
+      { id: 'lists', icon: 'fa-list-check', label: 'Lists and fields', permission: ['system.lists', 'hr.calendar', 'hr.salaries.edit'], words: 'dropdown options holidays shifts own fields letters leave types allowances' },
+      { id: 'audit-logs', icon: 'fa-clipboard-list', label: 'Audit log', permission: 'system.audit', words: 'history who changed' },
+      { id: 'system-health', icon: 'fa-heart-pulse', label: 'System health', permission: ['system.settings', 'system.audit'], words: 'database status version' },
+      { id: 'settings', icon: 'fa-gear', label: 'Settings', permission: ['system.settings', 'system.backup'], words: 'configuration company logo e-mail security backup licence' }
     ]
   }
 ];
 
-// Reached from buttons rather than the main menu.
-const EXTRA: NavItem[] = [
-  { id: 'settings', icon: 'fa-cog', label: 'Settings', permission: 'system.settings' }
-];
+/** Reached from the menu at the top right. */
+const EXTRA: NavItem[] = [{ id: 'account', icon: 'fa-user', label: 'My account', words: 'profile password two-step devices phone address' }];
 
 export const ALL_TABS: NavItem[] = [...NAV_GROUPS.flatMap(g => g.items), ...EXTRA];
 export const TAB_BY_ID: Record<string, NavItem> = Object.fromEntries(ALL_TABS.map(t => [t.id, t]));
+/** May the signed-in person open this screen? */
+export const mayOpen = (t?: NavItem) => !!t && can(t.permission) && feature(t.feature);

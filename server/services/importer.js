@@ -47,9 +47,10 @@ const HEADINGS = {
 };
 const plain = (s) => String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
-/** heading in the file -> our column. Exact column names (as exported) always win. */
-const mapHeaders = (table, headers) => {
+/** heading in the file -> our column. Exact column names (as exported) always win. Own fields go by their name. */
+const mapHeaders = (table, headers, fields = []) => {
   const cols = columnsOf(table), byPlain = new Map(cols.map(c => [plain(c), c]));
+  for (const f of fields) byPlain.set(plain(f.label), `custom:${f.id}`);
   for (const [col, names] of Object.entries(HEADINGS[table] || {})) for (const n of names) if (!byPlain.has(plain(n)) && cols.includes(col)) byPlain.set(plain(n), col);
   if (table === 'users') byPlain.set('password', 'password');
   const map = new Map(), taken = new Set();
@@ -91,9 +92,11 @@ const parseNumber = (v) => {
 const parseBool = (v) => (typeof v === 'boolean' ? v : !/^(0|no|n|false|off|inactive|left|resigned|terminated|disabled)$/i.test(String(v).trim()));
 
 /** Convert parsed sheet rows. Each result is { data } or { error }, in file order. */
-const normalise = (table, headers, rows) => {
-  const map = mapHeaders(table, headers);
-  const usStyle = new Map([...map].filter(([, c]) => kindOfColumn(table, c) === 'date').map(([h, c]) => [c, monthFirst(rows.map(r => r[h]))]));
+const normalise = (table, headers, rows, fields = []) => {
+  const map = mapHeaders(table, headers, fields);
+  const own = new Map(fields.map(f => [`custom:${f.id}`, f]));
+  const kindOf = (col) => (own.has(col) ? { DATE: 'date', NUMBER: 'number' }[own.get(col).type] : kindOfColumn(table, col));
+  const usStyle = new Map([...map].filter(([, c]) => kindOf(c) === 'date').map(([h, c]) => [c, monthFirst(rows.map(r => r[h]))]));
   const out = rows.map((raw) => {
     try {
       const data = {};
@@ -102,29 +105,29 @@ const normalise = (table, headers, rows) => {
         if (typeof v === 'string') v = v.trim().replace(/^'(?=[=+\-@\t\r])/, '');      // undo the export's formula guard
         if (v === '' || v === undefined) v = null;
         if (v !== null) {
-          const kind = kindOfColumn(table, col);
+          const kind = kindOf(col);
           if (kind === 'date') v = parseDate(v, usStyle.get(col));
           else if (kind === 'number') v = parseNumber(v);
           else if (kind === 'bool') v = parseBool(v);
         }
-        data[col] = v;
+        if (own.has(col)) (data.custom ||= {})[own.get(col).id] = v; else data[col] = v;
       }
       return { data };
     } catch (e) { return { error: e.message }; }
   });
-  return { rows: out, used: [...map].map(([head, column]) => ({ head, column })), ignored: headers.filter(x => !map.has(x)) };
+  return { rows: out, used: [...map].map(([head, column]) => ({ head, column: own.get(column)?.label || column })), ignored: headers.filter(x => !map.has(x)) };
 };
 
 /** An empty sheet with the headings we understand best. */
-const template = async (table) => {
-  const cols = HEADINGS[table];
-  if (!cols) return null;
+const template = async (table, fields = []) => {
+  if (!HEADINGS[table]) return null;
+  const cols = { ...HEADINGS[table], ...Object.fromEntries(fields.map(f => [f.id, [f.label]])) };
   const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet(table);
   const list = Object.entries(cols).filter(([c]) => c !== 'id');
   ws.columns = list.map(([, n]) => ({ header: n[0], width: Math.max(14, n[0].length + 4) }));
   ws.getRow(1).font = { bold: true };
   list.forEach(([c], i) => {
-    if (kindOfColumn(table, c) === 'date') { ws.getColumn(i + 1).numFmt = 'dd/mm/yyyy'; ws.getCell(1, i + 1).note = 'day/month/year'; }
+    if (kindOfColumn(table, c) === 'date' || fields.some(f => f.id === c && f.type === 'DATE')) { ws.getColumn(i + 1).numFmt = 'dd/mm/yyyy'; ws.getCell(1, i + 1).note = 'day/month/year'; }
   });
   return wb.xlsx.writeBuffer();
 };

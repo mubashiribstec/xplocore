@@ -1,12 +1,9 @@
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { InventoryItem } from '../types.ts';
-import { apiService } from '../api.ts';
+import { optionsOf } from '../lib/lists.ts';
 import { SubmitButton } from './ui.tsx';
 
-const FALLBACK_ISSUE_TYPES = [
-  'Hardware Failure', 'Physical Damage', 'Software Corruption', 'Screen Damage', 'Battery Issue'
-];
 
 interface MaintenanceFormProps {
   items: InventoryItem[];
@@ -17,16 +14,10 @@ interface MaintenanceFormProps {
 }
 
 const MaintenanceForm: React.FC<MaintenanceFormProps> = ({ items, onSubmit, initialData, currencySymbol = 'Rs.', busy }) => {
-  const [issueTypes, setIssueTypes] = useState<string[]>(FALLBACK_ISSUE_TYPES);
-  useEffect(() => {
-    apiService.getLookups('ISSUE_TYPE').then(rows => {
-      const vals = (rows || []).map(r => r.value).filter(Boolean);
-      if (vals.length) setIssueTypes(vals);
-    }).catch(() => {});
-  }, []);
+  const issueTypes = optionsOf('ISSUE_TYPE', initialData?.issueType).map(([v]) => v);
   const [formData, setFormData] = useState({
     itemId:       initialData?.itemId       || '',
-    issueType:    initialData?.issueType    || 'Hardware Failure',
+    issueType:    initialData?.issueType    || issueTypes[0] || '',
     description:  initialData?.description  || '',
     cost:         initialData?.cost         ?? 0,
     status:       initialData?.status       || 'OPEN',

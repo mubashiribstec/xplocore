@@ -45,13 +45,43 @@ export const datetimeLocal = (input: Date | string = new Date()): string => {
   return d ? `${ymdLocal(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` : '';
 };
 
+/** How dates are written, as chosen under Settings → Region and format. */
+let style = { date: 'D MMM YYYY', time: '24', weekStart: 1 };
+export const setDateStyle = (s: { date_format?: string; time_format?: string; week_start?: string | number }) => {
+  style = { date: s.date_format || 'D MMM YYYY', time: s.time_format || '24', weekStart: Number(s.week_start ?? 1) };
+};
+/** 0 = Sunday … 6 = Saturday. */
+export const weekStart = () => style.weekStart;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 export const formatDate = (input: Date | string | null | undefined, fallback = '—'): string => {
   const d = parseDate(input);
-  return d ? d.toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' }) : fallback;
+  if (!d) return fallback;
+  const y = d.getFullYear(), m = d.getMonth(), day = d.getDate();
+  if (style.date === 'DD/MM/YYYY') return `${pad(day)}/${pad(m + 1)}/${y}`;
+  if (style.date === 'MM/DD/YYYY') return `${pad(m + 1)}/${pad(day)}/${y}`;
+  if (style.date === 'YYYY-MM-DD') return `${y}-${pad(m + 1)}-${pad(day)}`;
+  return `${day} ${MONTHS[m]} ${y}`;
 };
 export const formatTime = (input: Date | string | null | undefined, fallback = '—'): string => {
   const d = parseDate(input);
-  return d ? d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : fallback;
+  if (!d) return fallback;
+  const h = d.getHours(), min = pad(d.getMinutes());
+  return style.time === '12' ? `${h % 12 || 12}:${min} ${h < 12 ? 'AM' : 'PM'}` : `${pad(h)}:${min}`;
+};
+/** A plain "HH:MM" from a shift or a setting. */
+export const formatClock = (hhmm?: string | null, fallback = '—'): string => (hhmm && /^\d{1,2}:\d{2}/.test(hhmm) ? formatTime(`2000-01-01 ${hhmm.slice(0, 5).padStart(5, '0')}:00`) : fallback);
+/** "today", "yesterday", "3 days ago" … for things that happened recently. */
+export const formatAgo = (input: Date | string | null | undefined, fallback = 'never'): string => {
+  const d = parseDate(input);
+  if (!d) return fallback;
+  const min = Math.round((Date.now() - d.getTime()) / 60000);
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  const days = daysBetween(d, new Date());
+  if (days === 0) return `today ${formatTime(d)}`;
+  if (days === 1) return `yesterday ${formatTime(d)}`;
+  return days < 30 ? `${days} days ago` : formatDate(d);
 };
 export const formatDateTime = (input: Date | string | null | undefined, fallback = '—'): string => {
   const d = parseDate(input);

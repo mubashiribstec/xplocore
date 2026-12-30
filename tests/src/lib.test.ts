@@ -2,7 +2,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { ymdLocal, parseDate, datetimeLocal, daysBetween, addDaysYmd, monthKey, monthLabel, formatDate } from '../../src/lib/dates.ts';
 import { escapeHtml, html, raw } from '../../src/lib/html.ts';
-import { can, setSession, seesOthers } from '../../src/lib/permissions.ts';
+import { can, feature, setSession, seesOthers, Session } from '../../src/lib/permissions.ts';
+import { switchOff, switchOn } from '../../src/lib/access.ts';
 import { stockByCategory, lowStock, isActiveAsset } from '../../src/lib/stock.ts';
 import { ItemStatus, InventoryItem } from '../../src/types.ts';
 
@@ -51,23 +52,36 @@ describe('html escaping', () => {
 
 describe('permissions', () => {
   const user = { id: 'U-1', username: 'u', full_name: 'U', role: 'STAFF', department: 'IT', is_active: true };
+  const session = (over: Partial<Session>): Session => ({
+    user, permissions: [], features: ['leave'], is_admin: false, scope: 'SELF', asset_scope: 'SELF', departments: ['IT'], role: { id: 'STAFF', label: 'Employee', color: 'slate' },
+    must_change_password: false, password_expired: false, two_factor: false, must_set_up_two_factor: false, ...over
+  });
   beforeEach(() => setSession(null));
   it('denies everything when signed out', () => {
     expect(can('hr.view')).toBe(false);
     expect(can(null)).toBe(false);
   });
   it('grants only the listed permissions', () => {
-    setSession({ user, permissions: ['hr.view', 'hr.leaves'], scope: 'SELF', role: { id: 'STAFF', label: 'Employee', color: 'slate' } });
+    setSession(session({ permissions: ['hr.view', 'hr.leaves'] }));
     expect(can('hr.view')).toBe(true);
     expect(can('hr.salaries')).toBe(false);
     expect(can(['hr.salaries', 'hr.leaves'])).toBe(true);
     expect(can(undefined)).toBe(true);
     expect(seesOthers()).toBe(false);
   });
-  it('treats the administrator wildcard as everything', () => {
-    setSession({ user, permissions: ['*'], scope: 'ALL', role: { id: 'ADMIN', label: 'Administrator', color: 'indigo' } });
-    expect(can('system.settings')).toBe(true);
+  it('knows which parts of the software are on', () => {
+    expect(feature('leave')).toBe(false);
+    setSession(session({ scope: 'TEAM' }));
+    expect(feature('leave')).toBe(true);
+    expect(feature('payroll')).toBe(false);
+    expect(feature(undefined)).toBe(true);
     expect(seesOthers()).toBe(true);
+  });
+  it('ticking a permission brings what it needs, unticking removes what needs it', () => {
+    const implies = { 'hr.employees.delete': ['hr.employees.manage'], 'hr.employees.manage': ['hr.view'], 'hr.private': ['hr.view'] };
+    expect(switchOn(implies, [], 'hr.employees.delete').sort()).toEqual(['hr.employees.delete', 'hr.employees.manage', 'hr.view']);
+    expect(switchOff(implies, ['hr.view', 'hr.employees.manage', 'hr.private', 'hr.leaves'], 'hr.employees.manage')).toEqual(['hr.view', 'hr.private', 'hr.leaves']);
+    expect(switchOff(implies, ['hr.view', 'hr.employees.manage', 'hr.private', 'hr.leaves'], 'hr.view')).toEqual(['hr.leaves']);
   });
 });
 

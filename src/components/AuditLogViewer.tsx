@@ -1,155 +1,108 @@
-
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
+import { AuditLogEntry, User } from '../types.ts';
 import { apiService } from '../api.ts';
-import { AuditLogEntry } from '../types.ts';
 import { can } from '../lib/permissions.ts';
-import { formatDateTime } from '../lib/dates.ts';
+import { formatDate, formatDateTime } from '../lib/dates.ts';
+import { statusText } from '../lib/text.ts';
+import { TAB_BY_ID, mayOpen } from '../nav.ts';
+import { go } from '../lib/route.ts';
+import { Button, Card, EmptyRow, Field, Pager, PageActions, SearchBox, TableWrap, inputCls } from './ui.tsx';
 
-const PAGE = 200;
-
-interface AuditLogViewerProps {
-  onJump?: (tab: string) => void;
-}
-
-const TABLE_TO_TAB: Record<string, string> = {
-  employees: 'employees',
-  users: 'user-mgmt',
-  roles: 'roles',
-  departments: 'departments',
-  items: 'items',
-  movements: 'movements',
-  maintenance_logs: 'maintenance',
-  suppliers: 'suppliers',
-  licenses: 'licenses',
-  gate_passes: 'gate_pass',
-  budgets: 'budgets',
-  leave_requests: 'leaves',
-  attendance: 'attendance',
-  salary_history: 'salaries',
-  notifications: 'notifications'
+/** What a table holds, and the screen that shows it. */
+const TABLES: Record<string, [string, string?]> = {
+  users: ['Account', 'user-mgmt'], roles: ['Role', 'roles'], employees: ['Staff', 'employees'], departments: ['Department', 'departments'], attendance: ['Attendance', 'attendance'], attendance_delete_requests: ['Attendance request', 'attendance'],
+  leave_requests: ['Leave', 'leaves'], leave_balances: ['Leave days', 'leaves'], salary_history: ['Payslip', 'salaries'], salary_increments: ['Salary change', 'salaries'], loans: ['Advance or loan', 'salaries'], employee_documents: ['Document', 'employees'],
+  items: ['Asset', 'items'], kits: ['Kit', 'kits'], movements: ['Movement', 'movements'], maintenance_logs: ['Maintenance', 'maintenance'], gate_passes: ['Gate pass', 'gate_pass'], budgets: ['Budget', 'budgets'], suppliers: ['Supplier', 'suppliers'],
+  licenses: ['Software licence', 'licenses'], requests: ['Request', 'home'], stock_checks: ['Stock check', 'items'], announcements: ['Announcement', 'announcements'], holidays: ['Holiday', 'lists'], shifts: ['Shift', 'lists'], lookup_options: ['List entry', 'lists'],
+  custom_fields: ['Own field', 'lists'], letter_templates: ['Letter', 'lists'], salary_components: ['Allowance or deduction', 'lists'], settings: ['Settings', 'settings'], system: ['System', 'system-health']
 };
+const ACTIONS: Record<string, string> = {
+  CREATE: 'added', UPDATE: 'changed', DELETE: 'deleted', LOGIN: 'signed in', 'LOGIN-FAILED': 'failed sign-in', LOGOUT: 'signed out', PASSWORD: 'password', APPROVED: 'approved', REJECTED: 'rejected', CANCELLED: 'cancelled', PAY: 'paid', INCREMENT: 'salary changed',
+  'CHECK-IN': 'checked in', 'CHECK-OUT': 'checked out', ASSIGN: 'handed out', RETURN: 'returned', RECEIVE: 'received', DISPOSE: 'sold or scrapped', IMPORT: 'imported', EXPORT: 'downloaded', RESET: 'reset', CLOSE: 'closed'
+};
+const RED = new Set(['DELETE', 'REJECTED', 'RESET', 'DISPOSE', 'LOGIN-FAILED']);
+const show = (v: unknown): string => {
+  if (v === null || v === undefined || v === '') return 'empty';
+  if (typeof v === 'boolean') return v ? 'yes' : 'no';
+  if (typeof v === 'object') return JSON.stringify(v);
+  const s = String(v);
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? formatDate(s) : s;
+};
+const field = (k: string) => statusText(k.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_id$/, ''));
 
-const ACTIONS = ['', 'CREATE', 'UPDATE', 'DELETE', 'LOGIN', 'PASSWORD', 'APPROVED', 'REJECTED', 'CANCELLED', 'PAY', 'CHECK-IN', 'CHECK-OUT', 'ASSIGN', 'RETURN', 'RECEIVE', 'DISPOSE', 'IMPORT', 'EXPORT', 'RESET'];
-
-const AuditLogViewer: React.FC<AuditLogViewerProps> = ({ onJump }) => {
-  const [entries, setEntries] = useState<AuditLogEntry[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [filters, setFilters] = useState({
-    table: '', user: '', action: '', from: '', to: ''
-  });
-
-  const isAdmin = can('system.settings');
-  const [hasMore, setHasMore] = useState(false);
-
-  const fetchEntries = async (append = false) => {
-    if (!isAdmin) return;
-    setLoading(true);
-    try {
-      const data = await apiService.getAuditLogs({ ...filters, limit: PAGE, offset: append ? entries.length : 0 });
-      setEntries(append ? [...entries, ...data] : data);
-      setHasMore(data.length === PAGE);
-    } catch (err: any) {
-      toast.error(err.message || 'Could not load audit logs');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => { fetchEntries(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- load once on mount
-
-  const exportCsv = async () => {
-    try { await apiService.exportCsv('audit_logs'); toast.success('Audit log exported'); }
-    catch (err: any) { toast.error(err.message || 'Export failed'); }
-  };
-
-  if (!isAdmin) {
-    return (
-      <div className="p-12 text-center bg-white rounded-2xl border border-rose-100">
-        <i className="fas fa-lock text-3xl text-rose-700 mb-4"></i>
-        <p className="text-sm font-bold text-slate-700">Audit logs are restricted to users with the System config permission.</p>
-      </div>
-    );
-  }
-
+const Details: React.FC<{ entry: AuditLogEntry }> = ({ entry }) => {
+  const [all, setAll] = useState(false);
+  const d = entry.details;
+  if (!d) return <span className="text-slate-500">—</span>;
+  if (typeof d === 'string') return <span className="break-words">{d}</span>;
+  const lines: [string, React.ReactNode][] = d.changes
+    ? Object.entries(d.changes as Record<string, [unknown, unknown]>).map(([k, [a, b]]) => [k, <><s className="text-slate-500 decoration-slate-400">{show(a)}</s> <i className="fas fa-arrow-right text-[9px] text-slate-500 mx-1" role="img" aria-label="to"></i> <span className="font-semibold">{show(b)}</span></>])
+    : Object.entries((d.created || d.deleted || d) as Record<string, unknown>).filter(([k]) => k !== 'id').map(([k, v]) => [k, show(v)]);
+  if (!lines.length) return <span className="text-slate-500">—</span>;
+  const more = lines.length - 4;
   return (
-    <div className="space-y-6 animate-fadeIn">
-      <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm">
-        <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
-          <input placeholder="Table" aria-label="Table" value={filters.table} onChange={e => setFilters({ ...filters, table: e.target.value })} className="px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm" />
-          <input placeholder="User ID" aria-label="User ID" value={filters.user} onChange={e => setFilters({ ...filters, user: e.target.value })} className="px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm" />
-          <select aria-label="Action" value={filters.action} onChange={e => setFilters({ ...filters, action: e.target.value })} className="px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm">
-            {ACTIONS.map(a => <option key={a} value={a}>{a || 'Any action'}</option>)}
-          </select>
-          <input type="date" aria-label="From date" value={filters.from} onChange={e => setFilters({ ...filters, from: e.target.value })} className="px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm" />
-          <input type="date" aria-label="To date" value={filters.to} onChange={e => setFilters({ ...filters, to: e.target.value })} className="px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm" />
-          <div className="flex gap-2">
-            <button type="button" onClick={() => fetchEntries(false)} disabled={loading} className="flex-1 px-4 py-3 bg-primary-600 text-white rounded-xl text-xs font-bold hover:bg-primary-700 disabled:opacity-50">
-              {loading ? <i className="fas fa-spinner animate-spin"></i> : 'Apply'}
-            </button>
-            <button type="button" onClick={exportCsv} className="px-4 py-3 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold hover:bg-emerald-700 hover:text-white transition" title="Export CSV" aria-label="Export CSV">
-              <i className="fas fa-file-csv"></i>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-        <table className="w-full text-left">
-          <thead className="bg-slate-50 text-slate-500 text-xs font-bold">
-            <tr>
-              <th className="px-6 py-4">Timestamp</th>
-              <th className="px-6 py-4">User</th>
-              <th className="px-6 py-4">Action</th>
-              <th className="px-6 py-4">Table</th>
-              <th className="px-6 py-4">Record ID</th>
-              <th className="px-6 py-4">Details</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-50">
-            {entries.map(e => {
-              const targetTab = TABLE_TO_TAB[e.table_name];
-              const canJump = !!(targetTab && onJump);
-              return (
-                <tr key={e.id} className="hover:bg-slate-50 transition text-xs">
-                  <td className="px-6 py-3 font-mono text-slate-700">{formatDateTime(e.timestamp)}</td>
-                  <td className="px-6 py-3 font-bold">{e.user_name || e.user_id}</td>
-                  <td className="px-6 py-3">
-                    <span className={`px-2 py-0.5 rounded text-xs font-bold ${
-                      ['DELETE', 'REJECTED', 'RESET', 'DISPOSE'].includes(e.action) ? 'bg-rose-50 text-rose-700' :
-                      e.action === 'UPDATE' ? 'bg-amber-50 text-amber-700' :
-                      'bg-emerald-50 text-emerald-700'
-                    }`}>{e.action}</span>
-                  </td>
-                  <td className="px-6 py-3">
-                    {canJump ? (
-                      <button type="button"
-                        onClick={() => onJump!(targetTab)}
-                        className="text-primary-600 hover:underline font-bold"
-                        title={`Open ${e.table_name}`}
-                      >
-                        {e.table_name}
-                      </button>
-                    ) : e.table_name}
-                  </td>
-                  <td className="px-6 py-3 font-mono text-slate-500">{e.record_id}</td>
-                  <td className="px-6 py-3 text-slate-500 max-w-xs truncate" title={e.details || ''}>{e.details || ''}</td>
-                </tr>
-              );
-            })}
-            {entries.length === 0 && !loading && (
-              <tr><td colSpan={5} className="py-16 text-center text-slate-500 italic">No audit entries match those filters.</td></tr>
-            )}
-          </tbody>
-        </table>
-        {hasMore && (
-          <div className="p-4 text-center border-t border-slate-50">
-            <button type="button" onClick={() => fetchEntries(true)} disabled={loading} className="px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-600 disabled:opacity-50">Load older entries</button>
-          </div>
-        )}
-      </div>
-    </div>
+    <>
+      <ul className="space-y-0.5">{(all ? lines : lines.slice(0, more > 1 ? 4 : 5)).map(([k, v]) => <li key={k} className="break-words"><span className="text-slate-500">{field(k)}:</span> {v}</li>)}</ul>
+      {more > 1 && <button type="button" onClick={() => setAll(a => !a)} className="text-xs font-semibold text-primary-700 hover:underline mt-1">{all ? 'Show less' : `${more} more`}</button>}
+    </>
   );
 };
 
+const SIZE = 50;
+const NONE = { search: '', table: '', user: '', action: '', from: '', to: '' };
+
+const AuditLogViewer: React.FC = () => {
+  const [f, setF] = useState(NONE);
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<{ data: AuditLogEntry[]; total: number } | null>(null);
+  const [people, setPeople] = useState<User[]>([]);
+  useEffect(() => { apiService.getDirectory().then(setPeople).catch(() => {}); }, []);
+  const load = useCallback(async () => {
+    try { setData(await apiService.getAuditLogs({ ...f, page, limit: SIZE })); }
+    catch (e: any) { toast.error(e.message || 'Could not load the audit log', { id: 'audit' }); }
+  }, [f, page]);
+  useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);     // wait until typing stops
+  const set = (patch: Partial<typeof NONE>) => { setF(p => ({ ...p, ...patch })); setPage(1); };
+  const filtered = Object.values(f).some(Boolean);
+  const exportCsv = async () => { try { await apiService.exportCsv('audit_logs'); toast.success('Downloaded'); } catch (e: any) { toast.error(e.message || 'Could not download'); } };
+
+  return (
+    <Card flush>
+      {can('data.export') && <PageActions><Button tone="secondary" icon="fa-file-csv" onClick={exportCsv}>Download</Button></PageActions>}
+      <div className="p-4 border-b border-slate-100 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 items-end">
+        <Field label="Search" className="col-span-2 md:col-span-1"><SearchBox className="w-full" value={f.search} onChange={search => set({ search })} label="Search the audit log" placeholder="Text, number…" /></Field>
+        <Field label="Who"><select className={inputCls} value={f.user} onChange={e => set({ user: e.target.value })}><option value="">Everyone</option>{people.map(p => <option key={p.id} value={p.id}>{p.full_name}</option>)}</select></Field>
+        <Field label="What"><select className={inputCls} value={f.table} onChange={e => set({ table: e.target.value })}><option value="">Everything</option>{Object.entries(TABLES).sort((a, b) => a[1][0].localeCompare(b[1][0])).map(([t, [l]]) => <option key={t} value={t}>{l}</option>)}</select></Field>
+        <Field label="Action"><select className={inputCls} value={f.action} onChange={e => set({ action: e.target.value })}><option value="">Any</option>{Object.entries(ACTIONS).map(([a, l]) => <option key={a} value={a}>{statusText(l)}</option>)}</select></Field>
+        <Field label="From"><input type="date" className={inputCls} value={f.from} max={f.to || undefined} onChange={e => set({ from: e.target.value })} /></Field>
+        <Field label="To"><input type="date" className={inputCls} value={f.to} min={f.from || undefined} onChange={e => set({ to: e.target.value })} /></Field>
+      </div>
+      <TableWrap label="Audit log">
+        <table className="data-table">
+          <thead><tr><th>When</th><th>Who</th><th>What</th><th>Details</th></tr></thead>
+          <tbody>
+            {data?.data.map(e => {
+              const [what, tab] = TABLES[e.table_name] || [statusText(e.table_name)];
+              const open = tab && mayOpen(TAB_BY_ID[tab]) && e.action !== 'DELETE';
+              const direct = e.table_name === 'items' || e.table_name === 'employees';
+              return (
+                <tr key={e.id}>
+                  <td className="whitespace-nowrap align-top">{formatDateTime(e.timestamp)}</td>
+                  <td className="align-top"><span className="font-semibold text-slate-800">{e.user_name || (e.user_id === 'SYSTEM' ? 'System' : e.user_id)}</span>{e.ip && <span className="block text-xs text-slate-500">{e.ip}</span>}</td>
+                  <td className="align-top"><span>{what} <span className={`font-semibold ${RED.has(e.action) ? 'text-rose-700' : 'text-slate-800'}`}>{ACTIONS[e.action] || statusText(e.action).toLowerCase()}</span></span>
+                    {e.record_id && (open ? <button type="button" onClick={() => go(tab!, direct ? e.record_id : '')} className="block text-xs text-primary-700 hover:underline break-all text-left">{e.record_id}</button> : <span className="block text-xs text-slate-500 break-all">{e.record_id}</span>)}
+                  </td>
+                  <td className="align-top min-w-64"><Details entry={e} /></td>
+                </tr>
+              );
+            })}
+            {data && !data.data.length && <EmptyRow span={4} icon="fa-clipboard-list" title="No entries" hint={filtered ? 'Nothing matches these filters.' : undefined} />}
+          </tbody>
+        </table>
+      </TableWrap>
+      {data && <Pager page={page} pageSize={SIZE} total={data.total} onPage={setPage} />}
+    </Card>
+  );
+};
 export default AuditLogViewer;

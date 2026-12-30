@@ -1,266 +1,145 @@
-
-
-import React, { useState, useEffect } from 'react';
-import { confirmDialog } from './Confirm.tsx';
+import React, { useCallback, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Role, PERMISSION_GROUPS, DATA_SCOPES, DataScope } from '../types.ts';
+import { ASSET_SCOPES, DATA_SCOPES, PermissionCatalog, Role } from '../types.ts';
 import { apiService } from '../api.ts';
-import { getSession } from '../lib/permissions.ts';
+import { getSession, isAdmin } from '../lib/permissions.ts';
+import { switchOff, switchOn } from '../lib/access.ts';
+import { onlyChanges } from '../lib/changes.ts';
+import { plural } from '../lib/text.ts';
+import { confirmDialog } from './Confirm.tsx';
 import Modal from './Modal.tsx';
-import { Button, ColorPicker, Field, inputCls } from './ui.tsx';
+import PageSkeleton from './Skeleton.tsx';
+import { Button, ColorPicker, Field, Menu, Notice, PageActions, Switch, inputCls } from './ui.tsx';
 
-// The administrator role always has full access and cannot be removed.
-const PROTECTED_ROLES = ['ADMIN'];
+const keysOf = (r: Role) => (r.permissions || '').split(',').map(p => p.trim()).filter(Boolean);
+const blank: Role = { id: '', label: '', description: '', permissions: '', color: 'indigo', scope: 'SELF', asset_scope: 'SELF', delegable: false };
 
+const Editor: React.FC<{ role: Role; isNew: boolean; catalog: PermissionCatalog; onDone: () => void; onClose: () => void }> = ({ role, isNew, catalog, onDone, onClose }) => {
+  const [f, setF] = useState({ label: role.label, description: role.description || '', color: role.color || 'indigo', scope: role.scope || 'SELF', asset_scope: role.asset_scope || 'ALL', delegable: !!role.delegable, permissions: keysOf(role) });
+  const [busy, setBusy] = useState(false);
+  const all = role.id === 'ADMIN', admin = isAdmin();
+  const has = (k: string) => f.permissions.includes(k);
+  const set = (permissions: string[]) => setF({ ...f, permissions });
+  const usable = (keys: { key: string; mine: boolean }[]) => keys.filter(i => admin || i.mine).map(i => i.key);
 
-const PERMISSION_NAME: Record<string, string> = Object.fromEntries(Object.values(PERMISSION_GROUPS).flat().map(p => [p.key, p.label]));
-
-const RoleManagement: React.FC = () => {
-  const [roles, setRoles] = useState<Role[]>([]);
-  const [, setLoading] = useState(false);
-  const [editingRole, setEditingRole] = useState<Role | null>(null);
-  const [isCreating, setIsCreating] = useState(false);
-
-  const allGroups: Record<string, Array<{ key: string; label: string; desc: string }>> = PERMISSION_GROUPS;
-  const [formData, setFormData] = useState({
-    id: '',
-    label: '',
-    description: '',
-    permissions: [] as string[],
-    color: 'indigo',
-    scope: 'SELF' as DataScope,
-    delegable: false
-  });
-  const close = () => { setEditingRole(null); setIsCreating(false); };
-  const isAdminRole = editingRole?.id === 'ADMIN';
-  const currentIsAdmin = getSession()?.user.role === 'ADMIN';
-
-  const fetchRoles = async () => {
-    setLoading(true);
-    try {
-      const data = await apiService.getRoles();
-      setRoles(data || []);
-    } catch (err: any) {
-      toast.error(err.message || 'Could not load roles');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchRoles();
-  }, []);
-
-  const handleEdit = (role: Role) => {
-    setEditingRole(role);
-    setIsCreating(false);
-    setFormData({
-      id: role.id,
-      label: role.label,
-      description: role.description,
-      permissions: role.permissions ? role.permissions.split(',').map(p => p.trim()).filter(Boolean) : [],
-      color: role.color || 'indigo',
-      scope: role.scope || 'SELF',
-      delegable: !!role.delegable
-    });
-  };
-
-  const handleCreate = () => {
-    setEditingRole(null);
-    setIsCreating(true);
-    setFormData({
-      id: '',
-      label: '',
-      description: '',
-      permissions: [],
-      color: 'indigo',
-      scope: 'SELF',
-      delegable: false
-    });
-  };
-
-  const togglePermission = (permKey: string) => {
-    setFormData(prev => {
-      const isSelected = prev.permissions.includes(permKey);
-      return {
-        ...prev,
-        permissions: isSelected 
-          ? prev.permissions.filter(p => p !== permKey) 
-          : [...prev.permissions, permKey]
-      };
-    });
-  };
-
-  const handleSave = async (e: React.FormEvent) => {
+  const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    const newId = isCreating
-      ? formData.label.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '')
-      : formData.id;
-    if (!newId) {
-      toast.error('Role label is required.');
-      return;
-    }
-    if (isCreating && roles.some(r => r.id === newId)) {
-      toast.error(`A role with id "${newId}" already exists.`);
-      return;
-    }
+    setBusy(true);
+    const values = { ...f, permissions: [...f.permissions].sort().join(',') };
     try {
-      await apiService.genericSave('roles', {
-        ...formData,
-        id: newId,
-        permissions: formData.permissions.map(p => p.trim()).filter(Boolean).join(',')
-      }, { isNew: isCreating });
-      toast.success(isCreating ? 'Role created' : 'Role updated');
-      // Tell the app to refetch the active user's role so sidebar/permissions
-      // refresh without requiring a logout.
-      window.dispatchEvent(new CustomEvent('xplocore:roles-changed', { detail: { roleId: newId } }));
-      setEditingRole(null);
-      setIsCreating(false);
-      fetchRoles();
-    } catch (err: any) {
-      toast.error(err.message || 'Save failed');
-    }
-  };
-
-  const handleDelete = async (id: string) => {
-    if (PROTECTED_ROLES.includes(id)) {
-      toast.error('System-protected roles cannot be deleted.');
-      return;
-    }
-    if (!await confirmDialog({ title: `Delete the role ${id}?`, body: 'Only possible when no account uses it.', tone: 'danger', confirmLabel: 'Delete' })) return;
-    try {
-      await apiService.genericDelete('roles', id);
-      toast.success('Role deleted');
-      window.dispatchEvent(new CustomEvent('xplocore:roles-changed', { detail: { roleId: id } }));
-      fetchRoles();
-    } catch (err: any) {
-      toast.error(err.message || 'Delete failed');
-    }
+      if (isNew) await apiService.create('roles', { ...values, id: f.label.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^[^A-Z]+|_+$/g, '').slice(0, 40) || `ROLE_${Date.now()}` });
+      else {
+        const changes = onlyChanges({ ...role, permissions: keysOf(role).sort().join(',') }, values);
+        if (Object.keys(changes).length) await apiService.update('roles', role.id, changes);
+      }
+      toast.success(isNew ? 'Role created' : 'Role saved. It applies right away.');
+      onDone();
+    } catch (err: any) { toast.error(err.message || 'Could not save', { duration: 7000 }); }
+    finally { setBusy(false); }
   };
 
   return (
-    <div className="space-y-8 animate-fadeIn">
-      {/* Page Header */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-center justify-between gap-6">
-        <div className="flex items-center gap-6 text-center md:text-left">
-          <div className="w-11 h-11 bg-primary-50 rounded-2xl flex items-center justify-center text-primary-600 text-lg border border-primary-100">
-            <i className="fas fa-user-tag"></i>
-          </div>
-          <div>
-            <p className="text-slate-600 text-sm">What each group of people may see and do</p>
-          </div>
+    <Modal size="lg" title={isNew ? 'New role' : role.label} onClose={onClose}>
+      <form onSubmit={save} className="space-y-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+          <Field label="Name"><input required maxLength={50} className={inputCls} value={f.label} onChange={e => setF({ ...f, label: e.target.value })} placeholder="For example Store keeper" /></Field>
+          <ColorPicker value={f.color} onChange={color => setF({ ...f, color })} />
+          <Field label="Description" className="sm:col-span-2"><input maxLength={255} className={inputCls} value={f.description} onChange={e => setF({ ...f, description: e.target.value })} /></Field>
         </div>
-        <button type="button" 
-          onClick={handleCreate}
-          className="px-4 py-2.5 bg-primary-600 text-white rounded-xl font-bold text-sm hover:bg-primary-700 transition flex items-center gap-2"
-        >
-          <i className="fas fa-plus"></i> New role
-        </button>
-      </div>
-
-      {/* Role Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {roles.map((role) => (
-          <div key={role.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm hover:shadow-md transition-all flex flex-col h-full overflow-hidden group">
-            {/* Header / Banner */}
-            <div className={`h-2 w-full bg-${role.color || 'slate'}-500`}></div>
-            
-            <div className="p-6 flex flex-col flex-1">
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex flex-col">
-                  <span className={`text-xs font-bold text-${role.color || 'slate'}-700 mb-1`}>
-                    {role.id}
-                  </span>
-                  <h4 className="text-lg font-bold text-slate-800">{role.label}</h4>
-                </div>
-                <div className={`w-10 h-10 rounded-xl bg-${role.color || 'slate'}-50 flex items-center justify-center text-${role.color || 'slate'}-600 border border-${role.color || 'slate'}-100`}>
-                  <i className="fas fa-shield-alt"></i>
-                </div>
+        {all ? <Notice>Administrators can always see and do everything. Only the name and the colour can be changed.</Notice> : (
+          <>
+            <fieldset className="border-t border-slate-200 pt-5">
+              <legend className="font-bold text-slate-800 float-left w-full mb-3">Whose data people with this role see</legend>
+              <div className="clear-both grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <Field label="Staff, attendance, leave and pay" hint={DATA_SCOPES.find(x => x.value === f.scope)?.desc}><select className={inputCls} value={f.scope} onChange={e => setF({ ...f, scope: e.target.value as any })}>{DATA_SCOPES.map(x => <option key={x.value} value={x.value}>{x.label}</option>)}</select></Field>
+                <Field label="Assets" hint={ASSET_SCOPES.find(x => x.value === f.asset_scope)?.desc}><select className={inputCls} value={f.asset_scope} onChange={e => setF({ ...f, asset_scope: e.target.value as any })}>{ASSET_SCOPES.map(x => <option key={x.value} value={x.value}>{x.label}</option>)}</select></Field>
               </div>
-              
-              <p className="text-xs text-slate-500 leading-relaxed mb-6 flex-1 italic">
-                {role.description || 'No description.'}
-                <span className="block mt-2 not-italic text-xs font-bold text-slate-500">Data scope: {DATA_SCOPES.find(sc => sc.value === (role.id === 'ADMIN' ? 'ALL' : role.scope || 'SELF'))?.label}</span>
-              </p>
-              
-              <div className="space-y-4 pt-4 border-t border-slate-50">
-                 <div className="flex items-center justify-between">
-                    <p className="text-xs font-bold text-slate-500">Can do</p>
-                    <span className="text-xs font-bold text-slate-500 px-2 py-0.5 bg-slate-50 rounded-lg border border-slate-100">
-                      {role.id === 'ADMIN' ? 'All' : (role.permissions ? role.permissions.split(',').filter(Boolean).length : 0)} permissions
-                    </span>
-                 </div>
-                 <div className="flex flex-wrap gap-1.5">
-                   {role.id === 'ADMIN' ? <span className="text-sm text-slate-600">Everything</span> : role.permissions ? role.permissions.split(',').filter(Boolean).map(p => (
-                     <span key={p} className="px-2 py-1 bg-slate-50 text-slate-500 rounded-lg text-xs font-bold border border-slate-100 whitespace-nowrap">
-                       {PERMISSION_NAME[p.trim()] || p.trim()}
-                     </span>
-                   )) : <span className="text-xs text-slate-500 italic">No specific permissions</span>}
-                 </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 mt-6">
-                <button type="button" 
-                  onClick={() => handleEdit(role)}
-                  className="py-3 bg-primary-50 text-primary-600 rounded-xl text-xs font-bold hover:bg-primary-100 transition flex items-center justify-center gap-2"
-                >
-                  <i className="fas fa-sliders-h"></i> Configure
-                </button>
-                <button type="button"
-                  disabled={PROTECTED_ROLES.includes(role.id)}
-                  onClick={() => handleDelete(role.id)}
-                  className="py-3 bg-slate-50 text-slate-500 rounded-xl text-xs font-bold hover:bg-rose-50 hover:text-rose-700 transition flex items-center justify-center gap-2 disabled:opacity-30 disabled:cursor-not-allowed"
-                >
-                  <i className="fas fa-trash-alt"></i> Delete
-                </button>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {(editingRole || isCreating) && (
-        <Modal size="lg" title={isCreating ? 'New role' : `Role: ${formData.label}`} onClose={close}>
-          <form onSubmit={handleSave} className="space-y-6">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-              <Field label="Name"><input required maxLength={50} className={inputCls} value={formData.label} onChange={e => setFormData({ ...formData, label: e.target.value })} placeholder="e.g. Store keeper" /></Field>
-              <Field label="Whose records" hint={DATA_SCOPES.find(x => x.value === formData.scope)?.desc}>
-                <select className={inputCls} disabled={isAdminRole} value={isAdminRole ? 'ALL' : formData.scope} onChange={e => setFormData({ ...formData, scope: e.target.value as DataScope })}>{DATA_SCOPES.map(x => <option key={x.value} value={x.value}>{x.label}</option>)}</select>
-              </Field>
-              <Field label="Description" className="sm:col-span-2"><input maxLength={255} className={inputCls} value={formData.description || ''} onChange={e => setFormData({ ...formData, description: e.target.value })} /></Field>
-            </div>
-            {isAdminRole ? <p className="text-sm text-slate-600">Administrators can always do everything.</p> : Object.entries(allGroups).map(([group, perms]) => {
-              const keys = perms.map(p => p.key), all = keys.every(k => formData.permissions.includes(k));
+            </fieldset>
+            {catalog.groups.map(g => {
+              const keys = usable(g.items), full = keys.length > 0 && keys.every(has);
               return (
-                <fieldset key={group} className="border-t border-slate-200 pt-4">
-                  <div className="flex items-center justify-between mb-3">
-                    <legend className="font-bold text-slate-800 float-left">{group === 'Inventory Control' ? 'Assets' : group}</legend>
-                    <button type="button" className="text-sm font-semibold text-primary-700 hover:underline" onClick={() => setFormData(f => ({ ...f, permissions: all ? f.permissions.filter(k => !keys.includes(k)) : Array.from(new Set([...f.permissions, ...keys])) }))}>{all ? 'Clear all' : 'Select all'}</button>
+                <fieldset key={g.group} className="border-t border-slate-200 pt-5">
+                  <div className="flex items-center justify-between mb-2">
+                    <legend className="font-bold text-slate-800 float-left">{g.group}</legend>
+                    {keys.length > 0 && <button type="button" className="text-sm font-semibold text-primary-700 hover:underline" onClick={() => set(keys.reduce((have, k) => (full ? switchOff : switchOn)(catalog.implies, have, k), f.permissions))}>{full ? 'Clear all' : 'Select all'}</button>}
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1">
-                    {perms.map(p => (
-                      <label key={p.key} className="flex items-start gap-3 p-2 rounded-lg hover:bg-slate-50 cursor-pointer">
-                        <input type="checkbox" className="mt-1 w-4 h-4 accent-primary-600" checked={formData.permissions.includes(p.key)} onChange={() => togglePermission(p.key)} />
-                        <span><span className="block text-sm font-semibold text-slate-800">{p.label}</span><span className="block text-xs text-slate-500">{p.desc}</span></span>
-                      </label>
-                    ))}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6">
+                    {g.items.map(p => {
+                      const locked = !admin && !p.mine;
+                      return (
+                        <label key={p.key} className={`flex items-start gap-3 p-2 rounded-lg ${locked ? 'opacity-60' : 'hover:bg-slate-50 cursor-pointer'}`}>
+                          <input type="checkbox" className="mt-1 w-4 h-4 accent-primary-600" disabled={locked} checked={has(p.key)} onChange={() => set((has(p.key) ? switchOff : switchOn)(catalog.implies, f.permissions, p.key))} />
+                          <span><span className="block text-sm font-semibold text-slate-800">{p.label}</span><span className="block text-xs text-slate-500">{p.hint}{p.off && ' (this feature is switched off in Settings)'}{locked && ' (you do not have this yourself)'}</span></span>
+                        </label>
+                      );
+                    })}
                   </div>
                 </fieldset>
               );
             })}
-            {!isAdminRole && !formData.permissions.includes('system.settings') && currentIsAdmin && (
-              <label className="flex items-start gap-3 p-4 rounded-xl border border-slate-200 cursor-pointer">
-                <input type="checkbox" className="mt-1 w-4 h-4 accent-primary-600" checked={formData.delegable} onChange={e => setFormData({ ...formData, delegable: e.target.checked })} />
-                <span><span className="block text-sm font-semibold text-slate-800">HR may give this role to people</span><span className="block text-xs text-slate-500">Everyone with “Manage accounts” can then create accounts with this role and reset their passwords, even if the role can do things they cannot.</span></span>
-              </label>
+            {admin && (
+              <div className="flex items-start gap-3 p-4 rounded-xl border border-slate-200">
+                <Switch id="delegable" checked={f.delegable} onChange={delegable => setF({ ...f, delegable })} />
+                <div><label htmlFor="delegable" className="text-sm font-semibold text-slate-800">People who manage accounts may give this role</label><p className="text-xs text-slate-500">Even when the role can do things they cannot do themselves. For roles such as Payroll officer that HR should be able to hand out.</p></div>
+              </div>
             )}
-            <ColorPicker value={formData.color} onChange={c => setFormData({ ...formData, color: c })} />
-            <div className="flex justify-end gap-3 pt-4 border-t border-slate-200"><Button tone="secondary" onClick={close}>Cancel</Button><Button type="submit" icon="fa-save">Save role</Button></div>
-          </form>
-        </Modal>
-      )}
-    </div>
+          </>
+        )}
+        <div className="flex justify-end gap-3 pt-5 border-t border-slate-200"><Button tone="secondary" onClick={onClose}>Cancel</Button><Button type="submit" icon="fa-save" busy={busy}>Save role</Button></div>
+      </form>
+    </Modal>
   );
 };
 
+const RoleManagement: React.FC = () => {
+  const [roles, setRoles] = useState<Role[] | null>(null);
+  const [catalog, setCatalog] = useState<PermissionCatalog | null>(null);
+  const [edit, setEdit] = useState<{ role: Role; isNew: boolean } | null>(null);
+  const load = useCallback(async () => {
+    try { const [r, c] = await Promise.all([apiService.getRoles(), apiService.getPermissions()]); setRoles(r); setCatalog(c); }
+    catch (e: any) { toast.error(e.message || 'Could not load the roles'); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  if (!roles || !catalog) return <PageSkeleton />;
+
+  const mine = getSession()?.role.id;
+  const total = catalog.groups.reduce((n, g) => n + g.items.length, 0);
+  const done = () => { setEdit(null); load(); window.dispatchEvent(new CustomEvent('xplocore:session-changed')); };
+  const remove = async (r: Role) => {
+    if (!await confirmDialog({ title: `Delete the role ${r.label}?`, body: 'Only possible while no account uses it.', tone: 'danger', confirmLabel: 'Delete' })) return;
+    try { await apiService.genericDelete('roles', r.id); toast.success('Role deleted'); load(); }
+    catch (e: any) { toast.error(e.message || 'Could not delete', { duration: 7000 }); }
+  };
+
+  return (
+    <>
+      <PageActions><Button icon="fa-plus" onClick={() => setEdit({ role: blank, isNew: true })}>New role</Button></PageActions>
+      <ul className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        {[...roles].sort((a, b) => Number(b.id === 'ADMIN') - Number(a.id === 'ADMIN') || a.label.localeCompare(b.label)).map(r => {
+          const keys = keysOf(r), admin = r.id === 'ADMIN', locked = !isAdmin() && (admin || r.id === mine);
+          return (
+            <li key={r.id} className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col gap-4">
+              <div className="flex items-start gap-3">
+                <span className={`w-10 h-10 shrink-0 rounded-xl flex items-center justify-center bg-${r.color || 'slate'}-100 text-${r.color || 'slate'}-700`}><i className="fas fa-id-badge" aria-hidden="true"></i></span>
+                <div className="flex-1 min-w-0"><h2 className="font-bold text-slate-800">{r.label}</h2><p className="text-xs text-slate-500">{plural(r.people || 0, 'account')} · {admin ? 'everything' : `${keys.length} of ${total} permissions`}</p></div>
+                {!locked && <Menu label={`More for ${r.label}`} items={[
+                  { label: 'Edit', icon: 'fa-pen', onClick: () => setEdit({ role: r, isNew: false }) },
+                  { label: 'Copy to a new role', icon: 'fa-copy', hidden: admin, onClick: () => setEdit({ role: { ...r, id: '', label: `${r.label} (copy)` }, isNew: true }) },
+                  { label: 'Delete', icon: 'fa-trash-alt', tone: 'danger', hidden: admin, onClick: () => remove(r) }
+                ]} />}
+              </div>
+              {r.description && <p className="text-sm text-slate-600">{r.description}</p>}
+              <dl className="text-sm grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 mt-auto pt-4 border-t border-slate-100">
+                <dt className="text-slate-500">Data scope</dt><dd className="text-slate-800">{admin ? 'Whole organisation' : DATA_SCOPES.find(x => x.value === r.scope)?.label}</dd>
+                <dt className="text-slate-500">Assets</dt><dd className="text-slate-800">{admin ? 'All assets' : ASSET_SCOPES.find(x => x.value === r.asset_scope)?.label}</dd>
+                {!admin && catalog.groups.filter(g => g.items.some(i => keys.includes(i.key))).map(g => <React.Fragment key={g.group}><dt className="text-slate-500">{g.group}</dt><dd className="text-slate-800">{g.items.every(i => keys.includes(i.key)) ? 'Everything' : g.items.filter(i => keys.includes(i.key)).map(i => i.label).join(', ')}</dd></React.Fragment>)}
+              </dl>
+            </li>
+          );
+        })}
+      </ul>
+      {edit && <Editor key={edit.role.id || 'new'} {...edit} catalog={catalog} onDone={done} onClose={() => setEdit(null)} />}
+    </>
+  );
+};
 export default RoleManagement;

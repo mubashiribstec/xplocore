@@ -1,253 +1,235 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { confirmDialog } from './Confirm.tsx';
 import toast from 'react-hot-toast';
-import { User, Role, Employee, Department, Shift } from '../types.ts';
+import { Department, Employee, PermissionCatalog, Role, Shift, User } from '../types.ts';
 import { apiService } from '../api.ts';
-import { can } from '../lib/permissions.ts';
-import { todayYmd, toYmd, formatDate } from '../lib/dates.ts';
+import { can, isAdmin } from '../lib/permissions.ts';
+import { formatAgo, formatClock, todayYmd, toYmd } from '../lib/dates.ts';
+import { onlyChanges } from '../lib/changes.ts';
+import { optionsOf } from '../lib/lists.ts';
+import { matchesSearch, plural } from '../lib/text.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
+import { confirmDialog } from './Confirm.tsx';
 import Modal from './Modal.tsx';
 import ResetLinkModal from './ResetLinkModal.tsx';
-import { Field, SubmitButton, inputCls, TableWrap, usePaged } from './ui.tsx';
+import PageSkeleton from './Skeleton.tsx';
+import { PasswordInput } from './Password.tsx';
+import { Avatar, Button, Card, EmptyRow, Field, Menu, Notice, PageActions, SearchBox, StatusBadge, Switch, TableWrap, inputCls, usePaged } from './ui.tsx';
 
-interface UserManagementProps {
-  currentUser: User;
-  /** Called after accounts change so the directory and staff list refresh. */
-  onChanged?: () => void;
-}
+interface Lists { users: User[]; roles: Role[]; departments: Department[]; shifts: Shift[]; staff: Employee[]; catalog: PermissionCatalog }
+const keysOf = (r?: Role) => (r?.permissions || '').split(',').map(p => p.trim()).filter(Boolean);
 
-const blank = {
-  username: '', password: '', role: 'STAFF', full_name: '', email: '', department: '', designation: '',
-  joining_date: todayYmd(), shift_id: '', team_lead_id: '', manager_id: '', is_active: true,
-  force_password_change: true, base_salary: '', employee_id: ''
-};
-
-/**
- * Logins. Every account is linked to a staff record; salary and probation live
- * on the staff record and are never changed from here.
- */
-const UserManagement: React.FC<UserManagementProps> = ({ currentUser, onChanged }) => {
-  const [users, setUsers] = useState<User[]>([]);
-  const [roles, setRoles] = useState<Role[]>([]);
-  const [departments, setDepartments] = useState<Department[]>([]);
-  const [shifts, setShifts] = useState<Shift[]>([]);
-  const [employees, setEmployees] = useState<Employee[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [editing, setEditing] = useState<User | null>(null);
-  const [open, setOpen] = useState(false);
-  const [f, setF] = useState(blank);
-  const [resetLink, setResetLink] = useState<{ link: string; username: string; emailed: boolean; email: string | null } | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      const [u, r, d, s, e] = await Promise.all([
-        apiService.getUsers(), apiService.getRoles(), apiService.getDepartments(),
-        apiService.getShifts().catch(() => [] as Shift[]),
-        can('hr.view') ? apiService.get<Employee>('employees').catch(() => [] as Employee[]) : Promise.resolve([] as Employee[])
-      ]);
-      setUsers(u); setRoles(r); setDepartments(d); setShifts(s); setEmployees(e);
-    } catch (err: any) {
-      toast.error(err.message || 'Could not load accounts');
-    } finally { setLoading(false); }
-  }, []);
-  useEffect(() => { load(); }, [load]);
-
-  /** Same rule as the server: only access I have myself, unless an administrator opened the role for HR. */
-  const mayGive = (r: Role) => currentUser.role === 'ADMIN' || (r.id !== 'ADMIN' && (!!r.delegable || (r.permissions || '').split(',').filter(Boolean).every(p => can(p.trim()))));
-  const roleLabel = (id: string) => roles.find(r => r.id === id)?.label || id;
-  const nameOf = (id?: string | null) => users.find(u => u.id === id)?.full_name || '';
-  const unlinkedStaff = useMemo(() => employees.filter(e => !e.user_id && e.is_active !== false), [employees]);
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return users;
-    return users.filter(u => [u.full_name, u.username, u.department, u.role, u.email].some(v => String(v ?? '').toLowerCase().includes(q)));
-  }, [users, search]);
-  const paged = usePaged(filtered);
-
-  const openForm = (u?: User) => {
-    setEditing(u || null);
-    setF(u ? {
-      ...blank, username: u.username, role: u.role, full_name: u.full_name, email: u.email || '', department: u.department || '',
-      designation: u.designation || '', joining_date: toYmd(u.joining_date), shift_id: u.shift_id || '',
-      team_lead_id: u.team_lead_id || '', manager_id: u.manager_id || '', is_active: u.is_active !== false,
-      force_password_change: !!u.force_password_change
-    } : blank);
-    setOpen(true);
-  };
-
-  const [save, busy] = useAsyncAction(async (e: React.FormEvent) => {
-    e.preventDefault();
-    // Empty selections are sent as null so a field can really be cleared.
-    const common = {
-      username: f.username.trim(), role: f.role, full_name: f.full_name.trim(), email: f.email.trim() || null,
-      department: f.department || null, designation: f.designation.trim() || null, joining_date: f.joining_date || null,
-      shift_id: f.shift_id || null, team_lead_id: f.team_lead_id || null, manager_id: f.manager_id || null,
-      is_active: f.is_active, force_password_change: f.force_password_change
-    };
-    try {
-      if (editing) {
-        await apiService.updateUser(editing.id, { ...common, ...(f.password ? { password: f.password } : {}) } as any);
-        toast.success('Account updated');
-      } else {
-        await apiService.createUser({
-          ...common, password: f.password,
-          ...(f.employee_id ? { employee_id: f.employee_id } : {}),
-          ...(can('hr.salaries') && f.base_salary !== '' ? { base_salary: Number(f.base_salary) || 0 } : {})
-        } as any);
-        toast.success('Account created');
-      }
-      setOpen(false);
-      await load();
-      onChanged?.();
-    } catch (err: any) { toast.error(err.message || 'Could not save the account'); }
-  });
-
-  const remove = async (u: User) => {
-    if (!await confirmDialog({ title: `Delete the login of ${u.full_name}?`, body: `${u.username} can no longer sign in. The staff record and history are kept and marked inactive.`, tone: 'danger', confirmLabel: 'Delete' })) return;
-    try { await apiService.deleteUser(u.id); toast.success('Account deleted'); await load(); onChanged?.(); }
-    catch (err: any) { toast.error(err.message || 'Could not delete the account'); }
-  };
-
-  const resetPassword = async (u: User) => {
-    if (!await confirmDialog({ title: 'Create a password reset link?', body: `You get a link for ${u.username} that works once, for one hour.`, confirmLabel: 'Create link' })) return;
-    try {
-      const r = await apiService.adminResetUserPassword(u.id);
-      setResetLink({ link: r.link, username: r.username, emailed: r.emailed, email: r.email });
-    } catch (err: any) { toast.error(err.message || 'Could not create a reset link'); }
-  };
-
-  const linkStaff = (id: string) => {
-    const emp = unlinkedStaff.find(x => x.id === id);
-    // Suggest a free username (first name, or first.last when taken).
-    const taken = new Set(users.map(u => u.username.toLowerCase()));
-    const parts = (emp?.name || '').toLowerCase().replace(/[^a-z\s]/g, '').split(/\s+/).filter(Boolean);
-    const username = [parts[0], parts.join('.')].find(u => u && u.length >= 3 && !taken.has(u)) || '';
-    setF(prev => emp
-      ? { ...prev, username: prev.username || username, employee_id: id, full_name: emp.name, email: emp.email || '', department: emp.department || '', designation: emp.role || '', joining_date: toYmd(emp.joining_date) || prev.joining_date }
-      : { ...prev, employee_id: '' });
-  };
-
-  const others = users.filter(u => u.is_active !== false && u.id !== editing?.id);
-  const set = (k: keyof typeof blank) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
-
+/** Chosen entries with a remove button, and a list to add more. */
+const Chips: React.FC<{ label: string; hint?: string; tone?: 'danger'; value: string[]; options: [string, string][]; add: string; onChange: (v: string[]) => void }> = ({ label, hint, tone, value, options, add, onChange }) => {
+  const names = Object.fromEntries(options);
   return (
-    <div className="space-y-6 animate-fadeIn">
-      <div className="bg-white p-6 sm:p-5 rounded-2xl border border-slate-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-5">
-          <div className="w-14 h-14 bg-primary-50 text-primary-600 rounded-2xl flex items-center justify-center text-2xl border border-primary-100"><i className="fas fa-user-shield"></i></div>
-          <div>
-            <p className="text-slate-500 text-sm">{users.length} login(s). Staff who do not use the system are added in the Staff Directory instead.</p>
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-3">
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search…" aria-label="Search accounts" className="px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm w-44" />
-          <button type="button" onClick={() => openForm()} className="px-4 py-2.5 bg-primary-600 text-white rounded-xl font-bold text-sm hover:bg-primary-700 transition whitespace-nowrap"><i className="fas fa-user-plus mr-2"></i>New account</button>
-        </div>
-      </div>
-
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-        <TableWrap>
-          <table className="w-full text-left text-xs">
-            <thead><tr className="bg-slate-50 text-slate-500 text-xs font-bold">
-              <th className="px-6 py-4">Name</th><th className="px-6 py-4">Role</th><th className="px-6 py-4">Department</th>
-              <th className="px-6 py-4">Reports to</th><th className="px-6 py-4">Joined</th><th className="px-6 py-4">Status</th><th className="px-6 py-4 text-center">Actions</th>
-            </tr></thead>
-            <tbody className="divide-y divide-slate-50">
-              {paged.rows.map(u => (
-                <tr key={u.id} className="hover:bg-slate-50">
-                  <td className="px-6 py-4"><p className="font-bold text-slate-800">{u.full_name}{u.id === currentUser.id && <span className="ml-2 text-xs text-primary-600 font-bold">You</span>}</p><p className="text-xs text-slate-500">@{u.username}{u.email ? ` · ${u.email}` : ''}</p></td>
-                  <td className="px-6 py-4"><span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 font-bold text-xs">{roleLabel(u.role)}</span></td>
-                  <td className="px-6 py-4 text-slate-600">{u.department || '—'}{u.designation ? <p className="text-xs text-slate-500">{u.designation}</p> : null}</td>
-                  <td className="px-6 py-4 text-slate-600">{nameOf(u.manager_id) || nameOf(u.team_lead_id) || '—'}</td>
-                  <td className="px-6 py-4 text-slate-600 whitespace-nowrap">{formatDate(u.joining_date)}</td>
-                  <td className="px-6 py-4">
-                    <span className={`px-2 py-0.5 rounded-full text-xs font-bold border ${u.is_active !== false ? 'bg-emerald-50 text-emerald-700 border-emerald-100' : 'bg-rose-50 text-rose-700 border-rose-100'}`}>{u.is_active !== false ? 'Active' : 'Disabled'}</span>
-                    {u.force_password_change && <p className="text-xs text-amber-700 font-bold mt-1">Must change password</p>}
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="flex justify-center gap-2">
-                      <button type="button" onClick={() => openForm(u)} title="Edit" aria-label="Edit" className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 flex items-center justify-center"><i className="fas fa-edit text-xs"></i></button>
-                      <button type="button" onClick={() => resetPassword(u)} title="Password reset link" aria-label="Password reset link" className="w-8 h-8 rounded-lg bg-primary-50 text-primary-600 hover:bg-primary-100 flex items-center justify-center"><i className="fas fa-key text-xs"></i></button>
-                      {u.id !== currentUser.id && <button type="button" onClick={() => remove(u)} title="Delete" aria-label="Delete" className="w-8 h-8 rounded-lg bg-slate-50 text-slate-500 hover:bg-rose-50 hover:text-rose-700 flex items-center justify-center"><i className="fas fa-trash-alt text-xs"></i></button>}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {!loading && filtered.length === 0 && <tr><td colSpan={7} className="py-16 text-center text-slate-500 font-bold text-xs">No accounts found</td></tr>}
-            </tbody>
-          </table>
-        </TableWrap>
-        {paged.pager}
-      </div>
-
-      {open && (
-        <Modal title={editing ? `Edit account — ${editing.username}` : 'New account'} onClose={() => setOpen(false)}>
-          <form onSubmit={save} className="space-y-5" autoComplete="off">
-            {!editing && unlinkedStaff.length > 0 && (
-              <Field label="Existing staff record (optional)" hint="Pick someone from the Staff Directory who has no login yet to give them this account">
-                <select className={inputCls} value={f.employee_id} onChange={e => linkStaff(e.target.value)}>
-                  <option value="">— Create a new staff record —</option>
-                  {unlinkedStaff.map(e => <option key={e.id} value={e.id}>{e.name}{e.department ? ` · ${e.department}` : ''}</option>)}
-                </select>
-              </Field>
-            )}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <Field label="Full name"><input required maxLength={100} className={inputCls} value={f.full_name} onChange={set('full_name')} /></Field>
-              <Field label="Email"><input type="email" maxLength={150} className={inputCls} value={f.email} onChange={set('email')} /></Field>
-              <Field label="Username"><input required pattern="[A-Za-z0-9._\-]{3,50}" title="3-50 letters, digits, dot, dash or underscore" autoComplete="off" className={inputCls} value={f.username} onChange={set('username')} /></Field>
-              <Field label={editing ? 'New password (leave empty to keep)' : 'Password'} hint="At least 8 characters">
-                <input type="password" required={!editing} minLength={8} autoComplete="new-password" className={inputCls} value={f.password} onChange={set('password')} />
-              </Field>
-              <Field label="Role" hint={roles.find(r => r.id === f.role)?.description}>
-                <select required className={inputCls} value={f.role} onChange={set('role')}>
-                  {!roles.some(r => r.id === f.role) && <option value={f.role}>{f.role}</option>}
-                  {roles.map(r => <option key={r.id} value={r.id} disabled={!mayGive(r) && r.id !== editing?.role}>{r.label}{mayGive(r) ? '' : ' (administrator only)'}</option>)}
-                </select>
-              </Field>
-              <Field label="Department">
-                <select className={inputCls} value={f.department} onChange={set('department')}>
-                  <option value="">— None —</option>
-                  {f.department && !departments.some(d => d.name === f.department) && <option value={f.department}>{f.department}</option>}
-                  {departments.map(d => <option key={d.id} value={d.name}>{d.name}</option>)}
-                </select>
-              </Field>
-              <Field label="Job title"><input maxLength={100} className={inputCls} value={f.designation} onChange={set('designation')} /></Field>
-              <Field label="Joining date"><input type="date" className={inputCls} value={f.joining_date} onChange={set('joining_date')} /></Field>
-              <Field label="Team lead">
-                <select className={inputCls} value={f.team_lead_id} onChange={set('team_lead_id')}>
-                  <option value="">— None —</option>
-                  {others.map(u => <option key={u.id} value={u.id}>{u.full_name}</option>)}
-                </select>
-              </Field>
-              <Field label="Manager">
-                <select className={inputCls} value={f.manager_id} onChange={set('manager_id')}>
-                  <option value="">— None —</option>
-                  {others.map(u => <option key={u.id} value={u.id}>{u.full_name}</option>)}
-                </select>
-              </Field>
-              <Field label="Shift" hint="Decides working days and when a check-in counts as late">
-                <select className={inputCls} value={f.shift_id} onChange={set('shift_id')}>
-                  <option value="">Organisation default</option>
-                  {shifts.map(s => <option key={s.id} value={s.id}>{s.label} ({s.start_time}–{s.end_time})</option>)}
-                </select>
-              </Field>
-              {!editing && !f.employee_id && can('hr.salaries') && (
-                <Field label="Base salary (monthly)" hint="Can be set later in Payroll"><input type="number" min={0} step="0.01" className={inputCls} value={f.base_salary} onChange={set('base_salary')} /></Field>
-              )}
-            </div>
-            <div className="flex flex-wrap gap-6 text-sm text-slate-700">
-              <label className="flex items-center gap-2"><input type="checkbox" className="accent-primary-600" checked={f.is_active} onChange={e => setF({ ...f, is_active: e.target.checked })} /> Account is active</label>
-              <label className="flex items-center gap-2"><input type="checkbox" className="accent-primary-600" checked={f.force_password_change} onChange={e => setF({ ...f, force_password_change: e.target.checked })} /> Must change password at next login</label>
-            </div>
-            <SubmitButton busy={busy} icon="fa-user-check">{editing ? 'Save account' : 'Create account'}</SubmitButton>
-          </form>
-        </Modal>
+    <div className="space-y-1.5">
+      <Field label={label} hint={hint}>
+        <select className={inputCls} value="" onChange={e => { if (e.target.value) onChange([...value, e.target.value]); }}>
+          <option value="">{add}</option>
+          {options.filter(([v]) => !value.includes(v)).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+      </Field>
+      {value.length > 0 && (
+        <ul className="flex flex-wrap gap-2 pt-1">
+          {value.map(v => (
+            <li key={v} className={`inline-flex items-center gap-1 pl-3 pr-1 py-0.5 rounded-full text-xs font-semibold ${tone === 'danger' ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}>
+              {names[v] || v}<button type="button" aria-label={`Remove ${names[v] || v}`} onClick={() => onChange(value.filter(x => x !== v))} className="w-7 h-7 rounded-full hover:bg-white/60"><i className="fas fa-xmark" aria-hidden="true"></i></button>
+            </li>
+          ))}
+        </ul>
       )}
-
-      {resetLink && <ResetLinkModal {...resetLink} onClose={() => setResetLink(null)} />}
     </div>
   );
 };
 
+const AccountForm: React.FC<{ user: User | null; lists: Lists; onSaved: () => void; onClose: () => void }> = ({ user, lists, onSaved, onClose }) => {
+  const { users, roles, departments, shifts, staff, catalog } = lists;
+  const before = useMemo(() => ({
+    username: user?.username || '', role: user?.role || 'STAFF', full_name: user?.full_name || '', email: user?.email || '', department: user?.department || '', designation: user?.designation || '',
+    joining_date: user ? toYmd(user.joining_date) : todayYmd(), shift_id: user?.shift_id || '', team_lead_id: user?.team_lead_id || '', manager_id: user?.manager_id || '',
+    is_active: user ? user.is_active !== false : true, force_password_change: user ? !!user.force_password_change : true, remote_checkin: !!user?.remote_checkin,
+    scope_departments: user?.scope_departments || [], permission_overrides: user?.permission_overrides || { add: [], remove: [] }
+  }), [user]);
+  const [f, setF] = useState(before);
+  const [password, setPassword] = useState('');
+  const [salary, setSalary] = useState('');
+  const [staffId, setStaffId] = useState('');
+  const exceptions = f.permission_overrides.add.length + f.permission_overrides.remove.length + f.scope_departments.length;
+  const [more, setMore] = useState(exceptions > 0);
+
+  /** Same rule as the server: only access I have myself, unless an administrator opened the role for others. */
+  const mayGive = (r: Role) => isAdmin() || (r.id !== 'ADMIN' && (!!r.delegable || keysOf(r).every(p => can(p))));
+  const role = roles.find(r => r.id === f.role), roleKeys = keysOf(role);
+  const permissions = catalog.groups.flatMap(g => g.items.filter(i => isAdmin() || i.mine).map(i => ({ key: i.key, name: `${g.group}: ${i.label}` })));
+  const others = users.filter(u => u.is_active !== false && u.id !== user?.id);
+  const free = staff.filter(e => !e.user_id && e.is_active !== false);
+  const bind = (k: keyof typeof f) => ({ className: inputCls, value: f[k] as string, onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value }) });
+
+  const linkStaff = (id: string) => {
+    setStaffId(id);
+    const emp = free.find(x => x.id === id);
+    if (!emp) return;
+    // Suggest a free username (first name, or first.last when taken).
+    const taken = new Set(users.map(u => u.username.toLowerCase()));
+    const parts = emp.name.toLowerCase().replace(/[^a-z\s]/g, '').split(/\s+/).filter(Boolean);
+    const username = [parts[0], parts.join('.')].find(u => u && u.length >= 3 && !taken.has(u)) || '';
+    setF(p => ({ ...p, username: p.username || username, full_name: emp.name, email: emp.email || '', department: emp.department || '', designation: emp.role || '', joining_date: toYmd(emp.joining_date) || p.joining_date, shift_id: emp.shift_id || '', team_lead_id: emp.team_lead_id || '', manager_id: emp.manager_id || '' }));
+  };
+  const [save, busy] = useAsyncAction(async (e: React.FormEvent) => {
+    e.preventDefault();
+    // Empty choices are sent as null so a field can really be cleared.
+    const clean = (v: any) => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x === '' ? null : typeof x === 'string' ? x.trim() : x]));
+    try {
+      if (user) await apiService.updateUser(user.id, { ...clean(onlyChanges(before, f)), ...(password ? { password } : {}) } as any);
+      else await apiService.createUser({ ...clean(f), password, ...(staffId ? { employee_id: staffId } : {}), ...(can('hr.salaries.edit') && salary !== '' ? { base_salary: Number(salary) || 0 } : {}) } as any);
+      toast.success(user ? 'Account saved' : 'Account created');
+      onSaved();
+    } catch (err: any) { toast.error(err.message || 'Could not save the account', { duration: 7000 }); }
+  });
+
+  return (
+    <Modal title={user ? user.full_name : 'New account'} onClose={onClose}>
+      <form onSubmit={save} className="space-y-6" autoComplete="off">
+        {!user && free.length > 0 && (
+          <Field label="Is this person already in the staff list?" hint="Their record and history are then connected to the login">
+            <select className={inputCls} value={staffId} onChange={e => linkStaff(e.target.value)}><option value="">No, add a new staff record</option>{free.map(e => <option key={e.id} value={e.id}>{e.name}{e.department ? `, ${e.department}` : ''}</option>)}</select>
+          </Field>
+        )}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+          <Field label="Full name"><input required maxLength={100} {...bind('full_name')} /></Field>
+          <Field label="E-mail"><input type="email" maxLength={150} {...bind('email')} /></Field>
+          <Field label="Username"><input required pattern="[A-Za-z0-9._\-]{3,50}" title="3 to 50 letters, digits, dot, dash or underscore" autoComplete="off" autoCapitalize="none" spellCheck={false} {...bind('username')} /></Field>
+          <PasswordInput label={user ? 'New password (empty = keep)' : 'First password'} required={!user} autoComplete="new-password" suggest value={password} onChange={setPassword} />
+          <Field label="Role" hint={role?.description}>
+            <select required {...bind('role')}>
+              {!role && <option value={f.role}>{f.role}</option>}
+              {roles.map(r => <option key={r.id} value={r.id} disabled={!mayGive(r) && r.id !== user?.role}>{r.label}{mayGive(r) ? '' : ' (only an administrator)'}</option>)}
+            </select>
+          </Field>
+          <Field label="Department"><select {...bind('department')}><option value="">None</option>{f.department && !departments.some(d => d.name === f.department) && <option value={f.department}>{f.department}</option>}{departments.map(d => <option key={d.id} value={d.name}>{d.name}</option>)}</select></Field>
+          <Field label="Job title"><input maxLength={100} list="job-titles" {...bind('designation')} /></Field>
+          <datalist id="job-titles">{optionsOf('JOB_TITLE').map(([v, l]) => <option key={v} value={v}>{l}</option>)}</datalist>
+          <Field label="Joined on"><input type="date" {...bind('joining_date')} /></Field>
+          <Field label="Team lead"><select {...bind('team_lead_id')}><option value="">None</option>{others.map(u => <option key={u.id} value={u.id}>{u.full_name}</option>)}</select></Field>
+          <Field label="Manager"><select {...bind('manager_id')}><option value="">None</option>{others.map(u => <option key={u.id} value={u.id}>{u.full_name}</option>)}</select></Field>
+          <Field label="Shift" hint="Working days and hours"><select {...bind('shift_id')}><option value="">Company working time</option>{shifts.map(s => <option key={s.id} value={s.id}>{s.label} ({formatClock(s.start_time)}–{formatClock(s.end_time)})</option>)}</select></Field>
+          {!user && !staffId && can('hr.salaries.edit') && <Field label="Monthly salary" hint="Can also be set later under Payroll"><input type="number" min={0} step="0.01" className={inputCls} value={salary} onChange={e => setSalary(e.target.value)} /></Field>}
+        </div>
+        <div className="space-y-3">
+          {([['is_active', 'Can sign in', ''], ['force_password_change', 'Must choose a new password at the next sign-in', ''], ['remote_checkin', 'Works remotely', 'May check in from anywhere, even when check-in is limited to the office network']] as const).map(([k, label, hint]) => (
+            <div key={k} className="flex items-start gap-3"><Switch id={`acc-${k}`} checked={!!f[k]} onChange={v => setF({ ...f, [k]: v })} /><div><label htmlFor={`acc-${k}`} className="text-sm font-semibold text-slate-700">{label}</label>{hint && <p className="text-xs text-slate-500">{hint}</p>}</div></div>
+          ))}
+        </div>
+        {f.role !== 'ADMIN' && (
+          <section className="border border-slate-200 rounded-xl">
+            <button type="button" aria-expanded={more} onClick={() => setMore(m => !m)} className="w-full px-4 py-3 flex items-center justify-between text-sm font-semibold text-slate-800">
+              <span>Exceptions for this person{exceptions > 0 && ` (${exceptions})`}</span><i className={`fas fa-chevron-down text-xs transition-transform ${more ? 'rotate-180' : ''}`} aria-hidden="true"></i>
+            </button>
+            {more && (
+              <div className="px-4 pb-4 space-y-5">
+                <p className="text-sm text-slate-600">Usually the role decides. Use this when one person needs something different.</p>
+                <Chips label="May also" add="Add a permission…" value={f.permission_overrides.add} options={permissions.filter(p => !roleKeys.includes(p.key) || f.permission_overrides.add.includes(p.key)).map(p => [p.key, p.name])} onChange={add => setF({ ...f, permission_overrides: { ...f.permission_overrides, add } })} />
+                <Chips label="May not" tone="danger" add="Take away a permission…" value={f.permission_overrides.remove} options={permissions.filter(p => roleKeys.includes(p.key) || f.permission_overrides.remove.includes(p.key)).map(p => [p.key, p.name])} onChange={remove => setF({ ...f, permission_overrides: { ...f.permission_overrides, remove } })} />
+                <Chips label="Also responsible for these departments" hint={role?.scope === 'DEPARTMENT' || role?.asset_scope === 'DEPARTMENT' ? undefined : 'Counts for roles that see "Own department"'} add="Add a department…" value={f.scope_departments} options={departments.filter(d => d.name !== f.department).map(d => [d.name, d.name])} onChange={scope_departments => setF({ ...f, scope_departments })} />
+              </div>
+            )}
+          </section>
+        )}
+        <div className="flex justify-end gap-3 pt-5 border-t border-slate-200"><Button tone="secondary" onClick={onClose}>Cancel</Button><Button type="submit" icon="fa-save" busy={busy}>{user ? 'Save' : 'Create account'}</Button></div>
+      </form>
+    </Modal>
+  );
+};
+
+const FILTERS: [string, string, (u: User) => boolean][] = [
+  ['', 'All accounts', () => true], ['active', 'Can sign in', u => u.is_active !== false], ['off', 'Switched off', u => u.is_active === false],
+  ['locked', 'Blocked', u => !!u.locked], ['never', 'Never signed in', u => !u.last_login_at], ['no2fa', 'Without two-step sign-in', u => !u.totp_enabled && u.is_active !== false]
+];
+/** Someone who used the software in the last five minutes. */
+const isOnline = (u: User) => !!u.online_at && Date.now() - new Date(u.online_at).getTime() < 5 * 60_000;
+
+/** Logins. Salary and probation live on the staff record and are never changed from here. */
+const UserManagement: React.FC<{ currentUser: User; onChanged?: () => void }> = ({ currentUser, onChanged }) => {
+  const [lists, setLists] = useState<Lists | null>(null);
+  const [failed, setFailed] = useState('');
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState('');
+  const [roleId, setRoleId] = useState('');
+  const [open, setOpen] = useState<{ user: User | null } | null>(null);
+  const [link, setLink] = useState<{ link: string; username: string; emailed: boolean; email: string | null } | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const [users, roles, departments, shifts, staff, catalog] = await Promise.all([
+        apiService.getUsers(), apiService.getRoles(), apiService.getDepartments(), apiService.getShifts(), can('hr.view') ? apiService.get<Employee>('employees') : Promise.resolve([]), apiService.getPermissions()
+      ]);
+      setLists({ users, roles, departments, shifts, staff, catalog }); setFailed('');
+    } catch (e: any) { setFailed(e.message || 'Could not load the accounts'); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const users = lists?.users;
+  const roleName = useCallback((id?: string) => lists?.roles.find(r => r.id === id)?.label || id || '', [lists]);
+  const shown = useMemo(() => {
+    const test = FILTERS.find(([k]) => k === filter)![2];
+    return (users || []).filter(u => test(u) && (!roleId || u.role === roleId) && matchesSearch(search, [u.full_name, u.username, u.email, u.department, u.designation, roleName(u.role)]));
+  }, [users, filter, roleId, search, roleName]);
+  const paged = usePaged(shown);
+  if (failed && !lists) return <Notice tone="danger" action={<Button size="sm" onClick={load}>Try again</Button>}>{failed}</Notice>;
+  if (!lists) return <PageSkeleton />;
+
+  const changed = async () => { await load(); onChanged?.(); };
+  const run = async (fn: () => Promise<unknown>, done: string) => { try { await fn(); toast.success(done); await changed(); } catch (e: any) { toast.error(e.message || 'That did not work', { duration: 7000 }); } };
+  const ask = async (u: User, action: 'sign-out' | 'unlock' | 'reset-two-factor', title: string, body: string, confirmLabel: string, done: string) => { if (await confirmDialog({ title, body, confirmLabel })) run(() => apiService.accountAction(u.id, action), done); };
+  const nameOf = (id?: string | null) => users!.find(u => u.id === id)?.full_name;
+
+  return (
+    <>
+      <PageActions><Button icon="fa-user-plus" onClick={() => setOpen({ user: null })}>New account</Button></PageActions>
+      <Card flush>
+        <div className="p-4 flex flex-wrap gap-3 border-b border-slate-100">
+          <SearchBox value={search} onChange={setSearch} label="Search accounts" placeholder="Name, username, department…" />
+          <select aria-label="Show" className={`${inputCls} sm:w-auto`} value={filter} onChange={e => setFilter(e.target.value)}>{FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+          <select aria-label="Role" className={`${inputCls} sm:w-auto`} value={roleId} onChange={e => setRoleId(e.target.value)}><option value="">All roles</option>{lists.roles.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}</select>
+        </div>
+        <TableWrap label="Accounts">
+          <table className="data-table">
+            <thead><tr><th>Name</th><th>Role</th><th>Department</th><th>Reports to</th><th>Last sign-in</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
+            <tbody>
+              {paged.rows.map(u => {
+                const extra = (u.permission_overrides?.add.length || 0) + (u.permission_overrides?.remove.length || 0), me = u.id === currentUser.id;
+                return (
+                  <tr key={u.id}>
+                    <td><div className="flex items-center gap-3 text-left"><Avatar name={u.full_name} /><div className="min-w-0"><p className="font-semibold text-slate-800">{u.full_name}{me && <span className="text-slate-500 font-normal"> (you)</span>}</p><p className="text-xs text-slate-500">@{u.username}{u.email ? ` · ${u.email}` : ''}</p></div></div></td>
+                    <td>{roleName(u.role)}{extra > 0 && <p className="text-xs text-slate-500">with {plural(extra, 'exception')}</p>}</td>
+                    <td>{u.department || '—'}{!!u.scope_departments?.length && <p className="text-xs text-slate-500">also {u.scope_departments.join(', ')}</p>}</td>
+                    <td>{nameOf(u.manager_id) || nameOf(u.team_lead_id) || '—'}</td>
+                    <td className="whitespace-nowrap">{isOnline(u) ? <span className="text-emerald-700 font-semibold"><i className="fas fa-circle text-[8px] mr-1.5 align-middle" aria-hidden="true"></i>online</span> : formatAgo(u.last_login_at)}</td>
+                    <td><div className="flex flex-wrap gap-1.5 justify-end sm:justify-start">
+                      <StatusBadge status={u.locked ? 'BLOCKED' : u.is_active !== false ? 'ACTIVE' : 'INACTIVE'} />
+                      {u.totp_enabled && <span title="Two-step sign-in is on" className="text-emerald-700"><i className="fas fa-shield-halved" role="img" aria-label="Two-step sign-in is on"></i></span>}
+                    </div></td>
+                    <td className="text-right"><Menu label={`Actions for ${u.full_name}`} items={[
+                      { label: 'Edit', icon: 'fa-pen', onClick: () => setOpen({ user: u }) },
+                      { label: 'Password link', icon: 'fa-key', hidden: u.is_active === false, onClick: async () => { try { setLink(await apiService.adminResetUserPassword(u.id) as any); } catch (e: any) { toast.error(e.message); } } },
+                      { label: 'Unblock', icon: 'fa-lock-open', hidden: !u.locked, onClick: () => run(() => apiService.accountAction(u.id, 'unlock'), 'The account can sign in again') },
+                      { label: me ? 'Sign out my other devices' : 'Sign out everywhere', icon: 'fa-right-from-bracket', onClick: () => ask(u, 'sign-out', me ? 'Sign out your other devices?' : `Sign out ${u.full_name} on all devices?`, 'They can sign in again with the same password.', 'Sign out', 'Signed out') },
+                      { label: 'Turn off two-step sign-in', icon: 'fa-mobile-screen-button', hidden: !u.totp_enabled, onClick: () => ask(u, 'reset-two-factor', `Turn off two-step sign-in for ${u.full_name}?`, 'For someone who lost the phone and the recovery codes. Make sure it is really them who asks.', 'Turn off', 'Two-step sign-in is off for this account') },
+                      { label: 'Delete login', icon: 'fa-trash-alt', tone: 'danger', divider: true, hidden: me, onClick: async () => { if (await confirmDialog({ title: `Delete the login of ${u.full_name}?`, body: `${u.username} can no longer sign in. The staff record and its history are kept and marked as left.`, tone: 'danger', confirmLabel: 'Delete' })) run(() => apiService.deleteUser(u.id), 'Login deleted'); } }
+                    ]} /></td>
+                  </tr>
+                );
+              })}
+              {!shown.length && <EmptyRow span={7} icon="fa-user-slash" title="No account matches" />}
+            </tbody>
+          </table>
+        </TableWrap>
+        {paged.pager}
+      </Card>
+      <p className="text-sm text-slate-500 mt-4">Staff who do not use this software, such as guards or office helpers, are added under Staff instead.</p>
+      {open && <AccountForm key={open.user?.id || 'new'} user={open.user} lists={lists} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); changed(); }} />}
+      {link && <ResetLinkModal {...link} onClose={() => setLink(null)} />}
+    </>
+  );
+};
 export default UserManagement;

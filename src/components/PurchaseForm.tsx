@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ItemStatus, InventoryItem, Supplier, Department, PersonalBudget } from '../types.ts';
-import { apiService } from '../api.ts';
+import { optionsOf } from '../lib/lists.ts';
 import { todayYmd, toYmd, parseDate, ymdLocal } from '../lib/dates.ts';
 import { Field, SubmitButton, inputCls, money } from './ui.tsx';
 
@@ -29,18 +29,13 @@ const addMonths = (ymd: string, months: number) => {
 /** One form for ordering, adding and editing an asset. Editing sends only the fields shown here. */
 const PurchaseForm: React.FC<PurchaseFormProps> = ({ onSubmit, suppliers, departments, budgets = [], initialData, isNew, mode = 'purchase', currencySymbol = 'Rs.', busy }) => {
   const editing = !!initialData?.id && !isNew;
-  const [categories, setCategories] = useState<string[]>(['Computers', 'Networking', 'Peripherals', 'Accessories']);
-  useEffect(() => {
-    apiService.getLookups('ASSET_CATEGORY')
-      .then(rows => { const vals = rows.map(r => r.value).filter(v => v && v !== 'Kit'); if (vals.length) setCategories(vals); })
-      .catch(() => {});
-  }, []);
+  const categories = optionsOf('ASSET_CATEGORY').map(([v]) => v).filter(v => v !== 'Kit');
 
   const purchaseDate = toYmd(initialData?.purchaseDate) || todayYmd();
   const [f, setF] = useState({
     name: initialData?.name || '',
     model: initialData?.model || '',
-    category: initialData?.category || 'Computers',
+    category: initialData?.category || categories[0] || '',
     serial: initialData?.serial || '',
     supplier: initialData?.supplier || '',
     department: initialData?.department || '',

@@ -57,6 +57,7 @@ const buildApp = () => {
   const settingsRoutes = require('./routes/settings');
 
   // 1. Public
+  api.get('/start', optionalAuth, auth.start);
   api.get('/settings', optionalAuth, settingsRoutes.getSettings);
   api.get('/settings/logo', settingsRoutes.getLogo);
   api.use(auth.publicRouter);

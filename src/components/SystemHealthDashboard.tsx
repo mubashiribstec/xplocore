@@ -24,7 +24,7 @@ const SystemHealthDashboard: React.FC = () => {
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const isAdmin = can('system.settings');
+  const isAdmin = can(['system.settings', 'system.audit']);
 
   const refresh = async () => {
     if (!isAdmin) return;

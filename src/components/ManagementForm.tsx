@@ -18,7 +18,7 @@ interface ManagementFormProps {
 /** Staff-record and department forms. Only the fields shown are sent, so nothing else on the record changes. */
 const ManagementForm: React.FC<ManagementFormProps> = ({ type, onSubmit, initialData, departments, allUsers, busy }) => {
   const editing = !!initialData?.id;
-  const seeSalary = can('hr.salaries');
+  const seeSalary = can('hr.salaries.edit');
   const people = allUsers.filter(u => u.is_active !== false);
 
   const [emp, setEmp] = useState({

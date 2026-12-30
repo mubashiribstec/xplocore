@@ -1,6 +1,10 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { THEME_COLORS } from '../types.ts';
+import { settingsNow } from '../lib/settings.ts';
+import { statusText } from '../lib/text.ts';
+
+export { statusText };
 
 /** Shared building blocks, so every screen looks and behaves the same. */
 export const inputCls =
@@ -170,21 +174,104 @@ export const DaysPicker: React.FC<{ value: string; onChange: (csv: string) => vo
   );
 };
 
-export const money = (n: unknown, symbol = 'Rs.') => `${symbol} ${(Number(n) || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+export const money = (n: unknown, symbol = settingsNow().currency_symbol || 'Rs.') => `${symbol} ${(Number(n) || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+
+/** On / off. The label next to it must be tied to `id`. */
+export const Switch: React.FC<{ checked: boolean; onChange: (v: boolean) => void; id?: string; label?: string; disabled?: boolean }> = ({ checked, onChange, id, label, disabled }) => (
+  <button type="button" role="switch" id={id} aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => onChange(!checked)}
+    className={`relative inline-flex w-11 h-6 shrink-0 rounded-full border transition disabled:opacity-50 ${checked ? 'bg-primary-600 border-primary-600' : 'bg-slate-300 border-slate-400'}`}>
+    <span className={`absolute top-0.5 w-4.5 h-4.5 rounded-full bg-[#fff] shadow transition-[left] ${checked ? 'left-[1.35rem]' : 'left-0.5'}`} aria-hidden="true"></span>
+  </button>
+);
+
+/** A line of explanation with a colour that says how important it is. */
+const NOTICE = { info: 'bg-primary-50 border-primary-200 text-slate-700', warning: 'bg-amber-50 border-amber-200 text-amber-800', danger: 'bg-rose-50 border-rose-200 text-rose-700', success: 'bg-emerald-50 border-emerald-200 text-emerald-800' };
+const NOTICE_ICON = { info: 'fa-circle-info', warning: 'fa-triangle-exclamation', danger: 'fa-circle-exclamation', success: 'fa-circle-check' };
+export const Notice: React.FC<{ tone?: keyof typeof NOTICE; action?: React.ReactNode; className?: string; children: React.ReactNode }> = ({ tone = 'info', action, className = '', children }) => (
+  <div role={tone === 'danger' ? 'alert' : undefined} className={`flex flex-col sm:flex-row sm:items-center gap-3 px-4 py-3 rounded-xl border text-sm ${NOTICE[tone]} ${className}`}>
+    <div className="flex gap-3 flex-1 min-w-0"><i className={`fas ${NOTICE_ICON[tone]} mt-0.5`} aria-hidden="true"></i><div className="min-w-0">{children}</div></div>
+    {action && <div className="flex flex-wrap gap-2 shrink-0">{action}</div>}
+  </div>
+);
+
+/** Round picture with the initials of a person. */
+const AVATAR = ['bg-indigo-100 text-indigo-700', 'bg-emerald-100 text-emerald-700', 'bg-amber-100 text-amber-800', 'bg-rose-100 text-rose-700', 'bg-blue-100 text-blue-700', 'bg-violet-100 text-violet-700', 'bg-teal-100 text-teal-700'];
+export const Avatar: React.FC<{ name?: string | null; size?: 'sm' | 'md' | 'lg' }> = ({ name, size = 'md' }) => {
+  const words = String(name || '?').replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/);
+  const text = ((words[0]?.[0] || '?') + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase();
+  const n = Array.from(String(name || '')).reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  return <span aria-hidden="true" className={`inline-flex items-center justify-center shrink-0 rounded-full font-bold ${size === 'sm' ? 'w-8 h-8 text-xs' : size === 'lg' ? 'w-16 h-16 text-xl' : 'w-9 h-9 text-xs'} ${AVATAR[n % AVATAR.length]}`}>{text}</span>;
+};
+
+/** Search field with a clear button. */
+export const SearchBox: React.FC<{ value: string; onChange: (v: string) => void; label?: string; placeholder?: string; className?: string }> = ({ value, onChange, label = 'Search', placeholder = 'Search…', className = 'w-full sm:w-64' }) => (
+  <div className={`relative ${className}`}>
+    <i className="fas fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 text-xs pointer-events-none" aria-hidden="true"></i>
+    <input type="text" role="searchbox" aria-label={label} placeholder={placeholder} value={value} onChange={e => onChange(e.target.value)} onKeyDown={e => { if (e.key === 'Escape' && value) { e.stopPropagation(); onChange(''); } }}
+      className={`${inputCls} pl-9 ${value ? 'pr-9' : ''}`} />
+    {value && <button type="button" aria-label="Clear search" onClick={() => onChange('')} className="absolute right-1 top-1/2 -translate-y-1/2 w-8 h-8 text-slate-500 hover:text-slate-800"><i className="fas fa-xmark" aria-hidden="true"></i></button>}
+  </div>
+);
+
+export interface MenuItem { label: string; icon?: string; onClick: () => void; tone?: 'danger'; hidden?: boolean; checked?: boolean; divider?: boolean }
+/** A button that opens a small menu. Arrow keys move, Escape closes. */
+export const Menu: React.FC<{ label: string; items: MenuItem[]; children?: React.ReactNode; header?: React.ReactNode; className?: string }> = ({ label, items, children, header, className }) => {
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState<{ top: number; right: number; up: boolean } | null>(null);
+  const button = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null);
+  const shown = items.filter(i => !i.hidden);
+  const close = (focus = true) => { setOpen(false); if (focus) button.current?.focus(); };
+  const toggle = () => {
+    const r = button.current!.getBoundingClientRect(), up = r.bottom + 56 + shown.length * 40 > window.innerHeight && r.top > window.innerHeight / 2;
+    setAt({ top: up ? r.top - 6 : r.bottom + 6, right: Math.max(8, window.innerWidth - r.right), up });
+    setOpen(o => !o);
+  };
+  useEffect(() => {
+    if (!open) return;
+    panel.current?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus();
+    const outside = (e: PointerEvent) => { if (!panel.current?.contains(e.target as Node) && !button.current?.contains(e.target as Node)) setOpen(false); };
+    const away = () => setOpen(false);
+    document.addEventListener('pointerdown', outside);
+    window.addEventListener('scroll', away, true); window.addEventListener('resize', away);
+    return () => { document.removeEventListener('pointerdown', outside); window.removeEventListener('scroll', away, true); window.removeEventListener('resize', away); };
+  }, [open]);
+  const onKey = (e: React.KeyboardEvent) => {
+    const els = Array.from(panel.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') || []), i = els.indexOf(document.activeElement as HTMLElement);
+    if (e.key === 'Escape') { e.stopPropagation(); close(); } else if (e.key === 'Tab') close(false);
+    else if (e.key === 'ArrowDown') { e.preventDefault(); els[(i + 1) % els.length]?.focus(); } else if (e.key === 'ArrowUp') { e.preventDefault(); els[(i - 1 + els.length) % els.length]?.focus(); }
+  };
+  return (
+    <>
+      <button ref={button} type="button" aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={toggle}
+        className={className || 'w-9 h-9 shrink-0 rounded-lg flex items-center justify-center transition bg-slate-100 text-slate-600 hover:bg-slate-200'}>
+        {children || <i className="fas fa-ellipsis-vertical text-xs" aria-hidden="true"></i>}
+      </button>
+      {open && at && createPortal(
+        <div ref={panel} role="menu" aria-label={label} onKeyDown={onKey} style={{ right: at.right, ...(at.up ? { bottom: window.innerHeight - at.top } : { top: at.top }) }}
+          className="fixed z-50 min-w-52 max-w-[calc(100vw-1rem)] py-1.5 bg-white border border-slate-200 rounded-xl shadow-xl animate-fadeIn">
+          {header && <div className="px-4 py-2.5 mb-1.5 border-b border-slate-100">{header}</div>}
+          {shown.map(i => (
+            <React.Fragment key={i.label}>
+              {i.divider && <div role="separator" className="my-1.5 border-t border-slate-100"></div>}
+              <button type="button" role={i.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={i.checked} onClick={() => { close(); i.onClick(); }}
+                className={`w-full px-4 py-2.5 flex items-center gap-3 text-sm text-left transition ${i.tone === 'danger' ? 'text-rose-700 hover:bg-rose-50 focus:bg-rose-50' : 'text-slate-700 hover:bg-slate-100 focus:bg-slate-100'}`}>
+                {i.icon && <i className={`fas ${i.icon} w-4 text-center text-xs`} aria-hidden="true"></i>}<span className="flex-1">{i.label}</span>{i.checked && <i className="fas fa-check text-xs" aria-hidden="true"></i>}
+              </button>
+            </React.Fragment>
+          ))}
+        </div>, document.body)}
+    </>
+  );
+};
 
 const G = 'bg-emerald-50 text-emerald-700 border-emerald-200', A = 'bg-amber-50 text-amber-800 border-amber-200', R = 'bg-rose-50 text-rose-700 border-rose-200';
 const B = 'bg-blue-50 text-blue-700 border-blue-200', V = 'bg-violet-50 text-violet-700 border-violet-200', S = 'bg-slate-100 text-slate-600 border-slate-200', P = 'bg-primary-50 text-primary-700 border-primary-200';
 const STATUS_TONE: Record<string, string> = {
   'IN-USE': G, ASSIGNED: B, AVAILABLE: P, BACKUP: A, FAULTY: R, PURCHASED: S, SOLD: V, SCRAPPED: S,
-  OPEN: R, PENDING: A, FIXED: G, CLOSED: S, APPROVED: G, REJECTED: R, CANCELLED: S,
+  BLOCKED: R, OFF: S, OPEN: R, PENDING: A, FIXED: G, CLOSED: S, APPROVED: G, REJECTED: R, CANCELLED: S,
   PRESENT: G, LATE: A, 'HALF-DAY': V, ABSENT: R, 'ON-LEAVE': B, ACTIVE: G, DISABLED: S, INACTIVE: S,
   RECEIVED: G, RETURNED: G, REPAIRED: G, ADDED: G, ORDERED: S, 'GATE-OUT': A, 'GATE-IN': G, 'RETURNED-FAULTY': R,
   'OVER BUDGET': R, 'NEAR LIMIT': A, 'ON TRACK': G, OUT: A, IN: G
-};
-const STATUS_TEXT: Record<string, string> = { PURCHASED: 'On order', AVAILABLE: 'In stock' };
-export const statusText = (s?: string | null) => {
-  if (!s) return 'Unknown';
-  return STATUS_TEXT[s] || s.replace(/[-_]/g, ' ').toLowerCase().replace(/^\w/, c => c.toUpperCase());
 };
 export const StatusBadge: React.FC<{ status?: string | null }> = ({ status }) => (
   <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border whitespace-nowrap ${STATUS_TONE[String(status)] || S}`}>{statusText(status)}</span>

@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { HomeData, SystemSettings, User } from '../types.ts';
 import { apiService } from '../api.ts';
 import { can } from '../lib/permissions.ts';
+import { labelOf } from '../lib/lists.ts';
 import { daysBetween, formatDate, formatDateTime, formatTime } from '../lib/dates.ts';
 import { Button, Card, EmptyState, StatusBadge, statusText } from './ui.tsx';
 import { askRejectReason } from './Confirm.tsx';
@@ -66,7 +67,7 @@ const Home: React.FC<{ currentUser: User; settings: SystemSettings; onNavigate: 
             {!waiting && <p className="text-sm text-slate-500">Nothing is waiting for you.</p>}
             <List>
               {approvals.leave?.map(l => (
-                <Row key={l.id} title={`${l.username} · ${statusText(l.leave_type)} leave`} sub={`${formatDate(l.start_date)} – ${formatDate(l.end_date)}, ${l.days} day${Number(l.days) === 1 ? '' : 's'}${l.reason ? ` · ${l.reason}` : ''}`}>
+                <Row key={l.id} title={`${l.username} · ${labelOf('LEAVE_TYPE', l.leave_type)}`} sub={`${formatDate(l.start_date)} – ${formatDate(l.end_date)}, ${l.days} day${Number(l.days) === 1 ? '' : 's'}${l.reason ? ` · ${l.reason}` : ''}`}>
                   <Button size="sm" tone="success" disabled={!!busy} onClick={() => act(l.id, () => apiService.decideLeave(l.id, 'APPROVED'), 'Leave approved')}>Approve</Button>
                   <Button size="sm" tone="secondary" disabled={!!busy} onClick={async () => { const note = await askRejectReason(l.username); if (note !== null) act(l.id, () => apiService.decideLeave(l.id, 'REJECTED', note), 'Leave rejected'); }}>Reject</Button>
                 </Row>
@@ -86,13 +87,13 @@ const Home: React.FC<{ currentUser: User; settings: SystemSettings; onNavigate: 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {me.balances.map(b => (
                 <div key={b.leave_type} className="rounded-xl bg-slate-50 p-3">
-                  <p className="text-xs text-slate-600">{statusText(b.leave_type)}</p>
+                  <p className="text-xs text-slate-600">{labelOf('LEAVE_TYPE', b.leave_type)}</p>
                   <p className="text-2xl font-bold text-slate-800">{b.remaining_days}</p>
                   <p className="text-xs text-slate-500">of {b.total_days} days left</p>
                 </div>
               ))}
             </div>
-            {!!me.requests?.length && <div className="mt-4 pt-4 border-t border-slate-100"><List>{me.requests.map(r => <Row key={r.id} title={`${formatDate(r.start_date)} – ${formatDate(r.end_date)}`} sub={statusText(r.leave_type)}><StatusBadge status={r.status} /></Row>)}</List></div>}
+            {!!me.requests?.length && <div className="mt-4 pt-4 border-t border-slate-100"><List>{me.requests.map(r => <Row key={r.id} title={`${formatDate(r.start_date)} – ${formatDate(r.end_date)}`} sub={labelOf('LEAVE_TYPE', r.leave_type)}><StatusBadge status={r.status} /></Row>)}</List></div>}
           </Card>
         )}
 
@@ -117,7 +118,7 @@ const Home: React.FC<{ currentUser: User; settings: SystemSettings; onNavigate: 
         {away && (
           <Card title="On leave today" icon="fa-umbrella-beach">
             {!away.length && <p className="text-sm text-slate-500">Nobody is on leave today.</p>}
-            <List>{away.map((a, i) => <Row key={i} title={a.username} sub={`${statusText(a.leave_type)}, until ${formatDate(a.end_date)}`} />)}</List>
+            <List>{away.map((a, i) => <Row key={i} title={a.username} sub={`${labelOf('LEAVE_TYPE', a.leave_type)}, until ${formatDate(a.end_date)}`} />)}</List>
           </Card>
         )}
 

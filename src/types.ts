@@ -1,18 +1,9 @@
 
-export enum UserRole {
-  ADMIN = 'ADMIN',
-  STAFF = 'STAFF',
-  TEAM_LEAD = 'TEAM_LEAD',
-  MANAGER = 'MANAGER',
-  HR = 'HR'
-}
-
 export interface User {
   id: string;
   username: string;
   password?: string;
-  /** A built-in role id or any custom role created in Role Management. */
-  role: UserRole | string;
+  role?: string;
   full_name: string;
   department: string;
   email?: string;
@@ -26,6 +17,16 @@ export interface User {
   shift_id?: string | null;
   /** Linked staff record (set by the server). */
   employee_id?: string | null;
+  /** May check in from anywhere, whatever the network rule says. */
+  remote_checkin?: boolean;
+  /** Access this person has on top of, or in spite of, the role. */
+  permission_overrides?: { add: string[]; remove: string[] };
+  /** Further departments whose records the person sees. */
+  scope_departments?: string[];
+  locked?: boolean;
+  totp_enabled?: boolean;
+  last_login_at?: string | null;
+  online_at?: string | null;
 }
 
 export interface AuditLogEntry {
@@ -35,8 +36,10 @@ export interface AuditLogEntry {
   table_name: string;
   record_id: string;
   timestamp: string;
-  details?: string | null;
+  /** Text, or { changes: { field: [old, new] } }, { created }, { deleted }. */
+  details?: any;
   user_name?: string | null;
+  ip?: string | null;
 }
 
 export interface LeaveBalance {
@@ -60,6 +63,10 @@ export interface Role {
   color?: string;
   /** Whose HR data the role can see: everyone, own department, own team or only itself. */
   scope?: DataScope;
+  /** Which assets the role sees. */
+  asset_scope?: 'ALL' | 'DEPARTMENT' | 'SELF';
+  /** Active accounts with this role. */
+  people?: number;
   /** Account managers may hand this role out although it contains access they lack. */
   delegable?: boolean;
 }
@@ -88,6 +95,9 @@ export interface Employee {
   address?: string | null;
   emergency_contact?: string | null;
   bank_account?: string | null;
+  date_of_birth?: string | null;
+  /** Values of own fields: { fieldId: value }. */
+  custom?: Record<string, any>;
 }
 
 /** Minimal person entry for asset pickers (no HR data). */
@@ -179,8 +189,10 @@ export interface EmployeeDocument {
   id: string;
   employee_id: string;
   type?: string;
+  title?: string | null;
+  /** Passports, visas, contracts … that end on a day. */
+  expires_on?: string | null;
   original_filename: string;
-  stored_filename: string;
   size: number;
   mime_type?: string;
   uploaded_by?: string;
@@ -197,7 +209,14 @@ export interface LookupOption {
   color?: string;
   /** Leave types only: days per year (empty = general default). */
   default_days?: number | null;
+  /** Leave types only: unused days that move to the next year. */
+  carry_forward_max?: number | null;
 }
+export type LookupCategory = 'LEAVE_TYPE' | 'ASSET_CATEGORY' | 'ISSUE_TYPE' | 'DOC_TYPE' | 'HOLIDAY_TYPE' | 'PAYMENT_METHOD' | 'JOB_TITLE' | 'LOCATION' | 'LEAVING_REASON';
+/** A field an administrator added to staff records or assets. */
+export interface CustomField { id: string; entity: 'employees' | 'items'; label: string; type: 'TEXT' | 'NUMBER' | 'DATE' | 'CHOICE' | 'YESNO'; options?: string | null; required: boolean; private: boolean; active: boolean; sort_order: number }
+export interface LetterTemplate { id: string; name: string; body: string; active: boolean; sort_order: number }
+export interface SalaryComponent { id: string; label: string; kind: 'EARNING' | 'DEDUCTION'; method: 'FIXED' | 'PERCENT'; amount: number; applies_to: 'ALL' | 'SELECTED'; active: boolean; sort_order: number }
 
 export interface Announcement {
   id: string;
@@ -213,16 +232,6 @@ export interface Announcement {
   expires_at?: string;
   color?: string;
 }
-
-export const LOOKUP_CATEGORIES = [
-  'LEAVE_TYPE',
-  'ASSET_CATEGORY',
-  'ISSUE_TYPE',
-  'DOC_TYPE',
-  'HOLIDAY_TYPE',
-  'PERMISSION_KEY'
-] as const;
-export type LookupCategory = typeof LOOKUP_CATEGORIES[number];
 
 export interface Notification {
   id: number;
@@ -367,49 +376,55 @@ export interface DashboardStats {
   faulty: number;
 }
 
+/** Every setting the server sends to this person; see server/settings-fields.js for the full list. */
 export interface SystemSettings {
   id: string;
   software_name: string;
+  software_description?: string | null;
+  software_logo?: string;
   primary_color: string;
-  system_id?: string;
-  license_key?: string;
-  license_expiry?: string;
+  default_theme?: 'LIGHT' | 'DARK' | 'SYSTEM';
+  login_message?: string | null;
+  company_name?: string | null;
+  company_logo?: string | null;
+  company_tax_id?: string | null;
+  company_phone?: string | null;
+  company_email?: string | null;
+  company_website?: string | null;
+  company_address?: string | null;
+  document_footer?: string | null;
+  currency_symbol?: string;
+  timezone?: string;
+  /** True once an admin has saved the organisation time zone. */
+  timezone_confirmed?: boolean;
   /** Computed by the server; the client never decodes the key itself. */
   license_valid?: boolean;
   license_reason?: string;
-  is_db_connected?: boolean;
-  /** True once an admin has saved the organisation time zone. */
-  timezone_confirmed?: boolean;
-  /** Prefix for generated asset tags, e.g. IBS-AST-000123. */
-  id_prefix?: string;
-  /** Default working days, CSV with 0 = Sunday. */
-  working_days?: string;
-  /** Days before this are never absences. */
-  attendance_start_date?: string | null;
-  audit_retention_days?: number;
-  notification_retention_days?: number;
-  software_logo?: string;
-  software_description?: string;
-  min_checkout_hours?: number;
-  working_hours_start?: string;
-  working_hours_end?: string;
-  currency_symbol?: string;
-  timezone?: string;
-  default_leave_days?: number;
-  smtp_host?: string;
-  smtp_port?: number;
-  smtp_secure?: boolean;
-  smtp_user?: string;
-  smtp_password?: string;
-  smtp_from?: string;
-  public_url?: string;
-  // Payroll
-  pf_amount?: number;
-  pf_percent_of_base?: number;
-  pf_eligible_after_months?: number;
-  annual_increment_percent?: number;
-  default_probation_months?: number;
+  license_expiry?: string | null;
+  system_id?: string;
+  [key: string]: any;
 }
+
+export type FieldType = 'text' | 'area' | 'number' | 'bool' | 'choice' | 'time' | 'days' | 'date' | 'zone' | 'colour' | 'icon' | 'email' | 'url' | 'secret';
+/** Describes one control; used by the Settings screen, the list editors and own fields. */
+export interface FieldDef {
+  key: string; label: string; type: FieldType; hint?: string; options?: [string, string][];
+  min?: number; max?: number; step?: number | 'any'; rows?: number; unit?: string; required?: boolean; money?: boolean; placeholder?: string;
+  /** Use the full width of the form. */
+  wide?: boolean;
+  /** Only useful while this other setting is on. */
+  needs?: string;
+}
+export interface SettingsForm {
+  groups: { id: string; title: string; icon: string; hint: string; feature?: string }[];
+  fields: (FieldDef & { group: string; default: any })[];
+}
+export interface PermissionCatalog {
+  groups: { group: string; items: { key: string; label: string; hint: string; off: boolean; mine: boolean }[] }[];
+  implies: Record<string, string[]>;
+  features: { key: string; label: string }[];
+}
+export interface DeviceSession { id: string; created_at: string; last_seen_at: string; ip: string; user_agent: string; remember: boolean; current: boolean }
 
 export interface SystemInfo {
   counts: Record<string, number | null>;
@@ -423,6 +438,7 @@ export interface SystemInfo {
   software_name?: string;
   license_expiry?: string;
   server_time: string;
+  version?: string;
   table_count?: number;
   db_version?: string;
   schema_version?: number;
@@ -438,44 +454,15 @@ export type ThemeColor = typeof THEME_COLORS[number];
 export type DataScope = 'ALL' | 'DEPARTMENT' | 'TEAM' | 'SELF';
 export const DATA_SCOPES: { value: DataScope; label: string; desc: string }[] = [
   { value: 'ALL', label: 'Everyone', desc: 'Sees and manages records of all staff' },
-  { value: 'DEPARTMENT', label: 'Own department', desc: 'Limited to people in the same department' },
+  { value: 'DEPARTMENT', label: 'Own department', desc: 'People in the same department, plus departments added to the account' },
   { value: 'TEAM', label: 'Own team', desc: 'Limited to people who report to them' },
   { value: 'SELF', label: 'Self only', desc: 'Only their own attendance, leave and profile' }
 ];
-
-// Must match server/authz/permissions.js. "View" keys open a screen; the
-// manage / approve keys allow changing other people's records.
-export const PERMISSION_GROUPS = {
-  'Human Resources': [
-    { key: 'hr.view', label: 'Staff directory', desc: 'Open the staff directory and org chart' },
-    { key: 'hr.employees.manage', label: 'Manage staff', desc: 'Add, edit and remove staff records and documents' },
-    { key: 'hr.attendance', label: 'Attendance', desc: 'Open attendance and check in / out' },
-    { key: 'hr.attendance.manage', label: 'Manage attendance', desc: 'Record or correct attendance for others, holidays and shifts' },
-    { key: 'hr.leaves', label: 'Leave', desc: 'Open leave and request time off' },
-    { key: 'hr.leaves.approve', label: 'Approve leave', desc: 'Approve or reject requests and set allowances' },
-    { key: 'hr.salaries', label: 'Payroll', desc: 'Run payroll, see salaries, apply increments' },
-    { key: 'hr.announce', label: 'Announcements', desc: 'Post and edit announcements' },
-  ],
-  'Inventory Control': [
-    { key: 'inv.view', label: 'View stock', desc: 'Open the dashboard, asset register and kits' },
-    { key: 'inv.manage', label: 'Manage assets', desc: 'Add, edit, assign, return and dispose of assets' },
-    { key: 'inv.move', label: 'Movements', desc: 'Gate passes, assignments and the ledger' },
-    { key: 'inv.maintenance', label: 'Maintenance', desc: 'Log and resolve faulty assets' },
-    { key: 'inv.procure', label: 'Procurement', desc: 'Register purchases and reorders' },
-    { key: 'inv.budget', label: 'Budgets', desc: 'Manage budgets' },
-  ],
-  'Infrastructure': [
-    { key: 'sys.suppliers', label: 'Vendors', desc: 'Manage supplier contacts' },
-    { key: 'sys.licenses', label: 'Software', desc: 'Manage product licences' },
-  ],
-  'Access Control': [
-    { key: 'hr.users', label: 'Manage accounts', desc: 'Create and edit user logins' },
-    { key: 'hr.departments', label: 'Manage departments', desc: 'Configure organisational units' },
-  ],
-  'System': [
-    { key: 'system.settings', label: 'System config', desc: 'Settings, roles, lists, licence, backup, audit log' },
-  ]
-};
+export const ASSET_SCOPES: { value: 'ALL' | 'DEPARTMENT' | 'SELF'; label: string; desc: string }[] = [
+  { value: 'ALL', label: 'All assets', desc: 'The whole register' },
+  { value: 'DEPARTMENT', label: 'Own department', desc: 'Assets of the same department, plus departments added to the account' },
+  { value: 'SELF', label: 'Own assets', desc: 'Only what is assigned to the person' }
+];
 
 export interface PayrollRow {
   employee_id: string;
@@ -578,6 +565,7 @@ export interface DaySheetData {
   }[];
 }
 export interface ImportResult {
+  dry_run: boolean;
   created: number; updated: number; skipped: number; failed: number; errors: string[]; notes: string[];
   used_columns: { head: string; column: string }[]; ignored_columns: string[];
 }

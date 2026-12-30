@@ -15,6 +15,7 @@ const { bumpUserCache, fetchAuthUser, describeUser } = require('../auth/middlewa
 const { allOn } = require('../authz/features');
 const { can } = require('../authz/permissions');
 const { orgToday } = require('../time');
+const { rowsOut } = require('../schema');
 const accounts = require('../services/accounts');
 
 // Never select `password` or reset columns for anything sent to a client.
@@ -170,6 +171,19 @@ const sessionRouter = express.Router();
 
 sessionRouter.get('/me', h(async (req, res) => res.json(await sessionPayload(req.user))));
 
+/**
+ * Everything the page needs to start, in one answer: the settings this caller
+ * may see and, when the browser is signed in, the session and the small lists
+ * that forms use everywhere.
+ */
+const start = h(async (req, res) => {
+  if (!req.user) return res.json({ settings: settings.brandingView(), session: null });
+  const [session, lookups, customFields] = await Promise.all([
+    sessionPayload(req.user), query('SELECT * FROM lookup_options ORDER BY category, sort_order, label'), query('SELECT * FROM custom_fields WHERE active = 1 ORDER BY sort_order, label')
+  ]);
+  res.json({ settings: can(req.user, 'system.settings') ? settings.adminView() : settings.memberView(), session, lookups: rowsOut('lookup_options', lookups), custom_fields: rowsOut('custom_fields', customFields) });
+});
+
 sessionRouter.post('/me', writeLimiter, h(async (req, res) => {
   const body = req.body || {}, me = req.user;
   const cur = (await query('SELECT full_name, email, username FROM users WHERE id = ?', [me.id]))[0];
@@ -278,4 +292,4 @@ sessionRouter.post('/two-factor/disable', writeLimiter, h(async (req, res) => {
   res.json({ success: true });
 }));
 
-module.exports = { publicRouter, sessionRouter, SAFE_USER_COLUMNS, shapeUser, publicBaseUrl, attemptKey, clearFailures };
+module.exports = { publicRouter, sessionRouter, start, SAFE_USER_COLUMNS, shapeUser, publicBaseUrl, attemptKey, clearFailures };

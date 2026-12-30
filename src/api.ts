@@ -1,34 +1,38 @@
-import { Announcement, AttendanceRecord, AttendanceSummary, AuditLogEntry, ContactDetails, DaySheetData, Department, EmployeeDocument, Holiday, HomeData, ImportResult, InventoryItem, LeaveBalance, LeaveRequest, LookupOption, Notification, PayrollPreview, PersonalBudget, ReportInfo, ReportResult, Role, SalaryHistory, Shift, SystemInfo, SystemSettings, User } from './types.ts';
+import { Announcement, AttendanceRecord, AttendanceSummary, AuditLogEntry, ContactDetails, CustomField, DaySheetData, Department, DeviceSession, EmployeeDocument, Holiday, HomeData, ImportResult, InventoryItem, LeaveBalance, LeaveRequest, LookupOption, Notification, PayrollPreview, PermissionCatalog, PersonalBudget, ReportInfo, ReportResult, Role, SalaryHistory, SettingsForm, Shift, SystemInfo, SystemSettings, User } from './types.ts';
 import type { Session } from './lib/permissions.ts';
 import { datetimeLocal } from './lib/dates.ts';
 
 const API_BASE = '/api';
-const TOKEN_KEY = 'xplocore_token';
 // Tables whose id is a meaningful key typed by an admin (see server NATURAL_KEY_TABLES).
 const NATURAL_KEY = new Set(['roles', 'holidays', 'shifts', 'lookup_options']);
 
-const getToken = () => localStorage.getItem(TOKEN_KEY);
-export const hasToken = () => !!getToken();
+// Versions before 3 kept the sign-in here; the browser now holds it in a cookie scripts cannot read.
+localStorage.removeItem('xplocore_token');
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number, public code?: string) { super(message); }
+  /** `field` names the setting or form field that is wrong, when the server knows. */
+  constructor(message: string, public status: number, public code?: string, public field?: string) { super(message); }
 }
 
-let unauthorizedHandled = false;
-const handleUnauthorized = () => {
-  if (unauthorizedHandled) return;
-  unauthorizedHandled = true;
-  localStorage.removeItem(TOKEN_KEY);
+let signedIn = false;
+const sessionEnded = () => {
+  if (!signedIn) return;
+  signedIn = false;
   window.dispatchEvent(new CustomEvent('xplocore:session-expired'));
 };
+/** All tabs of a browser share one sign-in, so they are told when it changes. */
+const tabs = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('xplocore');
+const tellOtherTabs = () => tabs?.postMessage('session');
+export const onOtherTabSignIn = (fn: () => void) => { if (tabs) tabs.onmessage = fn; };
 
-interface RequestOptions { body?: unknown; form?: FormData; auth?: boolean; blob?: boolean }
+export interface StartData { settings: SystemSettings; session: Session | null; lookups?: LookupOption[]; custom_fields?: CustomField[] }
+interface RequestOptions { body?: unknown; form?: FormData; blob?: boolean; /** Automatic refreshing, which must not keep an unattended session alive. */ background?: boolean }
 
-/** Single entry point for every call: adds the token, parses errors, handles expiry. */
+/** Single entry point for every call: parses errors and handles the end of the session. */
 async function request<T = any>(method: string, path: string, opts: RequestOptions = {}): Promise<T> {
-  const headers: Record<string, string> = {};
-  const token = getToken();
-  if (token && opts.auth !== false) headers.Authorization = `Bearer ${token}`;
+  // The server only accepts changes that carry this header, which other websites cannot send.
+  const headers: Record<string, string> = { 'X-Requested-With': 'XploCore' };
+  if (opts.background) headers['X-Background'] = '1';
   let body: BodyInit | undefined;
   if (opts.form) body = opts.form;
   else if (opts.body !== undefined) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(opts.body); }
@@ -41,12 +45,10 @@ async function request<T = any>(method: string, path: string, opts: RequestOptio
   }
   if (!res.ok) {
     const err = await res.json().catch(() => ({} as any));
-    if (res.status === 401 && token && opts.auth !== false) {
-      handleUnauthorized();
-      throw new ApiError(err.error || 'Session expired. Please log in again.', 401);
-    }
-    if (err.code === 'PASSWORD_CHANGE_REQUIRED') window.dispatchEvent(new CustomEvent('xplocore:password-change-required'));
-    throw new ApiError(err.error || `Request failed (${res.status})`, res.status, err.code);
+    if (res.status === 401) sessionEnded();
+    // Something about the account changed meanwhile: look again what it may and must do.
+    if (['PASSWORD_CHANGE_REQUIRED', 'TWO_FACTOR_SETUP_REQUIRED', 'LICENSE_REQUIRED'].includes(err.code)) window.dispatchEvent(new CustomEvent('xplocore:session-changed'));
+    throw new ApiError(err.error || `Request failed (${res.status})`, res.status, err.code, err.field);
   }
   if (opts.blob) return (await res.blob()) as unknown as T;
   return res.json();
@@ -68,40 +70,36 @@ const qs = (params: Record<string, unknown>) => {
   return s ? `?${s}` : '';
 };
 
-// Lookups change rarely; cache them so every form does not refetch the table.
-let lookupCache: Promise<LookupOption[]> | null = null;
-
 export const apiService = {
   // ------------------------------------------------------------------ session
-  async login(username: string, password: string): Promise<Session> {
-    const { token } = await request('POST', 'login', { body: { username, password }, auth: false });
-    localStorage.setItem(TOKEN_KEY, token);
-    unauthorizedHandled = false;
-    return this.getSession();
+  /** Null when the account also needs a code from the phone; call again with it. */
+  async login(username: string, password: string, more: { code?: string; remember?: boolean } = {}): Promise<Session | null> {
+    const r = await request('POST', 'login', { body: { username, password, ...more } });
+    if (r.two_factor_required) return null;
+    signedIn = true;
+    tellOtherTabs();
+    return r;
   },
   async logout() {
-    if (getToken()) { try { await request('POST', 'logout'); } catch { /* offline: clear locally anyway */ } }
-    localStorage.removeItem(TOKEN_KEY);
-    unauthorizedHandled = false;
-    lookupCache = null;
+    signedIn = false;                                   // the answer "not signed in" is fine here
+    await request('POST', 'logout').catch(() => { /* offline: the session ends by itself */ });
+    tellOtherTabs();
   },
+  /** Settings, session and the small lists, in one call. Without a sign-in only the public part. */
+  async start(): Promise<StartData> { const r = await request<StartData>('GET', 'start'); signedIn = !!r.session; return r; },
   getSession(): Promise<Session> { return request('GET', 'me'); },
-  updateMe(patch: Partial<Pick<User, 'full_name' | 'email'> & ContactDetails>): Promise<Session> { return request('POST', 'me', { body: patch }); },
+  updateMe(patch: Partial<Pick<User, 'full_name' | 'email'> & ContactDetails> & { current_password?: string }): Promise<Session> { return request('POST', 'me', { body: patch }); },
   getMyContact(): Promise<ContactDetails> { return request('GET', 'my/contact'); },
-  async refreshToken() {
-    const { token } = await request('POST', 'refresh');
-    localStorage.setItem(TOKEN_KEY, token);
-  },
-  async changePassword(currentPassword: string, newPassword: string) {
-    const r = await request('POST', 'users/change-password', { body: { currentPassword, newPassword } });
-    if (r?.token) localStorage.setItem(TOKEN_KEY, r.token);
-  },
-  forgotPassword(username: string, email: string) {
-    return request('POST', 'forgot-password', { body: { username, email }, auth: false }).catch(() => ({}));
-  },
-  resetPassword(token: string, newPassword: string) {
-    return request('POST', 'reset-password', { body: { token, newPassword }, auth: false });
-  },
+  changePassword(currentPassword: string, newPassword: string) { return request('POST', 'users/change-password', { body: { currentPassword, newPassword } }); },
+  forgotPassword(username: string, email: string) { return request('POST', 'forgot-password', { body: { username, email } }); },
+  resetPassword(token: string, newPassword: string) { return request('POST', 'reset-password', { body: { token, newPassword } }); },
+  getMySessions(): Promise<DeviceSession[]> { return request('GET', 'me/sessions'); },
+  endSession(id: string) { return request('DELETE', `me/sessions/${enc(id)}`); },
+  endOtherSessions() { return request('POST', 'me/sessions/end-others', { body: {} }); },
+  twoFactorSetup(password: string): Promise<{ secret: string; uri: string }> { return request('POST', 'two-factor/setup', { body: { password } }); },
+  twoFactorEnable(code: string): Promise<{ recovery_codes: string[] }> { return request('POST', 'two-factor/enable', { body: { code } }); },
+  twoFactorDisable(password: string) { return request('POST', 'two-factor/disable', { body: { password } }); },
+  newRecoveryCodes(password: string): Promise<{ recovery_codes: string[] }> { return request('POST', 'two-factor/recovery-codes', { body: { password } }); },
 
   // ------------------------------------------------------------------ settings
   getSettings(): Promise<SystemSettings> { return request('GET', 'settings'); },
@@ -111,6 +109,15 @@ export const apiService = {
   async activateLicense(license_key: string): Promise<SystemSettings> {
     return (await request('POST', 'license/activate', { body: { license_key } })).settings;
   },
+  getSettingsForm(): Promise<SettingsForm> { return request('GET', 'settings/form'); },
+  async uploadLogo(file: File): Promise<SystemSettings> {
+    const form = new FormData();
+    form.append('file', file);
+    return (await request('POST', 'settings/logo', { form })).settings;
+  },
+  async removeLogo(): Promise<SystemSettings> { return (await request('DELETE', 'settings/logo')).settings; },
+  logoUrl(name: string) { return `${API_BASE}/settings/logo?v=${enc(name)}`; },
+  getPermissions(): Promise<PermissionCatalog> { return request('GET', 'permissions'); },
   getSystemInfo(): Promise<SystemInfo> { return request('GET', 'system-info'); },
   testSmtp(to: string) { return request('POST', 'smtp/test', { body: { to } }); },
   factoryReset(password: string) { return request('POST', 'admin/factory-reset', { body: { password, confirm: 'RESET' } }); },
@@ -144,11 +151,11 @@ export const apiService = {
   post(path: string, data: any) { return request('POST', path, { body: data }); },
 
   async exportCsv(module: string) { saveBlob(await request<Blob>('GET', `${module}/export`, { blob: true }), `${module}_export.csv`); },
-  importSpreadsheet(module: string, source: string | File): Promise<ImportResult> {
-    if (typeof source === 'string') return request('POST', `${enc(module)}/import`, { body: { csv: source } });
+  /** With `dry`, the server only says what would happen. */
+  importSpreadsheet(module: string, file: File, dry = false): Promise<ImportResult> {
     const form = new FormData();
-    form.append('file', source);
-    return request('POST', `${enc(module)}/import`, { form });
+    form.append('file', file);
+    return request('POST', `${enc(module)}/import${dry ? '?dry=1' : ''}`, { form });
   },
   async downloadTemplate(module: string) { saveBlob(await request<Blob>('GET', `${enc(module)}/template`, { blob: true }), `${module}_template.xlsx`); },
   async downloadBackup() {
@@ -165,6 +172,8 @@ export const apiService = {
   },
   updateUser(id: string, patch: Partial<User> & { password?: string }) { return request('PUT', `users/${enc(id)}`, { body: patch }); },
   deleteUser(id: string) { return this.del('users', id); },
+  /** sign-out, unlock or reset-two-factor */
+  accountAction(userId: string, action: 'sign-out' | 'unlock' | 'reset-two-factor') { return request('POST', `users/${enc(userId)}/${action}`, { body: {} }); },
   adminResetUserPassword(userId: string): Promise<{ link: string; emailed: boolean; email: string | null; username: string }> {
     return request('POST', `users/${enc(userId)}/reset-link`, { body: {} });
   },
@@ -173,13 +182,8 @@ export const apiService = {
   getHolidays(): Promise<Holiday[]> { return this.get('holidays'); },
   getShifts(): Promise<Shift[]> { return this.get('shifts'); },
   getAnnouncements(): Promise<Announcement[]> { return this.get('announcements'); },
-  async getLookups(category?: string): Promise<LookupOption[]> {
-    if (!lookupCache) lookupCache = apiService.get<LookupOption>('lookup_options').catch(e => { lookupCache = null; throw e; });
-    const all = await lookupCache;
-    return all.filter(o => o.active !== false && (!category || o.category === category))
-      .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
-  },
-  invalidateLookups() { lookupCache = null; },
+  acknowledge(id: string) { return request('POST', `announcements/${enc(id)}/ack`, { body: {} }); },
+  getAcknowledgements(id: string): Promise<{ id: string; full_name: string; department?: string; acked_at: string | null }[]> { return this.get(`announcements/${enc(id)}/acks`); },
 
   // ------------------------------------------------------------------ home, payslips, reports
   getHome(): Promise<HomeData> { return request('GET', 'home'); },
@@ -262,24 +266,23 @@ export const apiService = {
 
   // ------------------------------------------------------------------ documents
   getEmployeeDocuments(empId: string): Promise<EmployeeDocument[]> { return this.get(`employees/${enc(empId)}/documents`); },
-  uploadEmployeeDocument(empId: string, file: File, type = 'OTHER') {
+  uploadEmployeeDocument(empId: string, file: File, about: { type: string; title?: string; expires_on?: string }) {
     const form = new FormData();
-    form.append('type', type);
+    for (const [k, v] of Object.entries(about)) if (v) form.append(k, v);
     form.append('file', file);
     return request('POST', `employees/${enc(empId)}/documents`, { form });
   },
   async downloadEmployeeDocument(docId: string, filename: string) {
     saveBlob(await request<Blob>('GET', `employee-documents/${enc(docId)}`, { blob: true }), filename);
   },
+  updateEmployeeDocument(docId: string, about: { type?: string; title?: string; expires_on?: string }) { return request('PUT', `employee-documents/${enc(docId)}`, { body: about }); },
   deleteEmployeeDocument(docId: string) { return this.del('employee-documents', docId); },
 
   // ------------------------------------------------------------------ notifications / audit
   getNotifications(): Promise<Notification[]> { return this.get('notifications'); },
-  async getUnreadCount(): Promise<number> { return (await request('GET', 'notifications/unread-count')).count; },
+  async getUnreadCount(): Promise<number> { return (await request('GET', 'notifications/unread-count', { background: true })).count; },
   createNotification(n: { recipient_id: string; message: string; type?: string }) { return request('POST', 'notifications', { body: n }); },
   markNotificationsAsRead(ids: number[]) { return request('POST', 'notifications/read', { body: { ids } }); },
   clearReadNotifications() { return request('POST', 'notifications/clear-read', { body: {} }); },
-  getAuditLogs(filters: { table?: string; user?: string; action?: string; from?: string; to?: string; limit?: number; offset?: number } = {}): Promise<AuditLogEntry[]> {
-    return this.get('audit-logs', filters);
-  }
+  getAuditLogs(filters: Record<string, unknown>): Promise<{ data: AuditLogEntry[]; total: number }> { return request('GET', `audit-logs${qs(filters)}`); }
 };

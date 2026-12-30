@@ -21,7 +21,7 @@ export const api = (method, url, who) => {
   return who ? r.set('Authorization', `Bearer ${tok[who]}`) : r;
 };
 export const login = async (name, username, password = PW) => {
-  const r = await api('post', '/login').send({ username, password });
+  const r = await api('post', '/login').send({ username, password, token: true });
   if (r.status !== 200) throw new Error(`login ${username}: ${r.status} ${JSON.stringify(r.body)}`);
   tok[name] = r.body.token;
 };
@@ -41,7 +41,7 @@ export const boot = async () => {
   const settings = require('../../server/settings');
   app = require('../../server/app').buildApp();
   await login('admin', 'admin', 'admin');
-  tok.admin = (await api('post', '/users/change-password', 'admin').send({ currentPassword: 'admin', newPassword: PW })).body.token;
+  await api('post', '/users/change-password', 'admin').send({ currentPassword: 'admin', newPassword: PW });
   await api('post', '/license/activate', 'admin').send({ license_key: generateLicense(settings.get().system_id, '2099-12-31') });
   return { query, settings };
 };

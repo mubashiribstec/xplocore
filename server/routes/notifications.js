@@ -23,9 +23,9 @@ router.post('/notifications', writeLimiter, h(async (req, res) => {
   if (!can(req.user, ['hr.leaves.approve', 'hr.attendance.manage', 'hr.employees.manage', 'hr.announce'])) throw forbidden();
   const { recipient_id, message, type } = req.body || {};
   if (!recipient_id || !String(message || '').trim()) throw bad('recipient_id and message required');
-  if (!(await query('SELECT 1 FROM users WHERE id = ?', [recipient_id])).length) throw bad('Recipient not found');
+  if (!(await query('SELECT 1 FROM users WHERE id = ? AND is_active = TRUE', [recipient_id])).length) throw bad('Recipient not found');
   const conn = await pool.getConnection();
-  try { await notify(conn, recipient_id, { sender: req.user.full_name, message: String(message).slice(0, 2000), type: type || 'INFO' }); }
+  try { await notify(conn, recipient_id, { sender: req.user.full_name, message: String(message).slice(0, 2000), type: /^[A-Z_]{2,30}$/.test(String(type || '')) ? type : 'INFO' }); }
   finally { conn.release(); }
   res.status(201).json({ success: true });
 }));

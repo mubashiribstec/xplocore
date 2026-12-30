@@ -9,7 +9,7 @@ const config = require('./config');
 const { query } = require('./db');
 const settings = require('./settings');
 const { requestId, errorHandler, h } = require('./http');
-const { authenticate, optionalAuth, requirePasswordChanged, licenseGuard } = require('./auth/middleware');
+const { authenticate, optionalAuth, requireSafeAccount, licenseGuard } = require('./auth/middleware');
 
 const buildApp = () => {
   const app = express();
@@ -58,11 +58,12 @@ const buildApp = () => {
 
   // 1. Public
   api.get('/settings', optionalAuth, settingsRoutes.getSettings);
+  api.get('/settings/logo', settingsRoutes.getLogo);
   api.use(auth.publicRouter);
-  // 2. Signed in (works before the licence is active and during a forced password change)
+  // 2. Signed in (works before the licence is active and before a required password change)
   api.use(authenticate);
   api.use(auth.sessionRouter);
-  api.use(requirePasswordChanged);
+  api.use(requireSafeAccount);
   api.use(settingsRoutes.preLicenseRouter);
   // 3. Everything else needs a valid licence
   api.use(licenseGuard);

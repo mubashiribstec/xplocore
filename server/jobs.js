@@ -4,6 +4,7 @@ const settings = require('./settings');
 const { orgToday } = require('./time');
 const { logAudit } = require('./audit');
 const { bumpUserCache } = require('./auth/middleware');
+const sessions = require('./auth/sessions');
 
 /** Staff whose last day has passed become inactive, together with their login. Safe to repeat. */
 const closeLeavers = () => withTx(async (conn) => {
@@ -13,7 +14,9 @@ const closeLeavers = () => withTx(async (conn) => {
   );
   for (const r of rows) {
     await conn.query('UPDATE employees SET is_active = 0 WHERE id = ?', [r.id]);
-    if (r.user_id) await conn.query('UPDATE users SET is_active = 0, token_version = token_version + 1 WHERE id = ?', [r.user_id]);
+    if (!r.user_id) continue;
+    await conn.query('UPDATE users SET is_active = 0 WHERE id = ?', [r.user_id]);
+    await sessions.endAll(conn, r.user_id);
   }
   return rows;
 });
@@ -23,6 +26,8 @@ const cleanUp = async () => {
   if (Number(s.audit_retention_days) > 0) await query('DELETE FROM audit_logs WHERE timestamp < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? DAY)', [Number(s.audit_retention_days)]);
   if (Number(s.notification_retention_days) > 0) await query('DELETE FROM notifications WHERE is_read = 1 AND timestamp < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? DAY)', [Number(s.notification_retention_days)]);
   await query('UPDATE users SET password_reset_hash = NULL, password_reset_expires = NULL WHERE password_reset_expires < UTC_TIMESTAMP()');
+  await query('DELETE FROM sessions WHERE expires_at < UTC_TIMESTAMP()');
+  await query('DELETE FROM login_attempts WHERE last_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 2 DAY) AND (locked_until IS NULL OR locked_until < UTC_TIMESTAMP())');
 };
 
 const runDaily = async () => {

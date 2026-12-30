@@ -40,7 +40,7 @@ d('field test', () => {
     ids.imran = (await one("SELECT id FROM employees WHERE name = 'Imran Shah'")).id;
   });
   it('people import only lists they manage; a template is offered', async () => {
-    await send('post', '/users/import', 'hr', { csv: 'username\nx' }, 403);
+    await send('post', '/users/import', 'sana', { csv: 'username\nx' }, 403);
     await send('post', '/items/import', 'hr', { csv: 'name\nx' }, 403);
     expect((await api('get', '/employees/template', 'hr')).status).toBe(200);
     expect((await api('get', '/employees/template', 'sana')).status).toBe(403);

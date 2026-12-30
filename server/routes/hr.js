@@ -7,7 +7,7 @@ const multer = require('multer');
 const config = require('../config');
 const { query, withTx, pool } = require('../db');
 const { rowsOut } = require('../schema');
-const { logAudit } = require('../audit');
+const { audit } = require('../audit');
 const { h, bad, forbidden, notFound, writeLimiter } = require('../http');
 const { can, requirePerm } = require('../authz/permissions');
 const { isSelf, personInScope, assertPersonInScope } = require('../authz/scope');
@@ -25,23 +25,23 @@ const tx = (fn) => withTx(fn);
 // ------------------------------------------------------------------ leave
 router.post('/leave_requests', writeLimiter, requirePerm('hr.leaves'), h(async (req, res) => {
   const out = await tx(conn => leave.create(conn, req.user, req.body || {}));
-  await logAudit(req.user.id, 'CREATE', 'leave_requests', out.id);
+  await audit(req, 'CREATE', 'leave_requests', out.id);
   res.status(201).json({ success: true, ...out });
 }));
 router.put('/leave_requests/:id', writeLimiter, requirePerm('hr.leaves'), h(async (req, res) => {
   const out = await tx(conn => leave.update(conn, req.user, req.params.id, req.body || {}));
-  await logAudit(req.user.id, 'UPDATE', 'leave_requests', req.params.id);
+  await audit(req, 'UPDATE', 'leave_requests', req.params.id);
   res.json({ success: true, ...out });
 }));
 router.post('/leave_requests/:id/decision', writeLimiter, requirePerm('hr.leaves.approve'), h(async (req, res) => {
   const status = String(req.body?.status || '').toUpperCase();
   const out = await tx(conn => leave.decide(conn, req.user, req.params.id, status, req.body?.note));
-  if (!out.unchanged) await logAudit(req.user.id, status, 'leave_requests', req.params.id);
+  if (!out.unchanged) await audit(req, status, 'leave_requests', req.params.id);
   res.json({ success: true, ...out });
 }));
 router.delete('/leave_requests/:id', writeLimiter, requirePerm('hr.leaves'), h(async (req, res) => {
   await tx(conn => leave.remove(conn, req.user, req.params.id));
-  await logAudit(req.user.id, 'DELETE', 'leave_requests', req.params.id);
+  await audit(req, 'DELETE', 'leave_requests', req.params.id);
   res.json({ success: true });
 }));
 
@@ -58,21 +58,21 @@ router.get('/leave-balances/:identityId', requirePerm('hr.leaves'), h(async (req
     res.json(await leave.balancesFor(conn, person, year));
   } finally { conn.release(); }
 }));
-router.post('/leave-balances', writeLimiter, requirePerm('hr.leaves.approve'), h(async (req, res) => {
+router.post('/leave-balances', writeLimiter, requirePerm('hr.leaves.balance'), h(async (req, res) => {
   const out = await tx(conn => leave.allocate(conn, req.user, req.body || {}));
-  await logAudit(req.user.id, 'UPDATE', 'leave_balances', out.id, `total ${req.body?.total_days}`);
+  await audit(req, 'UPDATE', 'leave_balances', out.id, `total ${req.body?.total_days}`);
   res.json({ success: true, ...out });
 }));
 
 // ------------------------------------------------------------------ attendance
 router.post('/attendance/check-in', writeLimiter, requirePerm('hr.attendance'), h(async (req, res) => {
   const out = await tx(conn => attendance.checkIn(conn, req.user, req.body || {}));
-  await logAudit(req.user.id, 'CHECK-IN', 'attendance', out.id);
+  await audit(req, 'CHECK-IN', 'attendance', out.id);
   res.status(201).json({ success: true, ...out });
 }));
 router.post('/attendance/check-out', writeLimiter, requirePerm('hr.attendance'), h(async (req, res) => {
   const out = await tx(conn => attendance.checkOut(conn, req.user, req.body || {}));
-  await logAudit(req.user.id, 'CHECK-OUT', 'attendance', out.id);
+  await audit(req, 'CHECK-OUT', 'attendance', out.id);
   res.json({ success: true, ...out });
 }));
 router.get('/attendance/day', requirePerm('hr.attendance.manage'), h(async (req, res) => {
@@ -103,7 +103,7 @@ router.post('/attendance/day', writeLimiter, requirePerm('hr.attendance.manage')
       saved++;
     } catch (err) { if (!err.expose) throw err; errors.push({ employee_id: e.employee_id, error: err.message }); }
   }
-  await logAudit(req.user.id, 'UPDATE', 'attendance', String(date), `day sheet: ${saved} saved, ${errors.length} refused`);
+  await audit(req, 'UPDATE', 'attendance', String(date), `day sheet: ${saved} saved, ${errors.length} refused`);
   res.json({ success: true, saved, errors });
 }));
 router.get('/attendance/summary', requirePerm('hr.attendance'), h(async (req, res) => {
@@ -117,35 +117,35 @@ router.get('/attendance/summary', requirePerm('hr.attendance'), h(async (req, re
 }));
 router.post('/attendance_delete_requests', writeLimiter, requirePerm('hr.attendance'), h(async (req, res) => {
   const out = await tx(conn => attendance.requestDelete(conn, req.user, req.body || {}));
-  await logAudit(req.user.id, 'CREATE', 'attendance_delete_requests', out.id);
+  await audit(req, 'CREATE', 'attendance_delete_requests', out.id);
   res.status(201).json({ success: true, ...out });
 }));
 router.post('/attendance_delete_requests/:id/decision', writeLimiter, requirePerm('hr.attendance.manage'), h(async (req, res) => {
   const status = String(req.body?.status || '').toUpperCase();
   const out = await tx(conn => attendance.decideDelete(conn, req.user, req.params.id, status));
-  if (!out.unchanged) await logAudit(req.user.id, status, 'attendance_delete_requests', req.params.id);
+  if (!out.unchanged) await audit(req, status, 'attendance_delete_requests', req.params.id);
   res.json({ success: true, ...out });
 }));
 
 // ------------------------------------------------------------------ payroll
-router.get('/payroll/preview', requirePerm('hr.salaries'), h(async (req, res) => {
+router.get('/payroll/preview', requirePerm('hr.salaries.view'), h(async (req, res) => {
   const conn = await pool.getConnection();
   try { res.json(await payroll.preview(conn, req.user, String(req.query.month || orgToday().slice(0, 7)))); }
   finally { conn.release(); }
 }));
 router.post('/salary_history', writeLimiter, requirePerm('hr.salaries'), h(async (req, res) => {
   const out = await tx(conn => payroll.pay(conn, req.user, req.body || {}));
-  await logAudit(req.user.id, 'PAY', 'salary_history', out.id, `${req.body?.employee_id} ${out.month_year} ${out.amount_paid}`);
+  await audit(req, 'PAY', 'salary_history', out.id, `${req.body?.employee_id} ${out.month_year} ${out.amount_paid}`);
   res.status(201).json({ success: true, ...out });
 }));
 router.delete('/salary_history/:id', writeLimiter, requirePerm('hr.salaries'), h(async (req, res) => {
   await tx(conn => payroll.removePayslip(conn, req.user, req.params.id));
-  await logAudit(req.user.id, 'DELETE', 'salary_history', req.params.id);
+  await audit(req, 'DELETE', 'salary_history', req.params.id);
   res.json({ success: true });
 }));
-router.post('/employees/:id/increment', writeLimiter, requirePerm('hr.salaries'), h(async (req, res) => {
+router.post('/employees/:id/increment', writeLimiter, requirePerm('hr.salaries.edit'), h(async (req, res) => {
   const out = await tx(conn => payroll.increment(conn, req.user, req.params.id, req.body?.percent));
-  await logAudit(req.user.id, 'INCREMENT', 'employees', req.params.id, `${out.previous} -> ${out.base_salary}`);
+  await audit(req, 'INCREMENT', 'employees', req.params.id, `${out.previous} -> ${out.base_salary}`);
   res.json({ success: true, ...out });
 }));
 
@@ -212,7 +212,7 @@ router.post('/employees/:empId/documents', writeLimiter,
         [id, req.params.empId, String(req.body.type || 'OTHER').slice(0, 50), req.file.originalname.slice(0, 255), req.file.filename, req.file.size, req.file.mimetype, req.user.id]
       );
     } catch (e) { fs.unlink(req.file.path, () => {}); throw e; }
-    await logAudit(req.user.id, 'CREATE', 'employee_documents', id);
+    await audit(req, 'CREATE', 'employee_documents', id);
     res.status(201).json({ success: true, id });
   }));
 
@@ -233,7 +233,7 @@ router.delete('/employee-documents/:docId', writeLimiter, h(async (req, res) => 
   await docAccess(req, d.employee_id, true);
   await query('DELETE FROM employee_documents WHERE id = ?', [req.params.docId]);
   fs.unlink(path.join(safeDir(d.employee_id), path.basename(d.stored_filename)), () => {});
-  await logAudit(req.user.id, 'DELETE', 'employee_documents', req.params.docId);
+  await audit(req, 'DELETE', 'employee_documents', req.params.docId);
   res.json({ success: true });
 }));
 

@@ -287,4 +287,10 @@ const daySheet = async (conn, user, date) => {
   };
 };
 
-module.exports = { STATUSES, daySheet, summaryFor, checkIn, checkOut, prepareManual, requestDelete, decideDelete, monthlySummary, classify };
+/** Deleting an entry follows the same rules as changing it. */
+const assertMayDelete = async (conn, user, row) => {
+  await assertPersonInScope(conn, user, row);
+  if (isSelf(user, row) && !user.isAdmin) throw forbidden('You cannot delete your own attendance. Ask another manager.');
+};
+
+module.exports = { STATUSES, assertMayDelete, daySheet, summaryFor, checkIn, checkOut, prepareManual, requestDelete, decideDelete, monthlySummary, classify };

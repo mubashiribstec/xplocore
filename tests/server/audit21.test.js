@@ -19,9 +19,9 @@ beforeAll(async () => {
   await send('post', '/departments', 'admin', { name: 'Sales' }, 201);
   await send('post', '/roles', 'admin', { id: 'STAFFMGR', label: 'Staff manager', permissions: 'hr.view,hr.employees.manage', scope: 'ALL' }, 201);
   await send('post', '/roles', 'admin', { id: 'ACCMGR', label: 'Account manager', permissions: 'hr.view,hr.users', scope: 'ALL' }, 201);
-  await send('post', '/roles', 'admin', { id: 'SYSOP', label: 'System operator', permissions: 'system.settings', scope: 'SELF' }, 201);
+  await send('post', '/roles', 'admin', { id: 'SYSOP', label: 'System operator', permissions: 'system.settings,hr.users,data.import', scope: 'SELF' }, 201);
   await send('post', '/roles', 'admin', { id: 'DEPTPAY', label: 'Dept payroll', permissions: 'hr.view,hr.salaries', scope: 'DEPARTMENT' }, 201);
-  await send('post', '/roles', 'admin', { id: 'STORE', label: 'Store keeper', permissions: 'inv.view,inv.manage,inv.maintenance', scope: 'SELF' }, 201);
+  await send('post', '/roles', 'admin', { id: 'STORE', label: 'Store keeper', permissions: 'inv.view,inv.costs,inv.manage,inv.move,inv.maintenance', scope: 'SELF' }, 201);
   await send('post', '/roles', 'admin', { id: 'BUYER', label: 'Buyer', permissions: 'inv.view,inv.procure', scope: 'SELF' }, 201);
   await mkUser('hr', { username: 'hira', full_name: 'Hira HR', role: 'HR', department: 'IT', base_salary: 60000 });
   await mkUser('mgr', { username: 'mona', full_name: 'Mona Manager', role: 'MANAGER', department: 'IT' });
@@ -231,13 +231,16 @@ d('B: logic', () => {
   });
   it('F: reports respect permission, scope and period', async () => {
     const q = `from=${time.addDays(time.orgToday(), -30)}&to=${time.orgToday()}`;
-    expect((await api('get', '/reports', 'sara')).body.map(r => r.id)).toEqual(['attendance', 'leave']);
+    expect((await api('get', '/reports', 'sara')).status).toBe(403);
+    expect((await api('get', '/reports', 'smgr')).status).toBe(403);
     await send('get', `/reports/payroll?${q}`, 'sara', undefined, 403);
     await send('get', '/reports/attendance?from=2026-01-01&to=2020-01-01', 'admin', undefined, 400);
     await send('get', '/reports/attendance?from=2000-01-01&to=2026-01-01', 'admin', undefined, 400);
     await send('get', '/reports/constructor?' + q, 'admin', undefined, 404);
-    const mine = await send('get', `/reports/attendance?${q}`, 'sara', undefined, 200);
-    expect(mine.rows.map(r => r.name)).toEqual(['Sara Staff']);
+    await send('get', `/reports/attendance?${q}`, 'sara', undefined, 403);
+    const team = await send('get', `/reports/attendance?${q}`, 'mgr', undefined, 200);
+    expect(team.rows.map(r => r.name)).toContain('Sara Staff');
+    expect(team.rows.every(r => r.department === 'IT')).toBe(true);
     const pay = await send('get', `/reports/payroll?${q}`, 'admin', undefined, 200);
     expect(pay.totals.amount_paid).toBeCloseTo(pay.rows.reduce((a, r) => a + r.amount_paid, 0), 2);
     for (const id of ['leave', 'assets', 'movements']) await send('get', `/reports/${id}?${q}`, 'admin', undefined, 200);

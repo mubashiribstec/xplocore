@@ -9,12 +9,16 @@ const config = require('../config');
 const { query, withTx } = require('../db');
 const settings = require('../settings');
 const { cleanRow, rowsOut, insertSql, hasTable } = require('../schema');
-const { logAudit } = require('../audit');
+const { audit } = require('../audit');
 const { toCsv } = require('../csv');
 const { h, bad, forbidden, notFound, HttpError, writeLimiter } = require('../http');
 const { MODULES, can, requirePerm } = require('../authz/permissions');
 const { bumpUserCache, bumpRoleCache } = require('../auth/middleware');
-const { readFilter, shapeRows, createRecord, updateRecord } = require('./crud');
+const sessions = require('../auth/sessions');
+const { unseal } = require('../secret');
+const { words } = require('../search');
+const custom = require('../services/custom');
+const { listQuery, shapeRows, createRecord, updateRecord, mayUse, SALARY_FIELDS, PRIVATE_FIELDS } = require('./crud');
 const accounts = require('../services/accounts');
 const importer = require('../services/importer');
 const { orgToday } = require('../time');
@@ -22,54 +26,84 @@ const { backfillAfter } = require('../migrate');
 const { SAFE_USER_COLUMNS } = require('./auth');
 
 const router = express.Router();
-const admin = requirePerm('system.settings');
 
 // ------------------------------------------------------------------ audit log
-router.get('/audit-logs', admin, h(async (req, res) => {
-  const { table, user, action, from, to } = req.query;
-  const limit = Math.min(1000, Math.max(1, parseInt(req.query.limit, 10) || 200));
-  const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
-  const where = [], params = [];
-  if (table) { where.push('a.table_name = ?'); params.push(String(table)); }
-  if (user) { where.push('a.user_id = ?'); params.push(String(user)); }
-  if (action) { where.push('a.action = ?'); params.push(String(action)); }
-  if (from) { where.push('a.timestamp >= ?'); params.push(String(from)); }
-  if (to) { where.push('a.timestamp <= ?'); params.push(String(to).length === 10 ? `${to} 23:59:59` : String(to)); }
-  const rows = await query(
-    `SELECT a.*, u.full_name AS user_name FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id
-      ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY a.timestamp DESC, a.id DESC LIMIT ? OFFSET ?`,
-    [...params, limit, offset]
-  );
-  res.json(rowsOut('audit_logs', rows));
+const PAY_TABLES = new Set(['salary_history', 'loans', 'loan_payments', 'payroll_adjustments', 'employee_components']);
+/** Amounts and private details stay hidden from readers who may not see them elsewhere. */
+const maskDetails = (row, user) => {
+  let d = row.details;
+  try { d = JSON.parse(d); } catch (_) { /* a plain note */ }
+  const pay = can(user, 'hr.salaries.view');
+  if (!pay && (PAY_TABLES.has(row.table_name) || ['PAY', 'INCREMENT'].includes(row.action))) return { ...row, details: null };
+  if (d && typeof d === 'object' && row.table_name === 'employees') {
+    const hide = [...(pay ? [] : SALARY_FIELDS), ...(can(user, 'hr.private') ? [] : [...PRIVATE_FIELDS, 'custom'])];
+    for (const part of ['changes', 'created', 'deleted']) for (const k of hide) if (d[part] && k in d[part]) d[part][k] = part === 'changes' ? ['•••', '•••'] : '•••';
+  }
+  return { ...row, details: d };
+};
+const auditWhere = (q) => {
+  const where = [], params = [], add = (sql, ...v) => { where.push(sql); params.push(...v); };
+  if (q.table) add('a.table_name = ?', String(q.table));
+  if (q.user) add('a.user_id = ?', String(q.user));
+  if (q.action) add('a.action = ?', String(q.action));
+  if (q.record) add('a.record_id = ?', String(q.record));
+  if (q.from) add('a.timestamp >= ?', String(q.from));
+  if (q.to) add('a.timestamp <= ?', String(q.to).length === 10 ? `${q.to} 23:59:59` : String(q.to));
+  for (const w of words(q.search)) {
+    const l = `%${w.replace(/[\\%_]/g, c => `\\${c}`)}%`;
+    add('(u.full_name LIKE ? OR a.action LIKE ? OR a.table_name LIKE ? OR a.record_id LIKE ? OR a.details LIKE ? OR a.ip LIKE ?)', l, l, l, l, l, l);
+  }
+  return { sql: where.length ? `WHERE ${where.join(' AND ')}` : '', params };
+};
+router.get('/audit-logs', requirePerm('system.audit'), h(async (req, res) => {
+  const limit = Math.min(1000, Math.max(1, parseInt(req.query.limit, 10) || 200)), page = parseInt(req.query.page, 10) || 0;
+  const offset = page ? (page - 1) * limit : Math.max(0, parseInt(req.query.offset, 10) || 0);
+  const w = auditWhere(req.query);
+  const rows = rowsOut('audit_logs', await query(
+    `SELECT a.*, u.full_name AS user_name FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id ${w.sql} ORDER BY a.timestamp DESC, a.id DESC LIMIT ? OFFSET ?`, [...w.params, limit, offset]
+  )).map(r => maskDetails(r, req.user));
+  if (!page) return res.json(rows);
+  const total = Number((await query(`SELECT COUNT(*) AS c FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id ${w.sql}`, w.params))[0].c);
+  res.json({ data: rows, total, page, limit });
 }));
 
 // ------------------------------------------------------------------ CSV export
 const EXPORTABLE = {
-  ...Object.fromEntries(Object.keys(MODULES).filter(m => !['roles', 'lookup_options', 'shifts', 'announcements'].includes(m)).map(m => [m, MODULES[m].read])),
-  audit_logs: 'system.settings'
+  ...Object.fromEntries(Object.keys(MODULES).filter(m => !['roles', 'lookup_options', 'shifts', 'announcements', 'custom_fields', 'letter_templates', 'salary_components'].includes(m)).map(m => [m, MODULES[m].read])),
+  audit_logs: 'system.audit'
 };
-const HIDDEN_COLUMNS = new Set(['password', 'password_reset_hash', 'password_reset_expires', 'token_version', 'image']);
+const HIDDEN_COLUMNS = new Set(['password', 'password_reset_hash', 'password_reset_expires', 'token_version', 'image', 'custom', 'breakdown', 'permission_overrides', 'scope_departments']);
 
 router.get('/:module/export', h(async (req, res, next) => {
   const m = req.params.module;
-  if (!(m in EXPORTABLE)) return next();
-  if (!can(req.user, EXPORTABLE[m])) throw forbidden();
-  let rows;
+  if (!Object.hasOwn(EXPORTABLE, m)) return next();
+  if (!can(req.user, 'data.export')) throw forbidden('You do not have permission to download data');
+  if (MODULES[m] ? !mayUse(m, req.user, EXPORTABLE[m]) : !can(req.user, EXPORTABLE[m])) throw forbidden();
+  let rows, extra = [];
   if (m === 'users') rows = rowsOut('users', await query(`SELECT ${SAFE_USER_COLUMNS} FROM users ORDER BY full_name`));
-  else if (m === 'audit_logs') rows = rowsOut(m, await query('SELECT * FROM audit_logs ORDER BY timestamp DESC LIMIT 50000'));
-  else {
-    const { where, params } = readFilter(m, MODULES[m], req.user);
-    rows = shapeRows(m, await query(`SELECT * FROM \`${m}\` ${where.length ? `WHERE ${where.join(' AND ')}` : ''} LIMIT 50000`, params), req.user);
+  else if (m === 'audit_logs') {
+    const w = auditWhere(req.query);
+    rows = rowsOut(m, await query(`SELECT a.*, u.full_name AS user_name FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id ${w.sql} ORDER BY a.timestamp DESC LIMIT 50000`, w.params))
+      .map(r => maskDetails(r, req.user)).map(r => ({ ...r, details: r.details && typeof r.details === 'object' ? JSON.stringify(r.details) : r.details }));
+  } else {
+    const { whereSql, orderSql, params } = listQuery(m, req);
+    rows = await shapeRows(m, await query(`SELECT * FROM \`${m}\` ${whereSql} ${orderSql} LIMIT 50000`, params), req.user);
+    // Own fields become columns of their own.
+    if (custom.ENTITIES.includes(m)) {
+      extra = (await custom.fieldsOf(m)).filter(f => !custom.hidden(f, req.user)).map(f => ({ key: f.id, label: f.label }));
+      for (const r of rows) Object.assign(r, r.custom);
+    }
   }
-  await logAudit(req.user.id, 'EXPORT', m, rows.length);
+  await audit(req, 'EXPORT', m, rows.length);
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${m}_export.csv"`);
-  res.send(toCsv(rows, Object.keys(rows[0] || {}).filter(k => !HIDDEN_COLUMNS.has(k)).map(k => ({ key: k, label: k }))));
+  const own = new Set(extra.map(c => c.key));
+  res.send(toCsv(rows, [...Object.keys(rows[0] || {}).filter(k => !HIDDEN_COLUMNS.has(k) && !own.has(k)).map(k => ({ key: k, label: k })), ...extra]));
 }));
 
 // ------------------------------------------------------------------ CSV / Excel import
 const IMPORTABLE = new Set(['employees', 'users', 'departments', 'items', 'budgets', 'suppliers', 'licenses', 'holidays']);
-const IMPORT_DENY = { employees: ['user_id'], items: ['image'], budgets: ['spent_amount'], users: ['password_reset_hash', 'password_reset_expires', 'token_version'] };
+const IMPORT_DENY = { employees: ['user_id'], items: ['image'], budgets: ['spent_amount'], users: ['permission_overrides', 'scope_departments'] };
 const MAX_IMPORT_ROWS = 5000;
 
 const parseCsv = (text) => {
@@ -124,15 +158,11 @@ const parseXlsx = async (buf) => {
 
 const uploadSheet = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
 
-// Whoever may manage a list may also import into it.
-const IMPORT_PERM = {
-  employees: 'hr.employees.manage', departments: 'hr.departments', items: 'inv.manage', suppliers: 'sys.suppliers',
-  licenses: 'sys.licenses', budgets: 'inv.budget', holidays: 'hr.attendance.manage'
-};
+// Whoever may edit a list and holds "Import" may load a sheet into it.
 const mayImport = (req, _res, next) => {
   const m = req.params.module;
   if (!IMPORTABLE.has(m)) return next(notFound('This list cannot be imported'));
-  next(can(req.user, ['system.settings', IMPORT_PERM[m]].filter(Boolean)) ? undefined : forbidden());
+  next(can(req.user, 'data.import') && can(req.user, m === 'users' ? 'hr.users' : MODULES[m].write) ? undefined : forbidden());
 };
 
 router.get('/:module/template', mayImport, h(async (req, res) => {
@@ -209,17 +239,17 @@ router.post('/:module/import', writeLimiter, mayImport, (req, res, next) => {
     }
   }
   bumpUserCache();
-  await logAudit(req.user.id, 'IMPORT', m, `+${inserted} ~${updated} !${failed}`);
+  await audit(req, 'IMPORT', m, `+${inserted} ~${updated} !${failed}`);
   res.json({ success: true, inserted: inserted + updated, created: inserted, updated, skipped, failed, errors, notes: Array.from(notes).slice(0, 20), used_columns: sheet.used, ignored_columns: sheet.ignored });
 }));
 
 // ------------------------------------------------------------------ backup / restore
-const SKIP_BACKUP = new Set(['schema_migrations']);
+const SKIP_BACKUP = new Set(['schema_migrations', 'sessions', 'login_attempts']);
 const backupTables = async () => (await query(
   "SELECT TABLE_NAME AS t FROM information_schema.tables WHERE table_schema = DATABASE() AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME"
 )).map(r => r.t).filter(t => !SKIP_BACKUP.has(t));
 
-router.get('/backup', admin, h(async (req, res) => {
+router.get('/backup', requirePerm('system.backup'), h(async (req, res) => {
   const data = {};
   for (const t of await backupTables()) {
     const rows = Array.from(await query(`SELECT * FROM \`${t}\``));
@@ -227,7 +257,7 @@ router.get('/backup', admin, h(async (req, res) => {
   }
   const s = settings.get();
   const schemaVersion = (await query('SELECT MAX(version) AS v FROM schema_migrations'))[0].v;
-  await logAudit(req.user.id, 'EXPORT', 'backup', Object.keys(data).length);
+  await audit(req, 'EXPORT', 'backup', Object.keys(data).length);
   res.setHeader('Content-Type', 'application/json');
   res.setHeader('Content-Disposition', `attachment; filename="xplocore-backup-${new Date().toISOString().slice(0, 10)}.json"`);
   res.send(JSON.stringify({
@@ -272,19 +302,26 @@ router.post('/restore', writeLimiter, onlyAdmin('Only an administrator can resto
     await backfillAfter(conn, Number(backup.meta?.schema_version) || 1);
     // The licence belongs to this installation, not to the backup.
     await conn.query("UPDATE settings SET system_id = ?, license_key = ?, license_expiry = ? WHERE id = 'GLOBAL'", [keep.system_id, keep.license_key, keep.license_expiry]);
+    // Two-step codes of another installation cannot be read here; without this nobody using them could sign in.
+    for (const u of await conn.query('SELECT id, totp_secret FROM users WHERE totp_enabled = TRUE')) {
+      if (!unseal(u.totp_secret)) await conn.query('UPDATE users SET totp_enabled = 0, totp_secret = NULL, recovery_codes = NULL WHERE id = ?', [u.id]);
+    }
+    // The accounts may be different ones now: everybody signs in again.
+    await conn.query('DELETE FROM sessions');
   });
   await settings.load();
-  bumpUserCache(); bumpRoleCache();
-  await logAudit(req.user.id, 'IMPORT', 'restore', Object.values(restored).reduce((a, b) => a + b, 0), restored);
+  sessions.forget(); custom.bump(); bumpUserCache(); bumpRoleCache();
+  await audit(req, 'IMPORT', 'restore', Object.values(restored).reduce((a, b) => a + b, 0), restored);
   res.json({ success: true, restored });
 }));
 
 // ------------------------------------------------------------------ factory reset
 const WIPE = ['attendance', 'attendance_delete_requests', 'leave_requests', 'leave_balances', 'salary_history',
   'employee_documents', 'employees', 'notifications', 'announcements', 'movements', 'maintenance_logs',
-  'gate_passes', 'items', 'budgets', 'suppliers', 'licenses', 'departments', 'audit_logs', 'id_sequences'];
+  'gate_passes', 'items', 'budgets', 'suppliers', 'licenses', 'departments', 'audit_logs', 'id_sequences', 'loans', 'loan_payments',
+  'payroll_adjustments', 'employee_components', 'requests', 'stock_checks', 'stock_check_lines', 'announcement_acks', 'login_attempts'];
 
-router.post('/admin/factory-reset', writeLimiter, admin, h(async (req, res) => {
+router.post('/admin/factory-reset', writeLimiter, h(async (req, res) => {
   if (!req.user.isAdmin) throw forbidden('Only an administrator can reset the system');
   if (req.body?.confirm !== 'RESET') throw bad('Type RESET to confirm');
   const me = (await query('SELECT password FROM users WHERE id = ?', [req.user.id]))[0];
@@ -292,7 +329,8 @@ router.post('/admin/factory-reset', writeLimiter, admin, h(async (req, res) => {
   await withTx(async (conn) => {
     for (const t of WIPE) await conn.query(`DELETE FROM \`${t}\``);
     await conn.query('DELETE FROM users WHERE id <> ?', [req.user.id]);
-    await conn.query('UPDATE users SET team_lead_id = NULL, manager_id = NULL, department = NULL, shift_id = NULL WHERE id = ?', [req.user.id]);
+    await conn.query('DELETE FROM sessions WHERE user_id <> ?', [req.user.id]);
+    await conn.query('UPDATE users SET team_lead_id = NULL, manager_id = NULL, department = NULL, scope_departments = NULL, shift_id = NULL WHERE id = ?', [req.user.id]);
     const u = (await conn.query('SELECT full_name, email, joining_date, is_active FROM users WHERE id = ?', [req.user.id]))[0];
     await accounts.syncEmployee(conn, req.user.id, u, { create: true });
   });
@@ -301,8 +339,8 @@ router.post('/admin/factory-reset', writeLimiter, admin, h(async (req, res) => {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(dir, { recursive: true });
   }
-  bumpUserCache();
-  await logAudit(req.user.id, 'RESET', 'system', 'factory-reset');
+  sessions.forget(); bumpUserCache();
+  await audit(req, 'RESET', 'system', 'factory-reset');
   res.json({ success: true });
 }));
 

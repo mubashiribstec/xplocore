@@ -5,6 +5,8 @@ const config = require('../config');
 const { nextId } = require('../ids');
 const { bad, forbidden, notFound, conflict } = require('../http');
 const { can } = require('../authz/permissions');
+const { assertItemInScope } = require('../authz/scope');
+const custom = require('./custom');
 const { utcNow, orgToday } = require('../time');
 
 const ITEM_IMG_DIR = path.join(config.UPLOAD_DIR, 'item-images');
@@ -47,10 +49,12 @@ const addMovement = async (conn, user, item, { from, to, status, employee = null
   );
 };
 
-const lockItem = async (conn, id) => {
-  const rows = await conn.query('SELECT * FROM items WHERE id = ? FOR UPDATE', [id]);
-  if (!rows.length) throw notFound('Asset not found');
-  return rows[0];
+/** Load an asset for a change. With `user`, also check that their role may touch it. */
+const lockItem = async (conn, id, user = null) => {
+  const item = (await conn.query('SELECT * FROM items WHERE id = ? FOR UPDATE', [id]))[0];
+  if (!item) throw notFound('Asset not found');
+  if (user) assertItemInScope(user, item);
+  return item;
 };
 
 const setItem = async (conn, id, patch) => {
@@ -74,6 +78,8 @@ const assertMayTouchStock = (req, status) => {
   if (status !== 'PURCHASED' && !can(req.user, 'inv.manage')) throw forbidden('Changing assets in stock needs the "Manage assets" permission');
 };
 // These only change through the asset actions (assign, return, sell…), which also write the ledger.
+const PRICES = ['cost', 'salePrice', 'depreciation_rate_yearly', 'budget_id'];
+const stripPrices = (req, data) => { if (!can(req.user, 'inv.costs')) for (const k of PRICES) delete data[k]; };
 const ACTION_ONLY = ['assignedTo', 'assigned_employee_id', 'assignmentDate', 'salePrice', 'buyerName', 'buyerContact', 'saleDate'];
 const MANUAL_STATUS = ['AVAILABLE', 'BACKUP', 'FAULTY'];
 
@@ -83,6 +89,8 @@ const itemHooks = {
   async beforeCreate(conn, req, data) {
     if (!String(data.name || '').trim()) throw bad('Asset name is required');
     validateItem(data);
+    stripPrices(req, data);
+    assertItemInScope(req.user, { department: data.department });
     const buyerOnly = !can(req.user, 'inv.manage');
     if (!data.status) data.status = buyerOnly ? 'PURCHASED' : 'AVAILABLE';
     if (!req.importing) {
@@ -95,6 +103,7 @@ const itemHooks = {
       if (dupe.length) throw conflict(`Serial number ${data.serial} is already registered (${dupe[0].id})`);
     }
     if (data.kit_parent_id) await assertKit(conn, data.kit_parent_id);
+    await custom.apply('items', data, null, req.user, { importing: req.importing });
   },
   async afterCreate(conn, req, row) {
     await recomputeBudget(conn, row.budget_id);
@@ -105,7 +114,10 @@ const itemHooks = {
     return { warning: await budgetWarning(conn, row.budget_id) };
   },
   async beforeUpdate(conn, req, data, cur) {
+    assertItemInScope(req.user, cur);
+    if ('department' in data && data.department !== cur.department) assertItemInScope(req.user, { ...cur, department: data.department });
     validateItem(data);
+    stripPrices(req, data);
     assertMayTouchStock(req, cur.status);
     if (!req.importing) {
       for (const k of ACTION_ONLY) delete data[k];
@@ -124,6 +136,7 @@ const itemHooks = {
     }
     // Putting an item back in stock by hand also clears who had it.
     if (data.status && data.status !== cur.status && !WITH_PERSON.includes(data.status)) Object.assign(data, CLEAR_ASSIGNMENT);
+    await custom.apply('items', data, cur, req.user, { importing: req.importing });
   },
   async afterUpdate(conn, req, row, cur) {
     await recomputeBudget(conn, row.budget_id);
@@ -133,7 +146,10 @@ const itemHooks = {
     }
     return { warning: await budgetWarning(conn, row.budget_id) };
   },
-  async beforeDelete(conn, req, cur) { assertMayTouchStock(req, cur.status); },
+  async beforeDelete(conn, req, cur) {
+    assertItemInScope(req.user, cur);
+    if (!can(req.user, 'inv.delete') && cur.status !== 'PURCHASED') throw forbidden('Deleting assets needs the "Delete assets" permission');
+  },
   async afterDelete(conn, req, cur) {
     await conn.query('UPDATE items SET kit_parent_id = NULL WHERE kit_parent_id = ?', [cur.id]);
     await recomputeBudget(conn, cur.budget_id);
@@ -149,7 +165,7 @@ const assertKit = async (conn, kitId) => {
 // ------------------------------------------------------------------ life cycle
 /** Goods arrived: PURCHASED -> AVAILABLE. */
 const receive = async (conn, user, id, body = {}) => {
-  const item = await lockItem(conn, id);
+  const item = await lockItem(conn, id, user);
   if (item.status !== 'PURCHASED') throw bad('Only items on order can be received');
   const patch = { status: 'AVAILABLE' };
   if (body.location) patch.location = String(body.location).slice(0, 255);
@@ -159,7 +175,7 @@ const receive = async (conn, user, id, body = {}) => {
 };
 
 const assign = async (conn, user, id, body) => {
-  const item = await lockItem(conn, id);
+  const item = await lockItem(conn, id, user);
   if (!IN_STOCK.includes(item.status)) throw bad(`This asset is ${item.status.toLowerCase()} and cannot be assigned`);
   let name = String(body.assignedTo || '').trim();
   let department = body.department ? String(body.department) : null;
@@ -191,7 +207,7 @@ const assign = async (conn, user, id, body) => {
 
 /** Hand an assigned asset back to stock (optionally flagged faulty). */
 const giveBack = async (conn, user, id, body = {}) => {
-  const item = await lockItem(conn, id);
+  const item = await lockItem(conn, id, user);
   if (!WITH_PERSON.includes(item.status)) throw bad('This asset is not assigned to anyone');
   const status = ['AVAILABLE', 'BACKUP', 'FAULTY'].includes(body.status) ? body.status : 'AVAILABLE';
   await setItem(conn, id, { status, ...CLEAR_ASSIGNMENT });
@@ -206,7 +222,7 @@ const giveBack = async (conn, user, id, body = {}) => {
 
 /** Sell or scrap. The asset leaves the active register and any kit it was in. */
 const dispose = async (conn, user, id, body = {}) => {
-  const item = await lockItem(conn, id);
+  const item = await lockItem(conn, id, user);
   if (GONE.includes(item.status)) throw bad(`This asset is already ${item.status.toLowerCase()}`);
   if (item.is_kit) {
     const members = await conn.query('SELECT COUNT(*) AS c FROM items WHERE kit_parent_id = ?', [id]);
@@ -254,8 +270,7 @@ const applyMaintenance = async (conn, user, log, previousStatus) => {
 const maintenanceHooks = {
   async beforeCreate(conn, req, data) {
     if (!data.itemId) throw bad('Choose the asset');
-    const item = await conn.query('SELECT id FROM items WHERE id = ?', [data.itemId]);
-    if (!item.length) throw bad('Asset not found');
+    await lockItem(conn, data.itemId, req.user);
     data.status = data.status || 'OPEN';
     if (!MAINT_STATUS.includes(data.status)) throw bad(`Status must be one of ${MAINT_STATUS.join(', ')}`);
     if ('cost' in data) data.cost = money(data.cost, 'Cost');
@@ -266,6 +281,7 @@ const maintenanceHooks = {
   async beforeUpdate(conn, req, data, cur) {
     if ('status' in data && !MAINT_STATUS.includes(data.status)) throw bad(`Status must be one of ${MAINT_STATUS.join(', ')}`);
     if ('cost' in data) data.cost = money(data.cost, 'Cost');
+    await lockItem(conn, cur.itemId, req.user).catch((e) => { if (e.status !== 404) throw e; });     // the asset may be gone
     if ('itemId' in data && data.itemId !== cur.itemId) throw bad('The asset of a maintenance ticket cannot be changed');
     if (data.status && data.status !== cur.status) {
       data.resolved_at = (data.status === 'FIXED' || data.status === 'SCRAPPED') ? utcNow() : null;
@@ -287,8 +303,8 @@ const gatePassHooks = {
   deny: ['returned_at', 'logged_by'],
   async beforeCreate(conn, req, data) {
     if (!['OUT', 'IN'].includes(data.type)) throw bad('Gate pass type must be OUT or IN');
-    const item = (await conn.query('SELECT id, name, status FROM items WHERE id = ?', [data.itemId]))[0];
-    if (!item) throw bad('Asset not found');
+    if (!data.itemId) throw bad('Choose the asset');
+    const item = await lockItem(conn, data.itemId, req.user);
     if (GONE.includes(item.status)) throw bad(`This asset is ${item.status.toLowerCase()}`);
     if (!String(data.personName || '').trim()) throw bad('Person name is required');
     if (data.type === 'OUT') {

@@ -2,10 +2,10 @@
 const express = require('express');
 const { query, pool } = require('../db');
 const { rowsOut } = require('../schema');
-const { logAudit } = require('../audit');
+const { audit } = require('../audit');
 const { h, bad, forbidden, notFound } = require('../http');
-const { can } = require('../authz/permissions');
-const { personScope, employeeScope } = require('../authz/scope');
+const { can, requirePerm } = require('../authz/permissions');
+const { personScope, employeeScope, itemScope } = require('../authz/scope');
 const { eachDay, orgToday, monthsBetween } = require('../time');
 const { summaryFor } = require('../services/attendance');
 const { toCsv } = require('../csv');
@@ -49,7 +49,7 @@ const REPORTS = {
     }
   },
   payroll: {
-    title: 'Payroll', perm: 'hr.salaries', hint: 'Payslips paid in the period',
+    title: 'Payroll', perm: 'hr.salaries.view', hint: 'Payslips paid in the period',
     columns: [date('payment_date', 'Paid on'), text('month_year', 'Month'), text('employee_name', 'Name'), text('department', 'Department'), text('bank_account', 'Bank account'), money('earned', 'Salary'),
       money('bonus', 'Bonus'), money('pf_deduction', 'Provident fund'), money('deduction', 'Deduction'), money('amount_paid', 'Net paid')],
     rows({ user, from, to, department }) {
@@ -65,11 +65,12 @@ const REPORTS = {
   assets: {
     title: 'Assets', perm: 'inv.view', hint: 'Assets bought in the period, with their value today',
     columns: [text('id', 'Asset tag'), text('name', 'Name'), text('category', 'Category'), text('department', 'Department'), text('assignedTo', 'Assigned to'),
-      text('status', 'Status'), date('purchaseDate', 'Bought'), money('cost', 'Cost'), money('book_value', 'Value today')],
-    async rows({ from, to, department }) {
+      text('status', 'Status'), date('purchaseDate', 'Bought'), { ...money('cost', 'Cost'), perm: 'inv.costs' }, { ...money('book_value', 'Value today'), perm: 'inv.costs' }],
+    async rows({ user, from, to, department }) {
+      const s = and(itemScope(user));
       const rows = await query(
         `SELECT id, name, category, department, assignedTo, status, purchaseDate, COALESCE(cost, 0) AS cost, COALESCE(depreciation_rate_yearly, 0) AS rate FROM items
-          WHERE COALESCE(is_kit, 0) = 0 AND purchaseDate BETWEEN ? AND ? ${department ? 'AND department = ?' : ''} ORDER BY purchaseDate, id`, [from, to, ...(department ? [department] : [])]);
+          WHERE COALESCE(is_kit, 0) = 0 AND purchaseDate BETWEEN ? AND ? ${department ? 'AND department = ?' : ''}${s.sql} ORDER BY purchaseDate, id`, [from, to, ...(department ? [department] : []), ...s.params]);
       const today = orgToday();
       return Array.from(rows, ({ rate, ...r }) => ({
         ...r,
@@ -81,14 +82,16 @@ const REPORTS = {
   movements: {
     title: 'Asset movements', perm: ['inv.view', 'inv.move'], hint: 'Everything that happened to assets in the period',
     columns: [{ key: 'date', label: 'When', type: 'datetime' }, text('item', 'Asset'), text('from', 'From'), text('to', 'To'), text('status', 'What happened'), text('by_name', 'Recorded by'), text('note', 'Note')],
-    async rows({ from, to, department }) {
+    async rows({ user, from, to, department }) {
+      const i = itemScope(user);
       return rowsOut('movements', await query(
         `SELECT m.date, m.item, m.\`from\`, m.\`to\`, m.status, u.full_name AS by_name, m.note FROM movements m LEFT JOIN users u ON u.id = m.logged_by
-          WHERE m.date >= ? AND m.date < DATE_ADD(?, INTERVAL 1 DAY) ${department ? 'AND m.department = ?' : ''} ORDER BY m.date DESC LIMIT 20000`, [from, to, ...(department ? [department] : [])]));
+          WHERE m.date >= ? AND m.date < DATE_ADD(?, INTERVAL 1 DAY) ${department ? 'AND m.department = ?' : ''}${i ? ` AND m.item_id IN (SELECT id FROM items WHERE ${i.sql})` : ''} ORDER BY m.date DESC LIMIT 20000`, [from, to, ...(department ? [department] : []), ...(i ? i.params : [])]));
     }
   }
 };
 
+router.use('/reports', requirePerm('reports.view'));
 router.get('/reports', (req, res) => res.json(Object.entries(REPORTS)
   .filter(([, r]) => can(req.user, r.perm)).map(([id, { title, hint }]) => ({ id, title, hint }))));
 
@@ -101,17 +104,19 @@ router.get('/reports/:id', h(async (req, res) => {
   if (to < from) throw bad('The end date must not be before the start date');
   if (Date.parse(to) - Date.parse(from) > 366 * 86400000 || eachDay(from, to).length > 366) throw bad('A report can cover at most one year');
   const department = req.query.department ? String(req.query.department) : null;
-  const keys = report.columns.map(c => c.key);
+  const columns = report.columns.filter(c => can(req.user, c.perm)).map(({ perm: _p, ...c }) => c);
+  const keys = columns.map(c => c.key);
   const rows = Array.from(await report.rows({ user: req.user, from, to, department }), r => Object.fromEntries(keys.map(k => [k, r[k] ?? null])));
   if (req.query.format === 'csv') {
-    await logAudit(req.user.id, 'EXPORT', `report:${req.params.id}`, rows.length, `${from}..${to}${department ? ` ${department}` : ''}`);
+    if (!can(req.user, 'data.export')) throw forbidden('You do not have permission to download data');
+    await audit(req, 'EXPORT', `report:${req.params.id}`, rows.length, `${from}..${to}${department ? ` ${department}` : ''}`);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${req.params.id}_${from}_${to}.csv"`);
-    return res.send(toCsv(rows, report.columns));
+    return res.send(toCsv(rows, columns));
   }
-  const totals = Object.fromEntries(report.columns.filter(c => c.total)
+  const totals = Object.fromEntries(columns.filter(c => c.total)
     .map(c => [c.key, Math.round(rows.reduce((a, r) => a + (Number(r[c.key]) || 0), 0) * 100) / 100]));
-  res.json({ id: req.params.id, title: report.title, columns: report.columns, rows, totals, from, to, department });
+  res.json({ id: req.params.id, title: report.title, columns, rows, totals, from, to, department });
 }));
 
 module.exports = { router };

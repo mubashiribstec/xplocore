@@ -10,9 +10,11 @@ let TABLES = {};
 // DATE / DATETIME is a business wall-clock value and is passed through untouched.
 const INSTANT_COLUMNS = {
   audit_logs: ['timestamp'], notifications: ['timestamp'], announcements: ['posted_at'],
-  employee_documents: ['uploaded_at'], attendance_delete_requests: ['timestamp'],
-  leave_requests: ['created_at', 'decided_at'], gate_passes: ['returned_at'],
-  movements: ['date'], maintenance_logs: ['resolved_at']
+  employee_documents: ['uploaded_at'], attendance_delete_requests: ['timestamp', 'decided_at'],
+  leave_requests: ['created_at', 'decided_at', 'first_approved_at'], gate_passes: ['returned_at'],
+  movements: ['date'], maintenance_logs: ['resolved_at'], users: ['last_login_at', 'password_changed_at'],
+  loans: ['created_at', 'decided_at'], loan_payments: ['paid_at'], requests: ['created_at', 'decided_at'],
+  stock_checks: ['started_at', 'closed_at'], stock_check_lines: ['checked_at'], announcement_acks: ['acked_at'], payroll_adjustments: ['updated_at']
 };
 
 const kindOf = (r) => {

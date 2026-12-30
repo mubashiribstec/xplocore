@@ -1,11 +1,8 @@
 'use strict';
 const settings = require('./settings');
+const { isValidZone } = require('./time-zone');
 
 const pad = (n) => String(n).padStart(2, '0');
-
-const isValidZone = (tz) => {
-  try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch (_) { return false; }
-};
 
 /** Wall-clock 'YYYY-MM-DD HH:MM:SS' in the organisation's time zone. */
 const orgNow = (date = new Date()) => {

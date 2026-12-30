@@ -5,16 +5,21 @@ import { createRequire } from 'node:module';
 process.env.NODE_ENV = 'test';
 const require = createRequire(import.meta.url);
 const { verifyLicense, generateLicense } = require('../../server/license');
-const { can, MODULES, ALL_PERMISSIONS } = require('../../server/authz/permissions');
-const { personScope, employeeScope, isSelf } = require('../../server/authz/scope');
+const { can, expand, IMPLIES, MODULES, ALL_PERMISSIONS } = require('../../server/authz/permissions');
+const { personScope, employeeScope, itemScope, isSelf } = require('../../server/authz/scope');
 const time = require('../../server/time');
 const { classify } = require('../../server/services/attendance');
 const { parseCsv } = require('../../server/routes/admin');
 const { csvCell } = require('../../server/csv');
-const { hashResetToken, newResetToken, signToken, verifyToken } = require('../../server/auth/tokens');
+const { hashResetToken, newResetToken } = require('../../server/auth/reset');
+const totp = require('../../server/auth/totp');
+const { seal, unseal, isSealed } = require('../../server/secret');
+const { detect } = require('../../server/filetype');
+const { searchWhere } = require('../../server/search');
+const { FIELDS, GROUPS, validate } = require('../../server/settings-fields');
 const { escapeHtml } = require('../../server/http');
 
-const user = (o = {}) => ({ id: 'U-1', employee_id: 'EMP-1', department: 'IT', isAdmin: false, perms: new Set(), scope: 'SELF', ...o });
+const user = (o = {}) => ({ id: 'U-1', employee_id: 'EMP-1', department: 'IT', departments: ['IT'], isAdmin: false, perms: new Set(), scope: 'SELF', assetScope: 'ALL', ...o });
 
 describe('licence', () => {
   it('accepts a key for this system and rejects everything else', () => {
@@ -36,15 +41,21 @@ describe('permissions', () => {
     expect(can(u, ['inv.manage', 'inv.view'])).toBe(true);
     expect(can(u, null)).toBe(true);
     expect(can(u, false)).toBe(false);
-    expect(can(user({ isAdmin: true }), 'system.settings')).toBe(true);
     expect(can(null, null)).toBe(false);
   });
   it('every module rule refers to a known permission', () => {
     for (const [name, m] of Object.entries(MODULES)) {
-      for (const rule of [m.read, m.write]) {
+      for (const rule of [m.read, m.write, m.remove]) {
         for (const p of [].concat(rule || [])) expect(ALL_PERMISSIONS, `${name}: ${p}`).toContain(p);
       }
     }
+  });
+});
+
+describe('permission bundles', () => {
+  it('include what they cannot work without', () => {
+    expect([...expand(['hr.employees.delete'])].sort()).toEqual(['hr.employees.delete', 'hr.employees.manage', 'hr.view']);
+    for (const [k, list] of Object.entries(IMPLIES)) for (const p of [k, ...list]) expect(ALL_PERMISSIONS, `${k}: ${p}`).toContain(p);
   });
 });
 
@@ -62,7 +73,14 @@ describe('data scope filters', () => {
   it('widens TEAM and DEPARTMENT, and falls back to self without a department', () => {
     expect(personScope(user({ scope: 'TEAM' })).sql).toMatch(/team_lead_id = \? OR manager_id = \?/);
     expect(personScope(user({ scope: 'DEPARTMENT' })).params).toContain('IT');
-    expect(personScope(user({ scope: 'DEPARTMENT', department: null })).params).toEqual(['U-1', 'U-1']);
+    expect(personScope(user({ scope: 'DEPARTMENT', department: null, departments: [] })).params).toEqual(['U-1', 'U-1']);
+  });
+  it('covers several departments and the asset register', () => {
+    expect(personScope(user({ scope: 'DEPARTMENT', departments: ['IT', 'Sales'] })).params).toEqual(['U-1', 'U-1', 'IT', 'Sales', 'IT', 'Sales']);
+    expect(itemScope(user())).toBeNull();
+    expect(itemScope(user({ assetScope: 'DEPARTMENT', departments: ['IT', 'Sales'] })).params).toEqual(['EMP-1', 'IT', 'Sales']);
+    expect(itemScope(user({ assetScope: 'SELF' })).params).toEqual(['EMP-1']);
+    expect(itemScope(user({ assetScope: 'SELF', employee_id: null })).sql).toBe('1 = 0');
   });
   it('recognises own rows by account or staff record', () => {
     expect(isSelf(user(), { user_id: 'U-1' })).toBe(true);
@@ -122,12 +140,60 @@ describe('tokens', () => {
     expect(hash).not.toContain(raw);
     expect(hashResetToken(raw)).toBe(hash);
   });
-  it('round-trips a session token and rejects a tampered one', () => {
-    const t = signToken({ id: 'U-1', username: 'a', role: 'STAFF', token_version: 3 });
-    expect(verifyToken(t)).toMatchObject({ id: 'U-1', tv: 3 });
-    expect(() => verifyToken(`${t}x`)).toThrow();
+  it('two-step codes follow the standard and work once', () => {
+    // RFC 6238 test vectors (SHA-1, last six digits); the secret is "12345678901234567890".
+    const secret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+    for (const [t, code] of [[59, '287082'], [1111111109, '081804'], [1234567890, '005924'], [20000000000, '353130']]) {
+      expect(totp.codeAt(secret, Math.floor(t / 30))).toBe(code);
+      const step = totp.verifyCode(secret, code, 0, t * 1000);
+      expect(step).toBe(Math.floor(t / 30));
+      expect(totp.verifyCode(secret, code, step, t * 1000)).toBeNull();               // used already
+      expect(totp.verifyCode(secret, code, 0, (t + 120) * 1000)).toBeNull();           // too old
+    }
+    const codes = totp.newRecoveryCodes();
+    expect(new Set(codes).size).toBe(10);
+    expect(totp.hashRecovery(codes[0].toLowerCase().replace('-', ' '))).toBe(totp.hashRecovery(codes[0]));
+  });
+  it('encrypts secrets at rest', () => {
+    const s = seal('smtp password');
+    expect(isSealed(s)).toBe(true);
+    expect(s).not.toContain('smtp password');
+    expect(unseal(s)).toBe('smtp password');
+    expect(unseal(`${s.slice(0, -4)}AAAA`)).toBeNull();
+    expect(unseal('from an older version')).toBe('from an older version');
+    expect(seal('')).toBeNull();
   });
   it('escapes HTML for e-mails', () => {
     expect(escapeHtml('<a href="x">')).toBe('&lt;a href=&quot;x&quot;&gt;');
+  });
+});
+
+describe('files, search and settings', () => {
+  it('recognises files by their content', () => {
+    expect(detect(Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2]))).toBe('png');
+    expect(detect(Buffer.from('%PDF-1.7 ...'))).toBe('pdf');
+    expect(detect(Buffer.from('<script>alert(1)</script>'))).toBe('text');
+    expect(detect(Buffer.from([1, 0, 2, 0]))).toBeNull();
+  });
+  it('finds every word in any column and takes % and _ literally', () => {
+    const w = searchWhere(['name', 'serial'], '  dell 50%_x ');
+    expect(w.sql).toBe('(`name` LIKE ? OR `serial` LIKE ?) AND (`name` LIKE ? OR `serial` LIKE ?)');
+    expect(w.params).toEqual(['%dell%', '%dell%', '%50\\%\\_x%', '%50\\%\\_x%']);
+    expect(searchWhere(['name'], '   ')).toBeNull();
+  });
+  it('every setting is complete and its default is valid', () => {
+    const groups = GROUPS.map(g => g.id);
+    for (const [k, f] of Object.entries(FIELDS)) {
+      expect(groups, k).toContain(f.group);
+      expect(['public', 'member', 'admin'], k).toContain(f.see);
+      if (!f.hidden && !f.readOnly) expect(f.label, k).toBeTruthy();
+      if (!f.readOnly) expect(validate({ [k]: f.default }).success, k).toBe(true);
+    }
+    expect(validate({ grace_minutes: -1 }).success).toBe(false);
+    expect(validate({ checkin_networks: '192.168.1.0/24\n203.0.113.5' }).success).toBe(true);
+    expect(validate({ checkin_networks: 'office' }).success).toBe(false);
+    expect(validate({ smtp_from: 'HR <hr@example.com>' }).success).toBe(true);
+    expect(validate({ smtp_from: 'HR hr@example.com' }).success).toBe(false);
+    expect(validate({ company_logo: '../../etc/passwd' }).data).toEqual({});
   });
 });

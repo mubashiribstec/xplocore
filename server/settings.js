@@ -1,73 +1,79 @@
 'use strict';
-const { query } = require('./db');
+const { query, withTx } = require('./db');
 const { verifyLicense } = require('./license');
+const { seal, unseal, isSealed } = require('./secret');
+const { FIELDS, addFeatureSwitches } = require('./settings-fields');
 
-let cache = {
-  id: 'GLOBAL', software_name: 'XploCore', primary_color: 'indigo',
-  software_logo: 'fa-user-shield', software_description: 'Enterprise Asset & HR Management',
-  system_id: null, license_key: null, license_expiry: null,
-  min_checkout_hours: 0.5, working_hours_start: '09:00', working_hours_end: '17:00',
-  currency_symbol: 'Rs.', timezone: 'UTC', timezone_confirmed: false, default_leave_days: 20,
-  id_prefix: 'IBS',
-  smtp_host: null, smtp_port: 587, smtp_secure: false, smtp_user: null, smtp_password: null,
-  smtp_from: null, public_url: null,
-  pf_amount: 2000, pf_percent_of_base: 0, pf_eligible_after_months: 3,
-  annual_increment_percent: 10, default_probation_months: 3,
-  working_days: '1,2,3,4,5', attendance_start_date: null,
-  audit_retention_days: 0, notification_retention_days: 90
+const isBool = (k) => FIELDS[k]?.type === 'bool';
+let cache = null, loaded = false;
+const defaults = () => {
+  addFeatureSwitches(require('./authz/features').FEATURES);
+  return { id: 'GLOBAL', system_id: null, license_key: null, license_expiry: null, ...Object.fromEntries(Object.entries(FIELDS).map(([k, f]) => [k, f.default])) };
 };
-let loaded = false;
 
-const BOOLS = ['smtp_secure', 'timezone_confirmed'];
+const parseOptions = (text) => { try { return JSON.parse(text || '{}') || {}; } catch (_) { return {}; } };
 
 const load = async () => {
-  const rows = await query("SELECT * FROM settings WHERE id = 'GLOBAL'");
-  if (rows.length) {
-    const row = { ...rows[0] };
-    for (const k of BOOLS) if (k in row) row[k] = !!row[k];
-    cache = { ...cache, ...row };
+  const next = defaults();
+  const row = (await query("SELECT * FROM settings WHERE id = 'GLOBAL'"))[0];
+  if (row) {
+    const { options, ...columns } = row;
+    for (const [k, v] of Object.entries(columns)) if (v !== null || !FIELDS[k]?.required) next[k] = isBool(k) ? !!v : v;
+    for (const [k, v] of Object.entries(parseOptions(options))) if (FIELDS[k] && !FIELDS[k].column) next[k] = v;
+    // A password saved before secrets were encrypted is encrypted now.
+    if (row.smtp_password && !isSealed(row.smtp_password)) await query("UPDATE settings SET smtp_password = ? WHERE id = 'GLOBAL'", [seal(row.smtp_password)]);
+    next.smtp_password = unseal(row.smtp_password);
   }
+  cache = next;
   loaded = true;
   return cache;
 };
 
-const get = () => cache;
+const get = () => (cache ||= defaults());
 const isLoaded = () => loaded;
 
 const licenseState = () => {
-  const v = verifyLicense(cache.license_key, cache.system_id);
-  return { valid: v.valid, expiry: v.payload?.expiry || null, reason: v.valid ? 'Active' : (cache.license_key ? v.error : 'Unlicensed') };
+  const v = verifyLicense(get().license_key, get().system_id);
+  return { valid: v.valid, expiry: v.payload?.expiry || null, reason: v.valid ? 'Active' : (get().license_key ? v.error : 'Unlicensed') };
 };
 
 // --- What each kind of caller may see -------------------------------------------
-const BRANDING = ['id', 'software_name', 'primary_color', 'software_logo', 'software_description'];
-const MEMBER = [
-  ...BRANDING, 'system_id', 'min_checkout_hours', 'working_hours_start', 'working_hours_end',
-  'currency_symbol', 'timezone', 'timezone_confirmed', 'default_leave_days', 'id_prefix',
-  'pf_amount', 'pf_percent_of_base', 'pf_eligible_after_months', 'annual_increment_percent',
-  'default_probation_months', 'working_days', 'attendance_start_date'
-];
-const ADMIN_EXTRA = ['smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_from', 'public_url', 'license_key', 'audit_retention_days', 'notification_retention_days'];
 const REDACTED = '••••••';
-
-const pick = (keys) => Object.fromEntries(keys.map(k => [k, cache[k] ?? null]));
-const withStatus = (o) => {
+const seenBy = { public: ['public'], member: ['public', 'member'], admin: ['public', 'member', 'admin'] };
+const view = (who) => {
   const lic = licenseState();
-  return { ...o, is_db_connected: loaded, license_valid: lic.valid, license_expiry: lic.expiry, license_reason: lic.reason };
+  const out = { id: 'GLOBAL' };
+  for (const [k, f] of Object.entries(FIELDS)) if (seenBy[who].includes(f.see)) out[k] = f.type === 'secret' ? (get()[k] ? REDACTED : '') : (get()[k] ?? null);
+  if (who !== 'public') out.system_id = get().system_id;
+  if (who === 'admin') out.license_key = get().license_key;
+  return { ...out, is_db_connected: loaded, license_valid: lic.valid, license_expiry: lic.expiry, license_reason: lic.reason };
 };
-const brandingView = () => withStatus(pick(BRANDING));
-const memberView = () => withStatus(pick(MEMBER));
-const adminView = () => withStatus({ ...pick([...MEMBER, ...ADMIN_EXTRA]), smtp_password: cache.smtp_password ? REDACTED : '' });
+const brandingView = () => view('public');
+const memberView = () => view('member');
+const adminView = () => view('admin');
 
+const OWN_COLUMNS = ['system_id', 'license_key', 'license_expiry'];
+/** Save checked values: each goes to its own column or into the shared options. */
 const update = async (patch) => {
-  const keys = Object.keys(patch);
-  if (!keys.length) return cache;
-  await query(
-    `UPDATE settings SET ${keys.map(k => `\`${k}\` = ?`).join(', ')} WHERE id = 'GLOBAL'`,
-    keys.map(k => (typeof patch[k] === 'boolean' ? (patch[k] ? 1 : 0) : patch[k]))
-  );
-  cache = { ...cache, ...patch };
+  const keys = Object.keys(patch).filter(k => FIELDS[k] || OWN_COLUMNS.includes(k));
+  if (!keys.length) return get();
+  await withTx(async (conn) => {
+    const set = {}, extra = {};
+    for (const k of keys) {
+      if (FIELDS[k] && !FIELDS[k].column) extra[k] = patch[k];
+      else set[k] = FIELDS[k]?.type === 'secret' ? seal(patch[k]) : (typeof patch[k] === 'boolean' ? (patch[k] ? 1 : 0) : patch[k]);
+    }
+    if (Object.keys(extra).length) {
+      const cur = (await conn.query("SELECT options FROM settings WHERE id = 'GLOBAL' FOR UPDATE"))[0];
+      set.options = JSON.stringify({ ...parseOptions(cur?.options), ...extra });
+    }
+    const cols = Object.keys(set);
+    await conn.query(`UPDATE settings SET ${cols.map(k => `\`${k}\` = ?`).join(', ')} WHERE id = 'GLOBAL'`, cols.map(k => set[k]));
+  });
+  cache = { ...get(), ...Object.fromEntries(keys.map(k => [k, patch[k]])) };
   return cache;
 };
+/** Name to print on papers. */
+const companyName = () => get().company_name || get().software_name || 'XploCore';
 
-module.exports = { load, get, isLoaded, update, licenseState, brandingView, memberView, adminView, REDACTED };
+module.exports = { load, get, isLoaded, update, licenseState, brandingView, memberView, adminView, companyName, REDACTED };

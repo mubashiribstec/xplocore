@@ -34,7 +34,7 @@ const api = (method, url, who) => {
   return who ? r.set('Authorization', `Bearer ${tok[who]}`) : r;
 };
 const login = async (name, username, password) => {
-  const r = await api('post', '/login').send({ username, password });
+  const r = await api('post', '/login').send({ username, password, token: true });
   expect(r.status, JSON.stringify(r.body)).toBe(200);
   tok[name] = r.body.token;
   return r.body;
@@ -95,11 +95,11 @@ describeDb('first run: forced password change and licence', () => {
   it('rejects weak passwords and accepts a strong one', async () => {
     const weak = await api('post', '/users/change-password', 'admin').send({ currentPassword: 'admin', newPassword: 'short' });
     expect(weak.status).toBe(400);
-    const ok = await api('post', '/users/change-password', 'admin').send({ currentPassword: 'admin', newPassword: 'Admin#12345' });
+    const other = (await api('post', '/login').send({ username: 'admin', password: 'admin', token: true })).body.token;
+    const ok = await api('post', '/users/change-password', 'admin').send({ currentPassword: 'admin', newPassword: 'Correct#12345' });
     expect(ok.status).toBe(200);
-    const old = await api('get', '/me', 'admin');
-    expect(old.status).toBe(401);                       // old token revoked
-    tok.admin = ok.body.token;
+    expect((await api('get', '/me', 'admin')).status).toBe(200);          // this device stays signed in, every other one does not
+    expect((await api('get', '/me').set('Authorization', `Bearer ${other}`)).status).toBe(401);
   });
   it('everything is locked until the licence is activated', async () => {
     const r = await api('get', '/items', 'admin');
@@ -474,6 +474,9 @@ describeDb('notifications, documents and admin tools', () => {
     expect((await api('get', '/suppliers', 'admin')).body.some(s => s.name === 'Created after backup')).toBe(true);
     const ok = await api('post', '/restore', 'admin').send({ backup });
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    expect((await api('get', '/me', 'admin')).status).toBe(401);           // everyone signs in again after a restore
+    await login('admin', 'admin', 'Correct#12345');
+    await login('hr', 'hira', 'Password#1');
     expect((await api('get', '/suppliers', 'admin')).body.some(s => s.name === 'Created after backup')).toBe(false);
     expect((await api('get', '/employees', 'admin')).body.length).toBe(before);
     expect((await api('post', '/restore', 'hr').send({ backup })).status).toBe(403);
@@ -481,7 +484,7 @@ describeDb('notifications, documents and admin tools', () => {
   it('factory reset needs the password and really clears data', async () => {
     expect((await api('post', '/admin/factory-reset', 'admin').send({ confirm: 'RESET', password: 'wrong' })).status).toBe(400);
     expect((await api('post', '/admin/factory-reset', 'hr').send({ confirm: 'RESET', password: 'Password#1' })).status).toBe(403);
-    const r = await api('post', '/admin/factory-reset', 'admin').send({ confirm: 'RESET', password: 'Admin#12345' });
+    const r = await api('post', '/admin/factory-reset', 'admin').send({ confirm: 'RESET', password: 'Correct#12345' });
     expect(r.status).toBe(200);
     expect((await api('get', '/items', 'admin')).body.length).toBe(0);
     expect((await api('get', '/users', 'admin')).body.length).toBe(1);

@@ -5,23 +5,26 @@ const path = require('path');
 const crypto = require('crypto');
 const multer = require('multer');
 const { query, withTx } = require('../db');
-const { logAudit } = require('../audit');
+const { audit } = require('../audit');
 const { h, bad, notFound, writeLimiter } = require('../http');
-const { can, requirePerm } = require('../authz/permissions');
+const { can, requirePerm, MODULES } = require('../authz/permissions');
+const { requireFeature } = require('../authz/features');
+const { assertItemInScope } = require('../authz/scope');
+const { matches } = require('../filetype');
 const inv = require('../services/inventory');
 const { createRecord } = require('./crud');
 
 const router = express.Router();
 const IMAGE_TYPES = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif' };
 
-const action = (name, fn, perm = 'inv.manage', audit = name.toUpperCase()) =>
+const action = (name, fn, perm, label = name.toUpperCase()) =>
   router.post(`/items/:id/${name}`, writeLimiter, requirePerm(perm), h(async (req, res) => {
     await withTx(conn => fn(conn, req.user, req.params.id, req.body || {}));
-    await logAudit(req.user.id, audit, 'items', req.params.id);
+    await audit(req, label, 'items', req.params.id);
     res.json({ success: true });
   }));
 // Names for the "assign to" pickers. Asset staff see everyone here, but no HR data.
-router.get('/people', requirePerm(['inv.manage', 'inv.move']), h(async (_req, res) => {
+router.get('/people', requirePerm(['inv.move', 'inv.requests']), h(async (_req, res) => {
   res.json(Array.from(await query('SELECT id, name, department FROM employees WHERE is_active = TRUE ORDER BY name')));
 }));
 
@@ -37,18 +40,18 @@ router.post('/items/batch', writeLimiter, requirePerm(['inv.manage', 'inv.procur
     for (let i = 0; i < quantity; i++) done.push(await createRecord(conn, req, 'items', { ...item, serial: list[i] || null }));
     return done;
   });
-  await logAudit(req.user.id, 'CREATE', 'items', out[0].id, `${quantity} items, up to ${out[quantity - 1].id}`);
+  await audit(req, 'CREATE', 'items', out[0].id, `${quantity} items, up to ${out[quantity - 1].id}`);
   res.status(201).json({ success: true, ids: out.map(o => o.id), warning: out[quantity - 1].warning });
 }));
 
 action('receive', inv.receive, ['inv.manage', 'inv.procure']);
-action('assign', inv.assign, ['inv.manage', 'inv.move']);
-action('return', inv.giveBack, ['inv.manage', 'inv.move']);
-action('dispose', inv.dispose);
+action('assign', inv.assign, 'inv.move');
+action('return', inv.giveBack, 'inv.move');
+action('dispose', inv.dispose, 'inv.dispose');
 
-router.post('/gate_passes/:id/close', writeLimiter, requirePerm('inv.move'), h(async (req, res) => {
+router.post('/gate_passes/:id/close', writeLimiter, requirePerm('inv.move'), requireFeature('gatepass'), h(async (req, res) => {
   await withTx(conn => inv.closeGatePass(conn, req.user, req.params.id));
-  await logAudit(req.user.id, 'CLOSE', 'gate_passes', req.params.id);
+  await audit(req, 'CLOSE', 'gate_passes', req.params.id);
   res.json({ success: true });
 }));
 
@@ -62,12 +65,12 @@ const uploadImage = multer({
   limits: { fileSize: 4 * 1024 * 1024, files: 1 },
   fileFilter: (_req, file, cb) => cb(IMAGE_TYPES[file.mimetype] ? null : bad('Only PNG, JPEG, WebP or GIF images are allowed'), !!IMAGE_TYPES[file.mimetype])
 });
-const canSeeItems = (req) => can(req.user, ['inv.view', 'inv.procure', 'inv.maintenance', 'inv.move']);
 
 router.get('/items/:itemId/image', h(async (req, res) => {
-  if (!canSeeItems(req)) return res.status(403).end();
-  const rows = await query('SELECT image FROM items WHERE id = ?', [req.params.itemId]);
+  if (!can(req.user, MODULES.items.read)) return res.status(403).end();
+  const rows = await query('SELECT image, department, assigned_employee_id FROM items WHERE id = ?', [req.params.itemId]);
   if (!rows.length || !rows[0].image) return res.status(404).end();
+  assertItemInScope(req.user, rows[0]);
   const filePath = path.join(inv.ITEM_IMG_DIR, path.basename(rows[0].image));
   if (!fs.existsSync(filePath)) return res.status(410).end();
   const ext = path.extname(filePath).toLowerCase();
@@ -78,25 +81,31 @@ router.get('/items/:itemId/image', h(async (req, res) => {
 
 router.post('/items/:itemId/image', writeLimiter, requirePerm('inv.manage'),
   h(async (req, _res, next) => {
-    if (!(await query('SELECT 1 FROM items WHERE id = ?', [req.params.itemId])).length) throw notFound('Asset not found');
+    const item = (await query('SELECT department, assigned_employee_id FROM items WHERE id = ?', [req.params.itemId]))[0];
+    if (!item) throw notFound('Asset not found');
+    assertItemInScope(req.user, item);
     next();
   }),
   uploadImage.single('file'),
   h(async (req, res) => {
     if (!req.file) throw bad('No file uploaded');
+    if (!matches(req.file.mimetype, req.file.path)) { fs.unlink(req.file.path, () => {}); throw bad('This file is not a real picture'); }
     const prev = (await query('SELECT image FROM items WHERE id = ?', [req.params.itemId]))[0]?.image;
     await query('UPDATE items SET image = ? WHERE id = ?', [req.file.filename, req.params.itemId]);
     if (prev && prev !== req.file.filename) fs.unlink(path.join(inv.ITEM_IMG_DIR, path.basename(prev)), () => {});
-    await logAudit(req.user.id, 'UPDATE', 'items', req.params.itemId, 'image');
+    await audit(req, 'UPDATE', 'items', req.params.itemId, 'image');
     res.json({ success: true, image: req.file.filename });
   }));
 
 router.delete('/items/:itemId/image', writeLimiter, requirePerm('inv.manage'), h(async (req, res) => {
-  const prev = (await query('SELECT image FROM items WHERE id = ?', [req.params.itemId]))[0]?.image;
+  const item = (await query('SELECT image, department, assigned_employee_id FROM items WHERE id = ?', [req.params.itemId]))[0];
+  if (!item) throw notFound('Asset not found');
+  assertItemInScope(req.user, item);
+  const prev = item.image;
   if (prev) {
     await query('UPDATE items SET image = NULL WHERE id = ?', [req.params.itemId]);
     fs.unlink(path.join(inv.ITEM_IMG_DIR, path.basename(prev)), () => {});
-    await logAudit(req.user.id, 'UPDATE', 'items', req.params.itemId, 'image removed');
+    await audit(req, 'UPDATE', 'items', req.params.itemId, 'image removed');
   }
   res.json({ success: true });
 }));

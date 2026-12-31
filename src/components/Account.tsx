@@ -5,6 +5,7 @@ import { apiService } from '../api.ts';
 import { Session, can } from '../lib/permissions.ts';
 import { formatAgo, formatDate } from '../lib/dates.ts';
 import { onlyChanges } from '../lib/changes.ts';
+import { useUnsaved } from '../lib/unsaved.ts';
 import { promptDialog } from './Confirm.tsx';
 import { Avatar, Button, Card, Field, StatusBadge, inputCls } from './ui.tsx';
 import { PasswordInput } from './Password.tsx';
@@ -33,6 +34,7 @@ const Details: React.FC<{ session: Session; onSaved: (s: Session) => void }> = (
   }, []);
   const bind = (k: keyof typeof f) => ({ className: inputCls, value: f[k], onChange: (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value }) });
   const changes = onlyChanges(saved, f), newMail = 'email' in changes;
+  useUnsaved(Object.keys(changes).length > 0);
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);

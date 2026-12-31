@@ -6,6 +6,7 @@ interface Options {
   title: string;
   body?: React.ReactNode;
   confirmLabel?: string;
+  cancelLabel?: string;
   tone?: 'primary' | 'danger';
   /** Ask for text as well; the promise then resolves to the text. */
   input?: { label: string; type?: 'text' | 'password'; /** Text that must be typed exactly. */ match?: string; placeholder?: string; optional?: boolean; /** What stands there to begin with. */ value?: string };
@@ -43,7 +44,7 @@ export const ConfirmHost: React.FC = () => {
           </Field>
         )}
         <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
-          <Button tone="secondary" onClick={() => done(null)}>Cancel</Button>
+          <Button tone="secondary" onClick={() => done(null)}>{p.cancelLabel || 'Cancel'}</Button>
           <Button type="submit" tone={p.tone || 'primary'} disabled={!ready} autoFocus={!p.input}>{p.confirmLabel || 'Confirm'}</Button>
         </div>
       </form>

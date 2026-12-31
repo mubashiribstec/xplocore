@@ -5,6 +5,7 @@ import { apiService } from '../api.ts';
 import { addDaysYmd, formatDate } from '../lib/dates.ts';
 import { labelOf } from '../lib/lists.ts';
 import { matchesSearch } from '../lib/text.ts';
+import { mayLeave, useUnsaved } from '../lib/unsaved.ts';
 import { Button, Card, EmptyRow, IconButton, Notice, SearchBox, TableWrap, inputCls, usePaged } from './ui.tsx';
 
 type Line = { status: string; check_in: string; check_out: string };
@@ -53,6 +54,8 @@ const DaySheet: React.FC<{ today: string; /** Changes when entries were changed 
   const open = rows.filter(r => !r.self && !r.locked && !lineOf(r).status && r.working && !r.leave), locked = rows.filter(r => r.locked).length;
   const markPresent = () => open.forEach(r => set(r, { status: 'PRESENT' }));
   const changed = Object.keys(lines).filter(id => lines[id].status);
+  useUnsaved(changed.length > 0);
+  const openDay = async (d: string) => { if (await mayLeave()) setDate(d); };
 
   const save = async () => {
     setBusy(true);
@@ -71,9 +74,9 @@ const DaySheet: React.FC<{ today: string; /** Changes when entries were changed 
   return (
     <Card flush>
       <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center gap-3">
-        <IconButton icon="fa-chevron-left" label="Day before" onClick={() => setDate(addDaysYmd(date, -1))} />
-        <input type="date" aria-label="Day" max={today} value={date} onChange={e => e.target.value && setDate(e.target.value)} className={`${inputCls} !w-44`} />
-        <IconButton icon="fa-chevron-right" label="Day after" disabled={date >= today} onClick={() => setDate(addDaysYmd(date, 1))} />
+        <IconButton icon="fa-chevron-left" label="Day before" onClick={() => openDay(addDaysYmd(date, -1))} />
+        <input type="date" aria-label="Day" max={today} value={date} onChange={e => e.target.value && openDay(e.target.value)} className={`${inputCls} !w-44`} />
+        <IconButton icon="fa-chevron-right" label="Day after" disabled={date >= today} onClick={() => openDay(addDaysYmd(date, 1))} />
         {depts.length > 1 && (
           <select aria-label="Department" className={`${inputCls} !w-48`} value={dept} onChange={e => setDept(e.target.value)}>
             <option value="">All departments</option>{depts.map(d => <option key={d} value={d}>{d}</option>)}

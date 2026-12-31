@@ -5,6 +5,7 @@ import { apiService } from '../api.ts';
 import { can, feature } from '../lib/permissions.ts';
 import { formatDate, toYmd } from '../lib/dates.ts';
 import { onlyChanges } from '../lib/changes.ts';
+import { useUnsaved } from '../lib/unsaved.ts';
 import { matchesSearch, plural } from '../lib/text.ts';
 import { go } from '../lib/route.ts';
 import { confirmDialog, promptDialog } from './Confirm.tsx';
@@ -134,12 +135,7 @@ const Settings: React.FC<{ settings: SystemSettings; section: string; onSaved: (
   const stored = useMemo(() => ({ ...settings, attendance_start_date: toYmd(settings.attendance_start_date) }) as Record<string, any>, [settings]);
   const changes = useMemo(() => onlyChanges(stored, edits), [stored, edits]);
   const count = Object.keys(changes).length;
-  useEffect(() => {
-    if (!count) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [count]);
+  useUnsaved(count > 0);
 
   /** An address such as settings/attendance/grace_minutes points at one setting, as the search does. */
   const [part, point] = section.split('/');

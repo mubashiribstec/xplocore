@@ -9,6 +9,7 @@ import { html, raw } from '../lib/html.ts';
 import { printPaper } from '../lib/papers.ts';
 import { addDaysYmd, formatDate, formatTime, monthKey, monthLabel, parseDate, todayYmd, toYmd } from '../lib/dates.ts';
 import { matchesSearch, plural, statusText } from '../lib/text.ts';
+import { mayLeave } from '../lib/unsaved.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
 import { confirmDialog } from './Confirm.tsx';
 import { CorrectionForm, CorrectionList, mayAskCorrection } from './Corrections.tsx';
@@ -125,7 +126,7 @@ const AttendanceModule: React.FC<{ currentUser: User; settings: SystemSettings }
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Tabs<View> label="View" value={view} onChange={setView} options={[...(manage ? [{ value: 'day' as const, label: 'Day', icon: 'fa-list-check' }] : []), { value: 'month', label: 'Month', icon: 'fa-calendar-days' }, { value: 'list', label: 'List', icon: 'fa-list' }]} />
+        <Tabs<View> label="View" value={view} onChange={async v => { if (await mayLeave()) setView(v); }} options={[...(manage ? [{ value: 'day' as const, label: 'Day', icon: 'fa-list-check' }] : []), { value: 'month', label: 'Month', icon: 'fa-calendar-days' }, { value: 'list', label: 'List', icon: 'fa-list' }]} />
         {view !== 'day' && <div className="flex flex-wrap items-center gap-3">{!alone && <SearchBox value={search} onChange={setSearch} label="Find a person" placeholder="Name…" className="w-full sm:w-48" />}<MonthPicker value={month} onChange={setMonth} max={monthKey()} /></div>}
       </div>
 

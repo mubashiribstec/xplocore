@@ -7,6 +7,7 @@ import { lowStock } from './lib/stock.ts';
 import { StoreProvider, useStore } from './lib/store.tsx';
 import { onDemand } from './lib/onDemand.ts';
 import { Route, go, readRoute } from './lib/route.ts';
+import { mayLeave, unsaved } from './lib/unsaved.ts';
 import { MOVED, TAB_BY_ID, mayOpen } from './nav.ts';
 import { Button, EmptyState, Notice } from './components/ui.tsx';
 import Sidebar from './components/Sidebar.tsx';
@@ -92,11 +93,25 @@ const Frame: React.FC<WorkspaceProps> = ({ session, settings, onSettings, onSess
       const r = readRoute(), moved = MOVED[r.tab];
       if (moved) go(...moved); else if (!TAB_BY_ID[r.tab]) go('home'); else setRoute(r);
     };
-    const onHash = () => { read(); window.scrollTo(0, 0); };
+    let last = window.location.href, asking = false;
+    const onHash = async () => {
+      const wanted = window.location.href, from = decodeURIComponent(last.split('#/')[1] || '').split('/')[0];
+      if (unsaved.any() && readRoute().tab !== from) {
+        window.history.replaceState(window.history.state, '', last);          // stay here while asking
+        if (asking) return;
+        asking = true;
+        const yes = await mayLeave();
+        asking = false;
+        if (yes) window.location.href = wanted;
+        return;
+      }
+      last = wanted; read(); window.scrollTo(0, 0);
+    };
+    const renamed = () => { last = window.location.href; read(); };
     read();
     window.addEventListener('hashchange', onHash);
-    window.addEventListener('xplocore:address', read);
-    return () => { window.removeEventListener('hashchange', onHash); window.removeEventListener('xplocore:address', read); };
+    window.addEventListener('xplocore:address', renamed);
+    return () => { window.removeEventListener('hashchange', onHash); window.removeEventListener('xplocore:address', renamed); };
   }, []);
   useEffect(() => { document.title = `${TAB_BY_ID[tab].label} · ${settings.software_name || 'XploCore'}`; }, [tab, settings.software_name]);
   useEffect(() => {

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Employee, InventoryItem, LeaveBalance, LeaveRequest, Letter, LetterTemplate, Loan, SalaryOverview, User } from '../types.ts';
 import { apiService } from '../api.ts';
-import { formatDate, monthLabel, parseDate, todayYmd, toYmd, ymdLocal } from '../lib/dates.ts';
+import { formatDate, monthLabel, now, parseDate, todayYmd, toYmd, ymdLocal } from '../lib/dates.ts';
 import { customFieldsOf, labelOf, optionsOf } from '../lib/lists.ts';
 import { printLetter } from '../lib/papers.ts';
 import { can, feature, getSession, isAdmin } from '../lib/permissions.ts';
@@ -21,7 +21,7 @@ type Tab = 'about' | 'assets' | 'documents' | 'leave' | 'pay';
 
 /** Whole years and months between two dates, in words. */
 const tenureText = (from?: string | null, to?: string | null) => {
-  const start = parseDate(from), left = parseDate(to), end = left && left < new Date() ? left : new Date();
+  const start = parseDate(from), left = parseDate(to), end = left && left < now() ? left : now();
   if (!start) return 'Not known';
   let months = (end.getFullYear() - start.getFullYear()) * 12 + end.getMonth() - start.getMonth();
   if (end.getDate() < start.getDate()) months--;            // the last month is not complete yet

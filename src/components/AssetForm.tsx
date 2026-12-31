@@ -3,7 +3,7 @@ import toast from 'react-hot-toast';
 import { FieldDef, InventoryItem, ItemStatus } from '../types.ts';
 import { apiService } from '../api.ts';
 import { onlyChanges } from '../lib/changes.ts';
-import { parseDate, todayYmd, toYmd, ymdLocal } from '../lib/dates.ts';
+import { now, parseDate, todayYmd, toYmd, ymdLocal } from '../lib/dates.ts';
 import { customFieldsOf, customFormFields, lookupsOf, optionsOf } from '../lib/lists.ts';
 import { can, feature } from '../lib/permissions.ts';
 import { settingsNow } from '../lib/settings.ts';
@@ -18,7 +18,7 @@ const TEXT = ['name', 'model', 'category', 'serial', 'supplier', 'department', '
 const DATES = ['purchaseDate', 'warranty', 'next_maintenance'] as const;
 const NUMBERS = ['cost', 'depreciation_rate_yearly', 'service_months'] as const;
 const PRICES = ['cost', 'budget_id', 'depreciation_rate_yearly'];
-const addMonths = (ymd: string, months: number) => { const d = parseDate(ymd) || new Date(); d.setMonth(d.getMonth() + months); return ymdLocal(d); };
+const addMonths = (ymd: string, months: number) => { const d = parseDate(ymd) || now(); d.setMonth(d.getMonth() + months); return ymdLocal(d); };
 /** Suggestions for the place of an asset: the list of locations. */
 export const LocationInput: React.FC<{ value: string; onChange: (v: string) => void; placeholder?: string; id?: string }> = ({ value, onChange, placeholder, id = 'asset-places' }) => (
   <><input maxLength={255} list={id} placeholder={placeholder} className={inputCls} value={value} onChange={e => onChange(e.target.value)} /><datalist id={id}>{optionsOf('LOCATION').map(([v, l]) => <option key={v} value={v}>{l}</option>)}</datalist></>

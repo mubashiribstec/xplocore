@@ -15,7 +15,7 @@ const { passwordMatches, attemptKey, assertNotLocked, recordFailure, clearFailur
 const { bumpUserCache, fetchAuthUser, describeUser } = require('../auth/middleware');
 const { allOn } = require('../authz/features');
 const { can } = require('../authz/permissions');
-const { orgToday } = require('../time');
+const { orgToday, iso } = require('../time');
 const { rowsOut } = require('../schema');
 const accounts = require('../services/accounts');
 
@@ -24,7 +24,7 @@ const SAFE_USER_COLUMNS = `id, username, role, full_name, department, email, is_
   shift_id, team_lead_id, manager_id, joining_date, designation, remote_checkin, last_login_at, totp_enabled`;
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
 const BOOLS = ['is_active', 'force_password_change', 'remote_checkin', 'totp_enabled'];
-const shapeUser = (u) => { for (const k of BOOLS) if (k in u) u[k] = !!u[k]; return u; };
+const shapeUser = (u) => { for (const k of BOOLS) if (k in u) u[k] = !!u[k]; return { ...u, last_login_at: iso(u.last_login_at) }; };
 
 const sessionPayload = async (me) => {
   const rows = await query(`SELECT ${SAFE_USER_COLUMNS} FROM users WHERE id = ?`, [me.id]);
@@ -217,7 +217,6 @@ sessionRouter.post('/users/change-password', writeLimiter, h(async (req, res) =>
 
 // ---------------------------------------------------------------- own devices
 sessionRouter.get('/me/sessions', h(async (req, res) => {
-  const iso = (v) => (v ? `${String(v).slice(0, 19).replace(' ', 'T')}Z` : null);
   res.json(Array.from(await sessions.listFor(req.user.id), s => ({ ...s, created_at: iso(s.created_at), last_seen_at: iso(s.last_seen_at), remember: !!s.remember, current: s.id === req.user.sessionId })));
 }));
 sessionRouter.post('/me/sessions/end-others', writeLimiter, h(async (req, res) => {

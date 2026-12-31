@@ -6,8 +6,9 @@ const { bad } = require('./http');
 let TABLES = {};
 
 // Columns holding a real point in time (stored in UTC, sent to the client as ISO
-// "…Z" so each browser shows it in its own time zone). Everything else that is a
-// DATE / DATETIME is a business wall-clock value and is passed through untouched.
+// "…Z"; src/lib/dates.ts shows it as the organisation's clock did). Everything else
+// that is a DATE / DATETIME is a business wall-clock value and is passed through
+// untouched. For days (filters, reports, downloads) see orgTime and within in time.js.
 const INSTANT_COLUMNS = {
   audit_logs: ['timestamp'], notifications: ['timestamp'], announcements: ['posted_at'],
   employee_documents: ['uploaded_at'], attendance_delete_requests: ['timestamp', 'decided_at'],
@@ -106,7 +107,7 @@ const cleanRow = (table, data, { deny = [] } = {}) => {
 const rowOut = (table, row) => {
   const cols = TABLES[table];
   if (!cols || !row) return row;
-  const instants = INSTANT_COLUMNS[table] || [];
+  const instants = instantsOf(table);
   for (const k of Object.keys(row)) {
     const meta = cols.get(k);
     if (!meta || row[k] === null) continue;
@@ -117,6 +118,7 @@ const rowOut = (table, row) => {
   }
   return row;
 };
+const instantsOf = (table) => INSTANT_COLUMNS[table] || [];
 const rowsOut = (table, rows) => Array.from(rows, r => rowOut(table, r));
 
 const insertSql = (table, row) => {
@@ -135,4 +137,4 @@ const updateSql = (table, row, id) => {
   };
 };
 
-module.exports = { loadSchema, hasTable, columnsOf, kindOfColumn, cleanRow, rowsOut, insertSql, updateSql };
+module.exports = { loadSchema, hasTable, columnsOf, kindOfColumn, cleanRow, instantsOf, rowsOut, insertSql, updateSql };

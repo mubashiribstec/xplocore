@@ -47,6 +47,8 @@ Errors look like `{ "error": "What is wrong, in plain words", "code"?, "field"?,
 
 - Days are `2026-03-10`, months `2026-03`. Attendance times are the clock of the company,
   `2026-03-10 09:05:00`; other times are UTC with a `Z`.
+  Days in `from` and `to` are days of the company. Downloads (CSV) show all times
+  as the clock of the company did.
 - `PUT` changes only the fields you send. Fields you may not see are left out of answers;
   sending one you may not change is refused or ignored.
 - Creating answers `201 { "success": true, "id": "…", "warning"? }`.

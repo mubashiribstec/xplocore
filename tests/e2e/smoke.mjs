@@ -3,7 +3,7 @@
 // screen or Content-Security-Policy violation.
 //
 //   BASE_URL=http://127.0.0.1:3000 node tests/e2e/smoke.mjs
-//   ONLY=staff,phone …      run only these parts (screens, search, work, settings, staff, phone, look)
+//   ONLY=staff,phone …      run only these parts (screens, search, work, settings, staff, phone, look, abroad)
 //
 // After the first start (password, licence, sample data) the parts run side by side.
 // Needs a fresh database (admin / admin) and LICENSE_SECRET matching the server.
@@ -643,7 +643,22 @@ try {
   check(true, 'so does the Back button, and leaving closes the form');
   await p.context().close();
   };
-  const parts = { screens: screensPart, look: lookPart, search: searchPart, work: workPart, settings: settingsPart, staff: staffPart, phone: phonePart };
+  // ------------------------------------------------------------ a device in another time zone, where it is another day
+  const abroadPart = async () => {
+  // These two are 25 hours apart, so at any time one of them has another day than the company.
+  const dayIn = (timeZone) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date());
+  const timezoneId = ['Pacific/Kiritimati', 'Pacific/Pago_Pago'].find(z => dayIn(z) !== dayIn());
+  const actx = await newContext({ viewport: { width: 1440, height: 900 }, timezoneId });
+  const p = await actx.newPage();
+  watch(p, 'abroad');
+  await signIn(p, 'admin', ADMIN_PW);
+  await p.getByText(HOME).waitFor();
+  await openTab(p, 'attendance');
+  const shown = await p.getByLabel('Day', { exact: true }).inputValue();
+  check(shown === dayIn(), `a device abroad (${dayIn(timezoneId)}) works with the day of the company (${shown})`);
+  await actx.close();
+  };
+  const parts = { abroad: abroadPart, screens: screensPart, look: lookPart, search: searchPart, work: workPart, settings: settingsPart, staff: staffPart, phone: phonePart };
   await Promise.all(Object.entries(parts).filter(([k]) => !ONLY.length || ONLY.includes(k)).map(([k, run]) => run().catch(e => problems.push(`${k} stopped: ${e.message.split('\n').slice(0, 3).join(' ')}`))));
 } catch (e) {
   problems.push(`smoke test stopped: ${e.message.split('\n')[0]}`);

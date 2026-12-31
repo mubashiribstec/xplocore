@@ -5,11 +5,25 @@ import { plural } from './text.ts';
  * and real instants (audit log, notifications…) as ISO strings ending in "Z".
  * Never pass a plain date string to `new Date()` directly: that parses it as
  * UTC and can show the previous day.
+ *
+ * All pages follow the organisation's clock, on every device: use now() and
+ * todayYmd(), not `new Date()`. A Date in here is therefore not a real instant;
+ * its hours and days are what that clock shows.
  */
 
 const pad = (n: number) => n.toString().padStart(2, '0');
 const YMD = /^(\d{4})-(\d{2})-(\d{2})/;
 const NAIVE = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/;
+
+/** The organisation's clock. Null = this device is in that time zone, or nobody has confirmed one yet. */
+let clock: Intl.DateTimeFormat | null = null;
+const onClock = (instant: Date): Date => {
+  if (!clock) return instant;
+  const p: Record<string, number> = {};
+  for (const { type, value } of clock.formatToParts(instant)) p[type] = Number(value);
+  return new Date(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+};
+export const now = (): Date => onClock(new Date());
 
 /** Parse a date or date-time value into a local Date (null when empty/invalid). */
 export const parseDate = (input: Date | string | null | undefined): Date | null => {
@@ -23,11 +37,11 @@ export const parseDate = (input: Date | string | null | undefined): Date | null 
     if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
   }
   const d = new Date(s);                       // ISO with zone -> a real instant
-  return Number.isNaN(d.getTime()) ? null : d;
+  return Number.isNaN(d.getTime()) ? null : onClock(d);
 };
 
 /** Local YYYY-MM-DD for a Date, or the date part of a date string. */
-export const ymdLocal = (input: Date | string | null | undefined = new Date()): string => {
+export const ymdLocal = (input: Date | string | null | undefined = now()): string => {
   if (typeof input === 'string') {
     const s = input.trim();
     // Plain dates and wall-clock date-times: the date part is already right.
@@ -38,18 +52,23 @@ export const ymdLocal = (input: Date | string | null | undefined = new Date()): 
 };
 /** A stored date for a form field. Nothing stored stays empty (ymdLocal() without a value means today). */
 export const toYmd = (input: Date | string | null | undefined): string => (input ? ymdLocal(input) : '');
-export const todayYmd = () => ymdLocal(new Date());
+export const todayYmd = () => ymdLocal(now());
 
-/** Local 'YYYY-MM-DD HH:MM:SS' (what the server stores for wall-clock times). */
-export const datetimeLocal = (input: Date | string = new Date()): string => {
+/** 'YYYY-MM-DD HH:MM:SS' (what the server stores for wall-clock times). */
+export const datetimeLocal = (input: Date | string = now()): string => {
   const d = parseDate(input);
   return d ? `${ymdLocal(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` : '';
 };
 
-/** How dates are written, as chosen under Settings → Region and format. */
+/** How dates are written and which clock they follow, as chosen under Settings → Region and format. */
 let style = { date: 'D MMM YYYY', time: '24', weekStart: 1 };
-export const setDateStyle = (s: { date_format?: string; time_format?: string; week_start?: string | number }) => {
+export const setDateStyle = (s: { date_format?: string; time_format?: string; week_start?: string | number; timezone?: string; timezone_confirmed?: boolean }) => {
   style = { date: s.date_format || 'D MMM YYYY', time: s.time_format || '24', weekStart: Number(s.week_start ?? 1) };
+  clock = null;
+  if (!s.timezone_confirmed || !s.timezone || s.timezone === Intl.DateTimeFormat().resolvedOptions().timeZone) return;
+  try {
+    clock = new Intl.DateTimeFormat('en-US', { timeZone: s.timezone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+  } catch { /* a zone this browser does not know: its own clock */ }
 };
 /** 0 = Sunday … 6 = Saturday. */
 export const weekStart = () => style.weekStart;
@@ -76,10 +95,10 @@ export const formatClock = (hhmm?: string | null, fallback = '—'): string => (
 export const formatAgo = (input: Date | string | null | undefined, fallback = 'never'): string => {
   const d = parseDate(input);
   if (!d) return fallback;
-  const min = Math.round((Date.now() - d.getTime()) / 60000);
+  const min = Math.round((now().getTime() - d.getTime()) / 60000);
   if (min < 1) return 'just now';
   if (min < 60) return `${min} min ago`;
-  const days = daysBetween(d, new Date());
+  const days = daysBetween(d, now());
   if (days === 0) return `today ${formatTime(d)}`;
   if (days === 1) return `yesterday ${formatTime(d)}`;
   return days < 30 ? `${days} days ago` : formatDate(d);
@@ -101,7 +120,7 @@ export const daysBetween = (a: Date | string, b: Date | string): number => {
   return Math.round((y.getTime() - x.getTime()) / 86400000);
 };
 /** 'YYYY-MM' for a date (default: this month). */
-export const monthKey = (input: Date | string = new Date()): string => ymdLocal(input).slice(0, 7);
+export const monthKey = (input: Date | string = now()): string => ymdLocal(input).slice(0, 7);
 export const monthLabel = (ym: string): string => {
   const [y, m] = ym.split('-').map(Number);
   return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });

@@ -1,7 +1,7 @@
 import { GatePassRecord, InventoryItem, Letter, SalaryHistory, StockCheck, StockCheckLine } from '../types.ts';
 import { apiService } from '../api.ts';
 import { html, printDocument, raw } from './html.ts';
-import { formatClock, formatDate, formatDateTime, monthLabel, todayYmd } from './dates.ts';
+import { formatClock, formatDate, formatDateTime, monthLabel, now, todayYmd } from './dates.ts';
 import { labelOf } from './lists.ts';
 import { getSession } from './permissions.ts';
 import { companyName, settingsNow } from './settings.ts';
@@ -24,7 +24,7 @@ const head = () => {
   return html`<div class="head">${raw(s.company_logo ? html`<img src="${new URL(apiService.logoUrl(s.company_logo), window.location.href).href}" alt="">` : '')}<div><div class="co">${companyName()}</div>${raw(lines ? html`<div class="at">${lines}</div>` : '')}</div></div>`;
 };
 const foot = (stamp: boolean) => {
-  const s = settingsNow(), lines = [s.document_footer, stamp && `Printed ${formatDateTime(new Date())}${getSession() ? ` by ${getSession()!.user.full_name}` : ''}`].filter(Boolean).join('\n');
+  const s = settingsNow(), lines = [s.document_footer, stamp && `Printed ${formatDateTime(now())}${getSession() ? ` by ${getSession()!.user.full_name}` : ''}`].filter(Boolean).join('\n');
   return lines ? html`<div class="foot">${lines}</div>` : '';
 };
 /** Print a paper with the company's head and foot. `body` is already escaped HTML. */

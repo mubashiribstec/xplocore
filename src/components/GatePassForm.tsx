@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { GatePassRecord, InventoryItem } from '../types.ts';
-import { todayYmd, toYmd } from '../lib/dates.ts';
+import { datetimeLocal, todayYmd, toYmd } from '../lib/dates.ts';
 import { isActiveAsset } from '../lib/stock.ts';
 import { useLists, useSave } from '../lib/store.tsx';
 import { FormField } from './FieldControl.tsx';
@@ -14,7 +14,7 @@ const GatePassForm: React.FC<Props> = ({ pass, item, onClose, onSaved }) => {
   const { items } = useLists('items');
   const [f, setF] = useState(() => ({
     type: pass?.type || 'OUT', itemId: pass?.itemId || item?.id || '', personName: pass?.personName || item?.assignedTo || '', contact: pass?.contact || '', reason: pass?.reason || '', date: toYmd(pass?.date) || todayYmd(),
-    time: pass ? pass.time || '' : new Date().toTimeString().slice(0, 5), expectedReturn: toYmd(pass?.expectedReturn)
+    time: pass ? pass.time || '' : datetimeLocal().slice(11, 16), expectedReturn: toYmd(pass?.expectedReturn)
   }));
   const [save, busy] = useSave('gate_passes', pass ? 'Saved' : 'Gate pass written');
   const set = (k: keyof typeof f) => (v: any) => setF(p => ({ ...p, [k]: v })), out = f.type === 'OUT';

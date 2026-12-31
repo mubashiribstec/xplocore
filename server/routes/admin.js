@@ -7,7 +7,7 @@ const multer = require('multer');
 const ExcelJS = require('exceljs');
 const config = require('../config');
 const { query, withTx } = require('../db');
-const { rowsOut } = require('../schema');
+const { instantsOf, rowsOut } = require('../schema');
 const { audit } = require('../audit');
 const { toCsv, textOf, parseCsv } = require('../csv');
 const { h, bad, forbidden, notFound, takeTime, writeLimiter } = require('../http');
@@ -20,7 +20,7 @@ const custom = require('../services/custom');
 const { listQuery, shapeRows, createRecord, updateRecord, mayUse, SALARY_FIELDS, PRIVATE_FIELDS } = require('./crud');
 const accounts = require('../services/accounts');
 const importer = require('../services/importer');
-const { orgToday } = require('../time');
+const { orgToday, orgTime, within } = require('../time');
 const backup = require('../backup');
 const { SAFE_USER_COLUMNS } = require('./auth');
 
@@ -49,8 +49,7 @@ const auditWhere = (q, user) => {
   if (q.user) add('a.user_id = ?', String(q.user));
   if (q.action) add('a.action = ?', String(q.action));
   if (q.record) add('a.record_id = ?', String(q.record));
-  if (q.from) add('a.timestamp >= ?', String(q.from));
-  if (q.to) add('a.timestamp <= ?', String(q.to).length === 10 ? `${q.to} 23:59:59` : String(q.to));
+  for (const [sql, value] of within('a.timestamp', q.from, q.to)) add(sql, value);
   for (const w of words(q.search)) {
     const l = `%${w.replace(/[\\%_]/g, c => `\\${c}`)}%`;
     add(`(u.full_name LIKE ? OR a.action LIKE ? OR a.table_name LIKE ? OR a.record_id LIKE ? OR ${inDetails} OR a.ip LIKE ?)`, l, l, l, l, l, l);
@@ -96,6 +95,8 @@ router.get('/:module/export', h(async (req, res, next) => {
       for (const r of rows) Object.assign(r, r.custom);
     }
   }
+  // Spreadsheets understand "2027-01-01 09:05:00", and it is the time people saw on the screen.
+  for (const k of instantsOf(m)) for (const r of rows) if (r[k]) r[k] = orgTime(r[k]);
   await audit(req, 'EXPORT', m, rows.length);
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${m}_export.csv"`);

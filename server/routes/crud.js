@@ -4,14 +4,14 @@ const fs = require('fs');
 const path = require('path');
 const config = require('../config');
 const { query, withTx } = require('../db');
-const { cleanRow, rowsOut, insertSql, updateSql, columnsOf } = require('../schema');
+const { cleanRow, instantsOf, rowsOut, insertSql, updateSql, columnsOf } = require('../schema');
 const { nextId } = require('../ids');
 const { audit, changesOf, snapshot } = require('../audit');
 const { h, bad, forbidden, notFound, conflict, writeLimiter } = require('../http');
 const { MODULES, NATURAL_KEY_TABLES, can, requirePerm } = require('../authz/permissions');
 const { isOn, requireFeature } = require('../authz/features');
 const { personScope, employeeScope, itemScope, isSelf, assertPersonInScope, seesAll } = require('../authz/scope');
-const { orgNow, orgToday } = require('../time');
+const { orgNow, orgToday, within } = require('../time');
 const { searchWhere } = require('../search');
 const accounts = require('../services/accounts');
 const attendance = require('../services/attendance');
@@ -269,8 +269,11 @@ const listQuery = async (m, req) => {
     if (s) add(s.sql, ...s.params);
   }
   const dc = DATE_COLUMN[m];
-  if (dc && q.from) add(`\`${dc}\` >= ?`, String(q.from));
-  if (dc && q.to) add(`\`${dc}\` <= ?`, String(q.to).length === 10 && m === 'movements' ? `${q.to} 23:59:59` : String(q.to));
+  if (instantsOf(m).includes(dc)) for (const [sql, value] of within(`\`${dc}\``, q.from, q.to)) add(sql, value);
+  else {
+    if (dc && q.from) add(`\`${dc}\` >= ?`, String(q.from));
+    if (dc && q.to) add(`\`${dc}\` <= ?`, String(q.to));
+  }
   for (const k of EQUALS) if (q[k] && cols.includes(k)) add(`\`${k}\` = ?`, String(q[k]));
   // One status, or several with commas between them.
   const states = q.status && cols.includes('status') ? String(q.status).split(',').slice(0, 20) : [];

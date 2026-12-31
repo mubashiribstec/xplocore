@@ -7,7 +7,7 @@ const { h, bad, forbidden, notFound } = require('../http');
 const { can, requirePerm } = require('../authz/permissions');
 const { isOn } = require('../authz/features');
 const { personScope, employeeScope, itemScope } = require('../authz/scope');
-const { eachDay, orgToday } = require('../time');
+const { eachDay, orgToday, orgTime, orgDay, dayStart, addDays, daysBetween } = require('../time');
 const { summaryFor } = require('../services/timesheet');
 const leave = require('../services/leave');
 const { valueToday } = require('../services/inventory');
@@ -121,13 +121,14 @@ const REPORTS = {
   loans: {
     title: 'Advances and loans', group: 'Pay', feature: 'loans', perm: 'hr.loans', hint: 'Given in the period, and everything that is still open',
     columns: [text('employee_name', 'Name'), text('department', 'Department'), text('kind', 'Kind'), date('given', 'Given on'), text('status', 'Status'), money('amount', 'Amount'), money('paid_back', 'Paid back'), money('open', 'Open')],
-    rows({ user, from, to, department }) {
-      const s = and(employeeScope(user, 'e'));
-      return query(
-        `SELECT l.employee_name, e.department, IF(l.kind = 'LOAN', 'Loan', 'Advance') AS kind, DATE(COALESCE(l.decided_at, l.created_at)) AS given, CASE l.status WHEN 'ACTIVE' THEN 'Running' WHEN 'PAID' THEN 'Paid back' ELSE 'Written off' END AS status,
+    async rows({ user, from, to, department }) {
+      const s = and(employeeScope(user, 'e')), given = 'COALESCE(l.decided_at, l.created_at)';
+      return Array.from(await query(
+        `SELECT l.employee_name, e.department, IF(l.kind = 'LOAN', 'Loan', 'Advance') AS kind, ${given} AS given, CASE l.status WHEN 'ACTIVE' THEN 'Running' WHEN 'PAID' THEN 'Paid back' ELSE 'Written off' END AS status,
                 l.amount, (SELECT COALESCE(SUM(p.amount), 0) FROM loan_payments p WHERE p.loan_id = l.id) AS paid_back, IF(l.status = 'ACTIVE', l.balance, 0) AS open
            FROM loans l LEFT JOIN employees e ON e.id = l.employee_id
-          WHERE l.status IN ('ACTIVE', 'PAID', 'WRITTEN_OFF') AND (l.status = 'ACTIVE' OR DATE(COALESCE(l.decided_at, l.created_at)) BETWEEN ? AND ?)${department ? ' AND e.department = ?' : ''}${s.sql} ORDER BY l.employee_name, given`, [from, to, ...(department ? [department] : []), ...s.params]);
+          WHERE l.status IN ('ACTIVE', 'PAID', 'WRITTEN_OFF') AND (l.status = 'ACTIVE' OR (${given} >= ? AND ${given} < ?))${department ? ' AND e.department = ?' : ''}${s.sql} ORDER BY l.employee_name, given`,
+        [dayStart(from), dayStart(addDays(to, 1)), ...(department ? [department] : []), ...s.params]), r => ({ ...r, given: orgDay(r.given) }));
     }
   },
   assets: {
@@ -157,11 +158,12 @@ const REPORTS = {
   repairs: {
     title: 'Repairs', group: 'Assets', feature: 'maintenance', perm: ['inv.maintenance', 'inv.view'], hint: 'Tickets opened in the period and what they cost',
     columns: [text('id', 'Ticket'), text('item', 'Asset'), text('itemId', 'Asset tag'), text('issueType', 'Problem'), text('vendor', 'Repaired by'), date('startDate', 'Opened'), date('closed', 'Closed'), num('days', 'Days', false), text('status', 'Status'), { ...money('cost', 'Cost'), perm: 'inv.costs' }],
-    rows({ user, from, to, department }) {
+    async rows({ user, from, to, department }) {
       const s = and(itemScope(user, 'i'));
-      return query(
-        `SELECT m.id, i.name AS item, m.itemId, m.issueType, m.vendor, m.startDate, DATE(m.resolved_at) AS closed, DATEDIFF(COALESCE(DATE(m.resolved_at), ?), m.startDate) AS days, m.status, COALESCE(m.cost, 0) AS cost
-           FROM maintenance_logs m JOIN items i ON i.id = m.itemId WHERE m.startDate BETWEEN ? AND ?${department ? ' AND COALESCE(m.holder_department, i.department) = ?' : ''}${s.sql} ORDER BY m.startDate, m.id`, [orgToday(), from, to, ...(department ? [department] : []), ...s.params]);
+      return Array.from(await query(
+        `SELECT m.id, i.name AS item, m.itemId, m.issueType, m.vendor, m.startDate, m.resolved_at, m.status, COALESCE(m.cost, 0) AS cost
+           FROM maintenance_logs m JOIN items i ON i.id = m.itemId WHERE m.startDate BETWEEN ? AND ?${department ? ' AND COALESCE(m.holder_department, i.department) = ?' : ''}${s.sql} ORDER BY m.startDate, m.id`, [from, to, ...(department ? [department] : []), ...s.params]),
+      ({ resolved_at: at, ...r }) => ({ ...r, closed: orgDay(at), days: daysBetween(r.startDate, orgDay(at) || orgToday()) }));
     }
   },
   disposed: {
@@ -190,7 +192,7 @@ const REPORTS = {
       const i = itemScope(user);
       return rowsOut('movements', await query(
         `SELECT m.date, m.item, m.\`from\`, m.\`to\`, m.status, u.full_name AS by_name, m.note FROM movements m LEFT JOIN users u ON u.id = m.logged_by
-          WHERE m.date >= ? AND m.date < DATE_ADD(?, INTERVAL 1 DAY) ${department ? 'AND m.department = ?' : ''}${i ? ` AND m.item_id IN (SELECT id FROM items WHERE ${i.sql})` : ''} ORDER BY m.date DESC LIMIT 20000`, [from, to, ...(department ? [department] : []), ...(i ? i.params : [])]));
+          WHERE m.date >= ? AND m.date < ? ${department ? 'AND m.department = ?' : ''}${i ? ` AND m.item_id IN (SELECT id FROM items WHERE ${i.sql})` : ''} ORDER BY m.date DESC LIMIT 20000`, [dayStart(from), dayStart(addDays(to, 1)), ...(department ? [department] : []), ...(i ? i.params : [])]));
     }
   }
 };
@@ -219,6 +221,7 @@ router.get('/reports/:id', h(async (req, res) => {
     await audit(req, 'EXPORT', `report:${req.params.id}`, rows.length, `${from}..${to}${department ? ` ${department}` : ''}`);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${req.params.id}_${from}_${to}.csv"`);
+    for (const { key } of columns.filter(c => c.type === 'datetime')) for (const r of rows) r[key] = orgTime(r[key]);
     return res.send(toCsv(rows, columns));
   }
   const totals = Object.fromEntries(columns.filter(c => c.total)

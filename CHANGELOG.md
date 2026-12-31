@@ -35,6 +35,8 @@ programmer. Nothing you entered is lost; the database is upgraded automatically.
 - Name, logo, colour, and light or dark background.
 
 ### Staff, attendance and leave
+- All pages, reports, filters and downloads use the clock of the company, also on a phone or
+  computer that is set to another time zone.
 - Staff window with documents (end dates, reminders), assets, leave, pay, history, letters.
 - Attendance by day, month and list; corrections that staff ask for; breaks, half days,
   overtime, check-in only from the office network, forgotten check-outs.
@@ -70,7 +72,7 @@ programmer. Nothing you entered is lost; the database is upgraded automatically.
 ### For developers
 - `GUIDE.md`, `INSTALL.md`, `docs/DEVELOPER.md` and `docs/API.md` are new. A test compares the
   API page with the program.
-- More than 280 tests and a browser test on every push, with Node 22, 24 and 26, and trials of both
+- More than 290 tests and a browser test on every push, with Node 22, 24 and 26, and trials of both
   installers. All packages are up to date.
 
 ## 2.2.0

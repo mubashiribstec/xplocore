@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import toast from 'react-hot-toast';
 import { PayrollPreview, PayrollRow } from '../types.ts';
 import { apiService } from '../api.ts';
-import { addDaysYmd, formatDate, monthKey, monthLabel, todayYmd } from '../lib/dates.ts';
+import { addDaysYmd, formatDate, monthKey, monthLabel, now, todayYmd } from '../lib/dates.ts';
 import { html, raw } from '../lib/html.ts';
 import { labelOf, optionsOf } from '../lib/lists.ts';
 import { printPaper, printPayslip, slipLines } from '../lib/papers.ts';
@@ -30,7 +30,7 @@ const sums = (r: PayrollRow) => {
 };
 const stateOf = (r: PayrollRow) => (r.paid ? 'PAID' : r.salary_missing || r.net < 0 ? 'STUCK' : 'OPEN');
 /** Up to the 10th, most companies still work on the month before. */
-const startMonth = () => { const t = todayYmd(); return monthKey(Number(t.slice(8)) <= 10 ? new Date(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 2, 1) : new Date()); };
+const startMonth = () => { const t = todayYmd(); return monthKey(Number(t.slice(8)) <= 10 ? new Date(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 2, 1) : now()); };
 const pfName = () => settingsNow().pf_label || 'Provident fund';
 export const printSlip = async (h: NonNullable<PayrollRow['paid']>) => { if (!await printPayslip(h, money)) toast.error('Allow pop-ups to print the payslip'); };
 

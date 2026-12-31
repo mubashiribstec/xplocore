@@ -1,6 +1,6 @@
 // Unit tests for the browser-side helpers that carry the app's correctness rules.
-import { describe, it, expect, beforeEach } from 'vitest';
-import { ymdLocal, parseDate, datetimeLocal, daysBetween, addDaysYmd, monthKey, monthLabel, formatDate } from '../../src/lib/dates.ts';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { ymdLocal, parseDate, datetimeLocal, daysBetween, addDaysYmd, monthKey, monthLabel, formatDate, formatAgo, formatDateTime, setDateStyle, todayYmd } from '../../src/lib/dates.ts';
 import { escapeHtml, html, raw } from '../../src/lib/html.ts';
 import { can, feature, setSession, seesOthers, Session } from '../../src/lib/permissions.ts';
 import { switchOff, switchOn } from '../../src/lib/access.ts';
@@ -37,6 +37,29 @@ describe('dates', () => {
     expect(addDaysYmd('2024-02-28', 1)).toBe('2024-02-29');
     expect(monthKey('2025-03-10')).toBe('2025-03');
     expect(monthLabel('2026-11')).toBe('November 2026');
+  });
+});
+
+describe('the clock of the organisation', () => {
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-31T19:26:00Z')); });
+  afterEach(() => { vi.useRealTimers(); setDateStyle({}); });
+  it('decides what day it is, whatever the device says', () => {
+    setDateStyle({ timezone: 'Pacific/Kiritimati', timezone_confirmed: true });
+    expect([todayYmd(), monthKey(), datetimeLocal()]).toEqual(['2027-01-01', '2027-01', '2027-01-01 09:26:00']);
+    setDateStyle({ timezone: 'Pacific/Pago_Pago', timezone_confirmed: true });
+    expect([todayYmd(), monthKey(), datetimeLocal()]).toEqual(['2026-12-31', '2026-12', '2026-12-31 08:26:00']);
+  });
+  it('shows points in time, and leaves stored days and hours alone', () => {
+    setDateStyle({ timezone: 'Asia/Karachi', timezone_confirmed: true });
+    expect(formatDateTime('2026-12-31T19:26:00Z')).toBe('1 Jan 2027 00:26');
+    expect(formatDateTime('2026-12-31 19:26:00')).toBe('31 Dec 2026 19:26');
+    expect(ymdLocal('2026-12-31')).toBe('2026-12-31');
+    expect([formatAgo('2026-12-31T19:20:00Z'), formatAgo('2026-12-31T17:00:00Z')]).toEqual(['6 min ago', 'yesterday 22:00']);
+  });
+  it('is the one of the device until somebody confirms a time zone, or when the zone is unknown', () => {
+    const device = datetimeLocal();
+    setDateStyle({ timezone: 'Pacific/Kiritimati', timezone_confirmed: false }); expect(datetimeLocal()).toBe(device);
+    setDateStyle({ timezone: 'Mars/Phobos', timezone_confirmed: true }); expect(datetimeLocal()).toBe(device);
   });
 });
 

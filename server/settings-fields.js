@@ -52,7 +52,7 @@ const FIELDS = {
   default_theme: { group: 'look', type: 'choice', options: [['LIGHT', 'Light'], ['DARK', 'Dark'], ['SYSTEM', 'As the computer is set']], default: 'LIGHT', see: 'public', label: 'Background', hint: 'Everyone can choose their own in the menu at the top right' },
 
   // --- Region
-  timezone: { group: 'region', type: 'zone', default: 'UTC', see: 'member', column: true, label: 'Time zone', hint: 'Check-in times and "today" follow this' },
+  timezone: { group: 'region', type: 'zone', default: 'UTC', see: 'member', column: true, label: 'Time zone', hint: 'All times and "today" follow this, on every device' },
   timezone_confirmed: { group: 'region', type: 'bool', default: false, see: 'member', column: true, hidden: true },
   date_format: { group: 'region', type: 'choice', options: [['D MMM YYYY', '31 Dec 2026'], ['DD/MM/YYYY', '31/12/2026'], ['MM/DD/YYYY', '12/31/2026'], ['YYYY-MM-DD', '2026-12-31']], default: 'D MMM YYYY', see: 'member', label: 'Dates look like' },
   time_format: { group: 'region', type: 'choice', options: [['24', '17:30'], ['12', '5:30 PM']], default: '24', see: 'member', label: 'Times look like' },

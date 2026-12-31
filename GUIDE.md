@@ -23,8 +23,8 @@ The **Home** page shows administrators which of these are still open.
 
 1. **Company:** Settings → Company. Name, address and logo are printed on
    payslips, letters and gate passes.
-2. **Time zone and currency:** Settings → Region and format. Check-in times and
-   "today" follow the time zone.
+2. **Time zone and currency:** Settings → Region and format. All times and "today"
+   follow the time zone of the company, also on a phone or computer abroad.
 3. **Departments**, then **Staff**: one by one, or all at once from your Excel list
    (*More → Import*). The file is checked first; nothing is saved before you agree.
 4. **Holidays and shifts:** Lists and fields. Working days and hours of everybody

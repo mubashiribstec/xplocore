@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { THEME_COLORS } from '../types.ts';
+import { now } from '../lib/dates.ts';
 import { settingsNow } from '../lib/settings.ts';
 import { statusText } from '../lib/text.ts';
 
@@ -174,8 +175,8 @@ export const useSorted = <T,>(rows: T[], value: (row: T, key: string) => unknown
 /** A month with arrows. Works in every browser, unlike <input type="month">. */
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const MonthPicker: React.FC<{ value: string; onChange: (ym: string) => void; label?: string; max?: string; ahead?: number }> = ({ value, onChange, label = 'Month', max, ahead = 1 }) => {
-  const [y, m] = value.split('-').map(Number), now = new Date().getFullYear();
-  const years = Array.from(new Set([...Array.from({ length: 7 + ahead }, (_, i) => now - 6 + i), y])).filter(n => !max || n <= Number(max.slice(0, 4))).sort((a, b) => a - b);
+  const [y, m] = value.split('-').map(Number), thisYear = now().getFullYear();
+  const years = Array.from(new Set([...Array.from({ length: 7 + ahead }, (_, i) => thisYear - 6 + i), y])).filter(n => !max || n <= Number(max.slice(0, 4))).sort((a, b) => a - b);
   const set = (year: number, month: number) => { const ym = `${year}-${String(month).padStart(2, '0')}`; onChange(max && ym > max ? max : ym); };
   const move = (n: number) => { const d = new Date(y, m - 1 + n, 1); set(d.getFullYear(), d.getMonth() + 1); };
   const cls = `${inputCls} !w-auto !px-3`;

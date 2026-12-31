@@ -6,7 +6,7 @@ const { can, MODULES } = require('../authz/permissions');
 const { isOn } = require('../authz/features');
 const { employeeScope } = require('../authz/scope');
 const { rowsOut } = require('../schema');
-const { longDate } = require('../time');
+const { longDate, orgDay } = require('../time');
 const { words, like, searchWhere, matchesWords } = require('../search');
 const { listQuery, mayUse } = require('./crud');
 const { reportsFor } = require('./reports');
@@ -18,7 +18,7 @@ const { GROUPS, FIELDS } = require('../settings-fields');
  * To make something else findable, add an entry to TABLES or FOUND.
  */
 const EACH = 6;
-const day = (v) => (v ? longDate(v) : null);
+const day = (v) => (v ? longDate(v) : null), dayOf = (instant) => day(orgDay(instant));
 const ABOUT = { ITEM: 'Needs', PROBLEM: 'Problem with', RETURN: 'Gives back', LOST: 'Cannot find' };
 
 /** Tables with a list of their own. `exact`: columns where the whole text counts as a hit; `last`: shown after the others. */
@@ -28,7 +28,7 @@ const TABLES = {
   items: { label: 'Assets', icon: 'fa-cube', perm: 'inv.view', name: 'name', exact: ['id', 'serial'], last: "status IN ('SOLD', 'SCRAPPED', 'LOST')",
     row: r => ({ to: ['items', r.id], title: r.name, sub: [r.id, r.serial, r.assignedTo || r.location], status: r.status }) },
   requests: { label: 'Staff requests', icon: 'fa-hand', name: null, exact: ['id'], order: 'created_at DESC',
-    row: r => ({ to: ['requests', r.id], title: `${ABOUT[r.kind] || 'Request:'} ${r.item_name || r.category || 'something'}`, sub: [r.person_name, day(r.created_at)], status: r.status }) },
+    row: r => ({ to: ['requests', r.id], title: `${ABOUT[r.kind] || 'Request:'} ${r.item_name || r.category || 'something'}`, sub: [r.person_name, dayOf(r.created_at)], status: r.status }) },
   maintenance_logs: { label: 'Repairs', icon: 'fa-tools', perm: 'inv.maintenance', name: null, exact: ['id'], order: 'startDate DESC', more: ', (SELECT i.name FROM items i WHERE i.id = t.itemId) AS item_name',
     row: r => ({ to: ['maintenance', r.id], title: r.item_name || r.itemId, sub: [r.id, r.description, day(r.startDate)], status: r.status }) },
   gate_passes: { label: 'Gate passes', icon: 'fa-ticket-alt', name: null, exact: ['id'], order: 'date DESC',
@@ -36,8 +36,8 @@ const TABLES = {
   suppliers: { label: 'Suppliers', icon: 'fa-truck-loading', perm: 'sys.suppliers', name: 'name', exact: [], row: r => ({ to: ['suppliers', r.id], title: r.name, sub: [r.contact_person, r.phone] }) },
   licenses: { label: 'Software licences', icon: 'fa-key', name: 'softwareName', exact: [], row: r => ({ to: ['licenses', r.id], title: r.softwareName, sub: [r.supplier, r.expiryDate && `until ${day(r.expiryDate)}`] }) },
   departments: { label: 'Departments', icon: 'fa-building', perm: 'hr.departments', name: 'name', exact: [], row: r => ({ to: ['departments', r.id], title: r.name, sub: [r.manager || r.head] }) },
-  stock_checks: { label: 'Stock checks', icon: 'fa-clipboard-check', name: null, exact: ['id'], order: 'started_at DESC', row: r => ({ to: ['stock-checks', r.id], title: r.title, sub: [day(r.started_at)] }) },
-  announcements: { label: 'Announcements', icon: 'fa-bullhorn', name: null, exact: [], order: 'posted_at DESC', row: r => ({ to: ['announcements', r.id], title: r.title, sub: [day(r.posted_at)] }) }
+  stock_checks: { label: 'Stock checks', icon: 'fa-clipboard-check', name: null, exact: ['id'], order: 'started_at DESC', row: r => ({ to: ['stock-checks', r.id], title: r.title, sub: [dayOf(r.started_at)] }) },
+  announcements: { label: 'Announcements', icon: 'fa-bullhorn', name: null, exact: [], order: 'posted_at DESC', row: r => ({ to: ['announcements', r.id], title: r.title, sub: [dayOf(r.posted_at)] }) }
 };
 const fromTable = (m) => async (user, q) => {
   const t = TABLES[m];

@@ -1,7 +1,7 @@
 'use strict';
 const { bad, forbidden } = require('../http');
 const { isSelf } = require('../authz/scope');
-const { orgToday, monthsBetween } = require('../time');
+const { orgToday, iso, monthsBetween } = require('../time');
 const settings = require('../settings');
 
 /** What a person earns: the salary from month to month, and the allowances and deductions that belong to it. */
@@ -108,7 +108,7 @@ const overview = async (conn, emp) => {
   const { parts, own } = await loadParts(conn, [emp.id]), mine = own.get(emp.id);
   return {
     employee_id: emp.id, name: emp.name, base_salary: Number(emp.base_salary) || 0, last_increment_date: emp.last_increment_date,
-    rates: ((await loadRates(conn, [emp.id])).get(emp.id) || []).map(r => ({ from_month: r.from_month === START ? null : r.from_month, base_salary: Number(r.base_salary), reason: r.reason, created_at: r.created_at })).reverse(),
+    rates: ((await loadRates(conn, [emp.id])).get(emp.id) || []).map(r => ({ from_month: r.from_month === START ? null : r.from_month, base_salary: Number(r.base_salary), reason: r.reason, created_at: iso(r.created_at) })).reverse(),
     parts: parts.map(p => ({ id: p.id, label: p.label, kind: p.kind, method: p.method, default_amount: Number(p.amount) || 0, applies_to: p.applies_to, ...partFor(p, mine) }))
   };
 };

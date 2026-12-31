@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Loan, LoanPayment, PersonRef } from '../types.ts';
 import { apiService } from '../api.ts';
-import { formatDate, monthKey, monthLabel } from '../lib/dates.ts';
+import { formatDate, monthKey, monthLabel, now } from '../lib/dates.ts';
 import { feature, getSession } from '../lib/permissions.ts';
 import { settingsNow } from '../lib/settings.ts';
 import { matchesSearch, plural } from '../lib/text.ts';
@@ -12,7 +12,7 @@ import Modal from './Modal.tsx';
 import { Button, Card, EmptyRow, EmptyState, Field, Menu, MonthPicker, Notice, PageActions, SearchBox, StatusBadge, SubmitButton, TableWrap, Tabs, inputCls, money, usePaged, useSorted } from './ui.tsx';
 
 export const loanName = (l: Pick<Loan, 'kind'>) => (l.kind === 'LOAN' ? 'Loan' : 'Advance');
-const nextMonth = () => { const d = new Date(); return monthKey(new Date(d.getFullYear(), d.getMonth() + 1, 1)); };
+const nextMonth = () => { const d = now(); return monthKey(new Date(d.getFullYear(), d.getMonth() + 1, 1)); };
 /** "in 5 parts, the last one in May 2027" */
 const plan = (amount: number, part: number, start: string): string => {
   if (!(amount > 0)) return '';

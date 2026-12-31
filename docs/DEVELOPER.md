@@ -183,7 +183,7 @@ click really changed.
 | --- | --- | --- |
 | Day | `2026-03-10` | `orgToday()` |
 | Time on the clock of the company | `2026-03-10 09:05:00` | `orgNow()` |
-| Moment in time (log, alerts, movements) | `2026-03-10T09:05:00Z` | `utcNow()`, column listed in `INSTANT_COLUMNS` in `schema.js` |
+| Moment in time (log, alerts, movements) | `2026-03-10T09:05:00Z` | `utcNow()`, column listed in `INSTANT_COLUMNS` in `schema.js`; which day it belongs to: `orgDay()`, `within()` |
 
 In pages use `src/lib/dates.ts`; `new Date('2026-03-10')` is a day off in half of
 the world.

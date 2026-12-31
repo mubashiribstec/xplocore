@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import toast from 'react-hot-toast';
 import { InventoryItem, ItemStatus } from '../types.ts';
 import { AssetAction, apiService } from '../api.ts';
-import { parseDate, todayYmd, ymdLocal } from '../lib/dates.ts';
+import { now, parseDate, todayYmd, ymdLocal } from '../lib/dates.ts';
 import { LABEL_SIZES, LabelSize, printLabels } from '../lib/labels.ts';
 import { optionsOf } from '../lib/lists.ts';
 import { printHandover } from '../lib/papers.ts';
@@ -183,7 +183,7 @@ const RestoreDialog: React.FC<DialogProps> = ({ items, onClose, onDone }) => {
   );
 };
 
-const inMonths = (day: string, n: number) => { const d = parseDate(day) || new Date(); d.setMonth(d.getMonth() + n); return ymdLocal(d); };
+const inMonths = (day: string, n: number) => { const d = parseDate(day) || now(); d.setMonth(d.getMonth() + n); return ymdLocal(d); };
 /** The regular service was done. */
 const ServicedDialog: React.FC<DialogProps> = ({ items, onClose, onDone }) => {
   const every = Number(items[0].service_months) || 0;

@@ -3,6 +3,7 @@ const express = require('express');
 const { query, withTx, pool } = require('../db');
 const settings = require('../settings');
 const { rowsOut } = require('../schema');
+const { iso } = require('../time');
 const accounts = require('../services/accounts');
 const sessions = require('../auth/sessions');
 const { sendMail, isConfigured } = require('../mailer');
@@ -34,7 +35,6 @@ router.get('/users', requirePerm('hr.users'), h(async (req, res) => {
     query('SELECT username FROM login_attempts WHERE locked_until > UTC_TIMESTAMP()')
   ]);
   const locked = new Set(blocked.map(b => b.username));
-  const iso = (v) => (v ? `${String(v).slice(0, 19).replace(' ', 'T')}Z` : null);
   // `beyond`: what this account has and the reader has not. Its sign-in is then out of the reader's hands.
   const beyond = await Promise.all(rows.map(u => (u.id === req.user.id ? null : accounts.accessBeyond(req.user, u))));
   res.json(rowsOut('users', rows).map((u, i) => ({

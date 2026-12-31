@@ -56,7 +56,7 @@ const CHECKS = {
     const { sent, failed, error } = mailer.state, to = ['settings', 'email'];
     if (!mailer.isConfigured()) return { state: 'advice', title: 'E-mail', text: 'Not set up. People get no messages by e-mail and cannot reset a password themselves.', to };
     if (failed && (!sent || failed > sent)) return { state: 'problem', title: 'E-mail', text: `The last message could not be sent: ${error}`, to };
-    return { title: 'E-mail', text: !req ? 'Set up.' : sent ? `Works. Last message ${sent.toISOString().slice(0, 16).replace('T', ' ')} UTC.` : 'Set up. Nothing has been sent since the software was started.' };
+    return { title: 'E-mail', text: !req ? 'Set up.' : sent ? `Works. Last message ${longDate(orgNow(sent))}, ${orgNow(sent).slice(11, 16)}.` : 'Set up. Nothing has been sent since the software was started.' };
   },
   async licence() {
     const l = settings.licenseState(), days = l.expiry ? Math.round((Date.parse(l.expiry) - Date.parse(orgToday())) / DAY) : null, to = ['settings', 'licence'];

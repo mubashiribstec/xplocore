@@ -8,7 +8,7 @@ export default tseslint.config(
   js.configs.recommended,
   {
     // Backend: plain CommonJS on Node.
-    files: ['server/**/*.js', 'generate_license.js'],
+    files: ['server/**/*.js'],
     languageOptions: { sourceType: 'commonjs', globals: globals.node },
     rules: { 'no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' }] }
   },

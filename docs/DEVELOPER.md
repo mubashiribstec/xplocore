@@ -91,6 +91,7 @@ in `h(…)`.
 
 ```
 server/
+  license.js owner-key.txt                    checks licence keys; the public key of the owner
   index.js app.js config.js db.js http.js     start, order of the routes, .env, database, errors and limits
   migrations/  migrate.js  schema.js          tables; types and allowed columns are read from the real tables
   settings-fields.js  settings.js             every setting; its value
@@ -112,7 +113,7 @@ src/
 public/                                       icons, look.js (dark background before the first paint)
 tests/                                        chapter 3
 install.sh install.ps1 update.*               installing, updating, taking over
-generate_license.js                           makes licence keys
+tools/licence-maker.html                      the owner's page that makes licence keys (README.md)
 ```
 
 The first remark in each file says what it is for. The server is CommonJS
@@ -129,7 +130,8 @@ npm run dev          # pages on :5173, passes /api on to :3000
 ```
 
 Sign in as `admin` / `admin`; a new password is asked for. Then
-`node server/cli.js licence --create`.
+`node server/cli.js licence --create`. If `server/owner-key.txt` names a key, that is
+refused: use a licence key from the owner, or empty the file on your computer only.
 
 | Command | |
 | --- | --- |
@@ -147,6 +149,7 @@ Sign in as `admin` / `admin`; a new password is asked for. Then
 | `tests/server/assets.test.js` | life of an asset, requests, stock checks, budgets |
 | `tests/server/backup.test.js`, `search.test.js`, `overview.test.js`, `screens.test.js` | as named |
 | `tests/server/api.test.js`, `audit21.test.js`, `field.test.js` | faults found in earlier versions |
+| `tests/server/licence.test.js` | licence keys, with and without an owner key |
 | `tests/e2e/smoke.mjs` | clicks through the program, checks readability (axe), phones and the dark background |
 
 Found a fault? Write the test first. `helpers.js` gives `boot()`, `mkUser()` and

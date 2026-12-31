@@ -1,0 +1,8 @@
+# Who can make licence keys for this software? See "Licence keys" in README.md.
+#
+# Without a line "key" below, every installation activates itself. With one, only
+# keys made with the matching private key count (tools/licence-maker.html makes both).
+# This is the public half: it can be read by everybody and cannot make keys.
+#
+# key <43 characters>             more than one line is possible
+# old-keys-until 2027-06-30       keys that installations made for themselves count until this day

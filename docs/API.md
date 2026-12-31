@@ -272,7 +272,7 @@ Reports: `attendance`, `leave`, `leave_days`, `staff`, `documents`, `payroll`, `
 | POST | `/settings/logo` | `system.settings` | PNG, JPEG or WebP |
 | DELETE | `/settings/logo` | `system.settings` | |
 | POST | `/smtp/test` | `system.settings` | `{ to }` |
-| POST | `/license/activate` | `system.settings` | `{ license_key }` |
+| POST | `/license/activate` | `system.settings` | `{ license_key }`. 400 says in words what is wrong with the key |
 
 ### Administration
 

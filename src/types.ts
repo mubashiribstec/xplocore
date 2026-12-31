@@ -512,7 +512,8 @@ export interface SystemSettings {
   timezone_confirmed?: boolean;
   /** Computed by the server; the client never decodes the key itself. */
   license_valid?: boolean;
-  license_reason?: string;
+  license_reason?: string | null;
+  license_name?: string | null;
   license_expiry?: string | null;
   system_id?: string;
   [key: string]: any;

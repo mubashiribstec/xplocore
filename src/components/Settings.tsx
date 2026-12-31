@@ -163,7 +163,7 @@ const Settings: React.FC<{ settings: SystemSettings; section: string; onSaved: (
           </Card>
         ) : here.id === 'licence' ? (
           <Card title="Licence" icon="fa-key">
-            <p className="text-sm text-slate-600 mb-5">Valid until <b className="text-slate-800">{formatDate(settings.license_expiry, 'unknown')}</b>. A new key replaces the current one.</p>
+            <p className="text-sm text-slate-600 mb-5">{settings.license_name && <>Issued to <b className="text-slate-800">{settings.license_name}</b>. </>}Valid until <b className="text-slate-800">{formatDate(settings.license_expiry, 'unknown')}</b>. A new key replaces the current one.</p>
             <Activation settings={settings} onActivated={onSaved} />
           </Card>
         ) : (

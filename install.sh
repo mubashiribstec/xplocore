@@ -365,8 +365,7 @@ finish() {
   if [ -s "$TMP/first" ]; then say; grep -E '^(Username|Password):' "$TMP/first" | sed 's/^/  /'; say "  ${DIM}Works once: you choose your own password after signing in.$OFF"; fi
   if [ -n "$SAVED" ]; then say; say "  Everything is still there${OLD_VERSION:+ (before: version $OLD_VERSION)}. A copy of the database from before: $PWD/$SAVED"; fi
   if ! $D exec "$app" node server/cli.js licence > "$TMP/licence" 2>/dev/null; then
-    say; say "  The licence is not active. $(grep -h '^System ID' "$TMP/licence" || true)"
-    say "  Enter the key after signing in. If you hold the LICENSE_SECRET yourself:  $D compose exec app node server/cli.js licence --create"
+    say; sed 's/^/  /' "$TMP/licence"
   fi
   say
   say "  Folder:   $PWD   ${DIM}(.env holds the passwords: keep a copy in a safe place)$OFF"

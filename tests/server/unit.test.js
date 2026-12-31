@@ -5,7 +5,6 @@ import { createRequire } from 'node:module';
 
 process.env.NODE_ENV = 'test';
 const require = createRequire(import.meta.url);
-const { verifyLicense, generateLicense } = require('../../server/license');
 const { can, expand, IMPLIES, MODULES, ALL_PERMISSIONS } = require('../../server/authz/permissions');
 const { personScope, employeeScope, itemScope, isSelf } = require('../../server/authz/scope');
 const time = require('../../server/time');
@@ -21,18 +20,6 @@ const { FIELDS, GROUPS, validate } = require('../../server/settings-fields');
 const { escapeHtml } = require('../../server/http');
 
 const user = (o = {}) => ({ id: 'U-1', employee_id: 'EMP-1', department: 'IT', departments: ['IT'], isAdmin: false, perms: new Set(), scope: 'SELF', assetScope: 'ALL', ...o });
-
-describe('licence', () => {
-  it('accepts a key for this system and rejects everything else', () => {
-    const key = generateLicense('ABC123', '2099-12-31');
-    expect(verifyLicense(key, 'ABC123').valid).toBe(true);
-    expect(verifyLicense(key, 'OTHER').error).toBe('System ID Mismatch');
-    expect(verifyLicense(generateLicense('ABC123', '2000-01-01'), 'ABC123').error).toBe('License Expired');
-    expect(verifyLicense(`${key.split('.')[0]}.${'0'.repeat(64)}`, 'ABC123').error).toBe('Tamper Detected');
-    expect(verifyLicense('', 'ABC123').valid).toBe(false);
-    expect(verifyLicense('garbage', 'ABC123').valid).toBe(false);
-  });
-});
 
 describe('permissions', () => {
   it('checks single, any-of, open and closed rules', () => {

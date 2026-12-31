@@ -71,9 +71,9 @@ const dropLogo = (name) => { if (name) fs.unlink(path.join(LOGO_DIR, path.basena
 // fresh or expired installation.
 const preLicenseRouter = express.Router();
 preLicenseRouter.post('/license/activate', writeLimiter, requirePerm('system.settings'), h(async (req, res) => {
-  const key = String(req.body?.license_key || '').trim();
+  const key = String(req.body?.license_key || '').replace(/\s+/g, '');
   const v = verifyLicense(key, settings.get().system_id);
-  if (!v.valid) throw bad(`Verification failed: ${v.error}`);
+  if (!v.valid) throw bad(v.error);
   await settings.update({ license_key: key, license_expiry: v.payload.expiry });
   await audit(req, 'UPDATE', 'settings', 'license', `expiry ${v.payload.expiry}`);
   res.json({ success: true, settings: settings.adminView() });

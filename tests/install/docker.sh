@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs an installer for real: from scratch, a second time, from another folder,
-# with a new version that does not start, and over an early version.
+# with a new version that does not start, with keys that only the owner can make,
+# and over an early version.
 #   tests/install/docker.sh            install.sh, over version 1.1
 #   tests/install/docker.sh windows    install.ps1 in PowerShell 7, over the very first version
 # Needs Docker, git (with all commits) and Node, no special rights. It leaves nothing behind.
@@ -25,7 +26,7 @@ files() { inside "$1" "ls /x | grep -c '$2'" || true; }
 
 say() { printf '\n== %s\n' "$*"; }
 is()  { [ "$2" = "$3" ] || { printf '%s: got [%s], wanted [%s]\n' "$1" "$2" "$3"; exit 1; }; echo "  ok  $1"; }
-copy() { mkdir -p "$T/$1"; (cd "$root"; git ls-files -co --exclude-standard | while read -r f; do [ ! -e "$f" ] || printf '%s\n' "$f"; done | tar -T - -cf -) | tar -xf - -C "$T/$1"; }
+copy() { mkdir -p "$T/$1"; (cd "$root"; git ls-files -co --exclude-standard | while read -r f; do [ ! -e "$f" ] || printf '%s\n' "$f"; done | tar -T - -cf -) | tar -xf - -C "$T/$1"; : > "$T/$1/server/owner-key.txt"; }
 run() { (cd "$T/$1"; if [ "$kind" = windows ]; then pwsh -NoProfile -File ./install.ps1 -Yes; else ./install.sh --yes; fi) > "$T/out" 2>&1; }
 B=http://127.0.0.1:3000
 json() { node -p "const d = JSON.parse(require('fs').readFileSync(0)); $1"; }
@@ -74,6 +75,17 @@ module.exports = { version: 999, name: 'broken on purpose', async up(conn) { awa
 J
 if run xplotest-broken; then echo 'it should have failed'; exit 1; fi
 wait_for; is 'the previous version runs again, with its records' "$(kitchen)" Kitchen
+
+say 'When only the owner makes licence keys'
+owner() { node -e "const c = require('crypto'), fs = require('fs'), [file, sid] = process.argv.slice(1); $1" "$T/owner.pem" "${2:-}"; }
+copy xplotest-owner
+owner "const k = c.generateKeyPairSync('ed25519'); fs.writeFileSync(file, k.privateKey.export({ type: 'pkcs8', format: 'pem' })); console.log('key ' + k.publicKey.export({ format: 'jwk' }).x)" > "$T/xplotest-owner/server/owner-key.txt"
+run xplotest-owner
+is 'the licence it made for itself does not count any more' "$(get /departments "$(login Harbour#12345)" | json d.code)" LICENSE_REQUIRED
+is 'the installer says what to do' "$(grep -c 'Send the System ID to your vendor' "$T/out")" 1
+is 'it cannot make another one' "$(docker exec xplocore-app node server/cli.js licence --create > /dev/null 2>&1; echo $?)" 1
+docker exec xplocore-app node server/cli.js licence "$(owner "const d = 'XPC1.' + Buffer.from(JSON.stringify({ sid, expiry: '2099-12-31' })).toString('base64url'); console.log(d + '.' + c.sign(null, Buffer.from(d), fs.readFileSync(file)).toString('base64url'))" "$(sed -n 's/^ *System ID: *//p' "$T/out")")" > /dev/null
+is 'with a key from the owner everything is there again' "$(kitchen)" Kitchen
 
 say 'Over an early version'
 clean; old=e55909d; [ "$kind" != windows ] || old=c67d9e3

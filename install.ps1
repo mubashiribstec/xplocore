@@ -316,7 +316,7 @@ param([switch]$Check, [switch]$Update, [switch]$Yes, [int]$Port, [string]$Domain
     $port = Val 'APP_PORT'; $n = $port -replace '^.*:', ''; $name = Val 'DOMAIN'
     $first = if (-not $Old) { Dock exec $app node server/cli.js password admin | Where-Object { $_ -match '^(Username|Password):' } }
     $licence = Dock exec $app node server/cli.js licence
-    if (-not (Worked) -and (Val 'LICENSE_SECRET').StartsWith('own-')) { $licence = Dock exec $app node server/cli.js licence --create }
+    if (-not (Worked) -and (Val 'LICENSE_SECRET').StartsWith('own-')) { $null = Dock exec $app node server/cli.js licence --create; $licence = Dock exec $app node server/cli.js licence }
     $active = Worked
     $address = if ($name) { "https://$name" } else { "http://localhost:$n" }
 
@@ -331,8 +331,7 @@ param([switch]$Check, [switch]$Update, [switch]$Yes, [int]$Port, [string]$Domain
     if ($first) { Say; $first | ForEach-Object { Say "  $_" }; Say '  Works once: you choose your own password after signing in.' }
     if ($Saved) { Say; Say "  Everything is still there$(if ($OldVersion) { " (before: version $OldVersion)" }). A copy of the database from before: $Saved" }
     if (-not $active) {
-      Say; Say "  The licence is not active. $($licence | Where-Object { $_ -match '^System ID' })"
-      Say '  Enter the key after signing in. If you hold the LICENSE_SECRET yourself:  docker compose exec app node server/cli.js licence --create'
+      Say; $licence | ForEach-Object { Say "  $_" }
     }
     Say
     Say "  Folder:   $folder   (.env holds the passwords: keep a copy in a safe place)"

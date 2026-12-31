@@ -70,14 +70,37 @@ More in [docs/DEVELOPER.md](./docs/DEVELOPER.md).
 
 ## Licence keys
 
-An installation made by the installer activates itself. If you give the software
-to customers and want to issue the keys yourself, set `LICENSE_SECRET` in their
-`.env` before the first start, and make a key for the **System ID** they see on
-the activation page:
+As delivered, an installation activates itself. If you give the software to
+customers and want to decide who may use it, make an **owner key**: from then on
+only licence keys that you made count. The program holds the public half of it,
+which can check your keys but cannot make any.
 
-```bash
-LICENSE_SECRET=<the same value> node generate_license.js <SYSTEM_ID> [YYYY-MM-DD | years]
-```
+**Once:**
 
-Whoever can read `LICENSE_SECRET` can make keys, so this protects against
-mistakes, not against a customer who runs the server alone.
+1. Open `tools/licence-maker.html` with a double click. It is a page that works
+   without internet and sends nothing.
+2. Choose a password and click **Make my key file**. The file
+   `xplocore-owner-key.json` lands in your downloads. Keep it and the password safe,
+   with a copy somewhere else, and never put it on GitHub or give it to a customer:
+   whoever has both can make licences.
+3. The page now shows a short text. Add it at the end of `server/owner-key.txt` in
+   your repository (on GitHub: open the file, click the pencil, **Commit changes**).
+   This text is not secret.
+
+**For each customer:** they send you the System ID from their activation page. Open
+the licence maker with your key file, enter System ID, name and end date, and send
+back the key. It fits only that installation. For more time, make a new key.
+
+**Installations that exist already** get the change with their next update. The key
+they made for themselves counts until the day in `old-keys-until`; administrators see
+it under **Settings → Licence** and on the health page. Your own installation needs a
+key from you too.
+
+If the key file is lost or stolen, make a new one and add its line. As long as both
+lines are there, both count; remove the old line when all customers have new keys.
+
+What this cannot do: the program runs on the customer's own computer and its code can
+be read, so somebody who can program could remove the check. A signature stops
+self-made keys, not a changed program, and earlier versions still activate themselves.
+Put the terms of use into your contract. A private repository helps too, but the
+one-line install and the updates need a public one.

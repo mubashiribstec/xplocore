@@ -8,6 +8,8 @@ backups
 before-update
 old-program-*
 tests
+tools
+xplocore-owner-key*
 *.md
 .env
 .env.*

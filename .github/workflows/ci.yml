@@ -84,6 +84,7 @@ jobs:
       - run: npm install --no-save playwright && npx playwright install --with-deps chromium
       - name: Start the server and run the test
         run: |
+          : > server/owner-key.txt      # so that it can activate itself
           node server/index.js > /tmp/server.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:3000/health && break; sleep 1; done
           npm run test:e2e || { tail -50 /tmp/server.log; exit 1; }

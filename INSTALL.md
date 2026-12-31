@@ -152,8 +152,8 @@ docker compose exec app node server/cli.js restore xplocore-20261231-020000-dail
    there: this keeps the mail password and two-step sign-in working. Without it the
    mail password must be typed in again, and two-step sign-in be set up again.
 3. Sign in, go to Settings → Backup and storage, and restore the backup.
-4. The licence belongs to an installation. If it was created by the installer,
-   the new one has its own; otherwise ask your vendor for a key for the new System ID.
+4. The licence belongs to an installation. If yours activates itself, the new one has
+   done so already; otherwise ask your vendor for a key for the new System ID.
 
 ## Help from the command line
 
@@ -213,7 +213,7 @@ The installer writes it. Changes take effect with `docker compose up -d`.
 | Name | |
 | --- | --- |
 | `JWT_SECRET` | Protects signed-in devices. Another value signs everybody out |
-| `LICENSE_SECRET` | Licence keys, the mail password and two-step sign-in depend on it. Never change it |
+| `LICENSE_SECRET` | Encrypts the mail password and two-step sign-in, and signs the licence of an installation that activates itself. Never change it |
 | `DB_PASSWORD`, `DB_ROOT_PASSWORD` | Passwords of the database |
 | `DB_NAME`, `DB_USER` | `smartstock` and `inventory_user`, the names from the first version |
 | `DB_HOST`, `DB_PORT` | Only without Docker |

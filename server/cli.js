@@ -17,8 +17,8 @@ const HELP = `XploCore, commands:
   restore <file> --yes       replace all data with a backup (a name from the list, or a path)
   licence                    show the System ID and the state of the licence
   licence <key>              activate with a key
-  licence --create [date]    activate with a key made with the LICENSE_SECRET of this
-                             installation, without an end or until a date (YYYY-MM-DD)
+  licence --create [date]    let this installation activate itself, without an end or until a
+                             date (YYYY-MM-DD). Not if the software has an owner who makes the keys
 `;
 const fs = require('fs');
 const path = require('path');
@@ -79,19 +79,22 @@ const COMMANDS = {
     say(`Restored ${n} records. What was there before: ${r.saved}\nEverybody has to sign in again.`);
   },
   async licence([key, until]) {
-    const settings = require('./settings'), { generateLicense, verifyLicense } = require('./license'), id = settings.get().system_id;
+    const settings = require('./settings'), { createOwnKey, verifyLicense, selfActivation } = require('./license'), id = settings.get().system_id;
     if (key === '--create') {
+      if (!selfActivation()) return stop(`This software only accepts keys from its vendor. Ask for one for the System ID ${id}.`);
       if (until && !/^\d{4}-\d\d-\d\d$/.test(until)) return stop('The date must look like 2027-12-31');
-      key = generateLicense(id, until || '2099-12-31');
+      key = createOwnKey(id, until || '2099-12-31');
     }
     if (key) {
       const v = verifyLicense(key, id);
-      if (!v.valid) return stop(`This key does not fit this installation: ${v.error}`);
+      if (!v.valid) return stop(v.error);
       await settings.update({ license_key: key, license_expiry: v.payload.expiry });
     }
     const l = settings.licenseState();
-    say(`System ID:  ${id}\nLicence:    ${l.valid ? `active until ${l.expiry}` : `not active (${l.reason})`}`);
-    if (!l.valid) process.exitCode = 2;
+    say(`System ID:  ${id}\nLicence:    ${l.valid ? `active until ${l.expiry}${l.name ? `, issued to ${l.name}` : ''}` : `not active. ${l.reason || ''}`}`);
+    if (l.valid) return;
+    say(selfActivation() ? 'To activate it here:  docker compose exec app node server/cli.js licence --create' : 'Send the System ID to your vendor, and enter the key you receive after signing in.');
+    process.exitCode = 2;
   }
 };
 COMMANDS.license = COMMANDS.licence;

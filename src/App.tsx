@@ -88,7 +88,7 @@ const App: React.FC = () => {
       <Gate settings={settings} wide title="Set up two-step sign-in" intro="Your company requires a second step when you sign in."><TwoFactorSetup onDone={start} />{signOutLink}</Gate>
     );
     if (!settings.license_valid) return (
-      <Gate settings={settings} wide title="Software activation" intro={settings.license_reason && settings.license_reason !== 'Unlicensed' ? `There is a problem with the licence: ${settings.license_reason}.` : 'This installation is not activated yet.'}>
+      <Gate settings={settings} wide title="Software activation" intro={settings.license_reason || 'This installation is not activated yet.'}>
         <Activation settings={settings} onActivated={() => start()} />{signOutLink}
       </Gate>
     );

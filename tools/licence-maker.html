@@ -1,0 +1,180 @@
+<!doctype html>
+<!--
+  For the owner of XploCore: makes the owner key and licence keys (README.md, "Licence keys").
+  Open it with a double click. Everything happens on this computer: the page loads and sends nothing.
+  Key format and check: server/license.js.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'">
+<title>XploCore licence maker</title>
+<style>
+  :root { --ink: #1e293b; --soft: #475569; --line: #cbd5e1; --accent: #4f46e5; --bad: #be123c; --good: #047857; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f1f5f9; color: var(--ink); font: 16px/1.5 "Inter", "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 42rem; margin: 0 auto; padding: 2.5rem 1rem 4rem; }
+  h1 { font-size: 1.6rem; margin: 0 0 .25rem; } h2 { font-size: 1.1rem; margin: 0 0 .75rem; }
+  p { margin: .25rem 0 1rem; color: var(--soft); }
+  section { background: #fff; border: 1px solid #e2e8f0; border-radius: 1rem; padding: 1.5rem; margin-top: 1.25rem; }
+  label { display: block; font-weight: 600; font-size: .9rem; margin: 0 0 1rem; }
+  label small { display: block; font-weight: 400; color: var(--soft); }
+  input, textarea { display: block; width: 100%; margin-top: .35rem; padding: .65rem .8rem; border: 1px solid var(--line); border-radius: .6rem; background: #fff; color: inherit; font: inherit; font-weight: 400; }
+  textarea { font: .85rem/1.5 ui-monospace, Consolas, monospace; resize: vertical; }
+  :is(input, textarea, button, summary):focus-visible { outline: 3px solid #a5b4fc; outline-offset: 1px; }
+  button { font: inherit; font-weight: 600; padding: .6rem 1.1rem; border-radius: .6rem; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+  button.plain { background: #fff; color: var(--accent); border-color: var(--line); } button:disabled { opacity: .6; cursor: default; }
+  .row { display: flex; flex-wrap: wrap; gap: .5rem; margin: -.4rem 0 1.1rem; } .row button { padding: .3rem .75rem; font-size: .875rem; }
+  .two { display: grid; gap: 0 1rem; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
+  summary { cursor: pointer; font-weight: 600; color: var(--accent); } details[open] summary { margin-bottom: 1rem; }
+  code { background: #f1f5f9; padding: .1rem .35rem; border-radius: .3rem; font-size: .9em; }
+  ol { margin: 0 0 1rem; padding-left: 1.25rem; color: var(--soft); }
+  #message:not(:empty) { margin: 1rem 0 0; } #message { font-weight: 600; color: var(--good); } #message.bad { color: var(--bad); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Licence maker</h1>
+  <p>For the owner of XploCore. Works without internet: nothing leaves this computer.</p>
+  <div id="message" role="status" aria-live="polite"></div>
+
+  <div id="closed">
+    <section>
+      <h2>Open your key file</h2>
+      <form id="open">
+        <label>Key file <small>xplocore-owner-key.json, the file you saved when you made your key</small><input type="file" id="file" accept=".json,application/json" required></label>
+        <label>Its password<input type="password" id="password" required autocomplete="off"></label>
+        <button>Open</button>
+      </form>
+    </section>
+    <section>
+      <h2>No key file yet?</h2>
+      <p>Make it once. It is what makes your licence keys genuine, so whoever has the file and the password can make licences too.</p>
+      <form id="create">
+        <div class="two">
+          <label>New password <small>12 characters or more</small><input type="password" id="new1" minlength="12" required autocomplete="new-password"></label>
+          <label>The same again <small>It cannot be recovered</small><input type="password" id="new2" minlength="12" required autocomplete="new-password"></label>
+        </div>
+        <button>Make my key file</button>
+      </form>
+    </section>
+  </div>
+
+  <div id="opened" hidden>
+    <section>
+      <h2>New licence</h2>
+      <form id="licence">
+        <div class="two">
+          <label>System ID <small>The customer sees it on the activation page</small><input id="sid" required maxlength="100" autocomplete="off" spellcheck="false"></label>
+          <label>Customer <small>Shown in their settings</small><input id="name" required maxlength="100" autocomplete="off"></label>
+        </div>
+        <label>Valid until<input type="date" id="expiry" required></label>
+        <div class="row" id="spans">
+          <button type="button" class="plain" data-months="1">1 month</button><button type="button" class="plain" data-months="12">1 year</button>
+          <button type="button" class="plain" data-months="36">3 years</button><button type="button" class="plain" data-day="2099-12-31">No end</button>
+        </div>
+        <button>Make the licence key</button>
+      </form>
+    </section>
+    <section id="result" hidden>
+      <h2 id="for"></h2>
+      <label>Licence key <small>Send this to the customer. It works only on the installation with that System ID.</small><textarea id="key" rows="5" readonly></textarea></label>
+      <button type="button" class="plain" data-copy="key">Copy</button>
+    </section>
+    <section>
+      <details id="program">
+        <summary>Put your key into the program (once)</summary>
+        <p>Until this is done, every installation activates itself. Afterwards only keys made here count.</p>
+        <label>Keys that installations made for themselves count until <small>Send your customers new keys before this day. New installations need one of yours at once.</small><input type="date" id="until"></label>
+        <label>Text for the program <small>Not secret: it can check your keys, but not make any</small><textarea id="public" rows="3" readonly></textarea></label>
+        <ol>
+          <li>Open the file <code>server/owner-key.txt</code> of the program on GitHub and click the pencil.</li>
+          <li>Add this text at the end and save (“Commit changes”).</li>
+          <li>Every installation gets it with its next update.</li>
+        </ol>
+        <button type="button" class="plain" data-copy="public">Copy</button>
+      </details>
+    </section>
+  </div>
+</main>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id), subtle = globalThis.crypto?.subtle, utf8 = new TextEncoder();
+const FORMAT = 'XPC1', ROUNDS = 600000;
+let owner = null;                                                        // { key, public } while the file is open; never stored
+
+const b64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64 = (text) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const inMonths = (n) => { const d = new Date(), day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + n); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return ymd(d); };
+const long = (day) => new Date(`${day}T12:00:00`).toLocaleDateString('en-GB', { dateStyle: 'long' });
+const tell = (text, bad = false) => { $('message').textContent = text; $('message').className = bad ? 'bad' : ''; if (text) $('message').scrollIntoView({ block: 'nearest' }); };
+
+/** Runs a form: one click at a time, and a problem is said in words. */
+const on = (id, work) => $(id).addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const button = e.target.querySelector('button:not([type])');
+  button.disabled = true; tell('');
+  try { await work(); } catch (x) { tell(x.message, true); } finally { button.disabled = false; }
+});
+
+const lock = async (password, salt) => subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: ROUNDS },
+  await subtle.importKey('raw', utf8.encode(password.normalize('NFKC')), 'PBKDF2', false, ['deriveKey']), { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+
+const opened = async (d, x) => {
+  owner = { public: x, key: await subtle.importKey('jwk', { kty: 'OKP', crv: 'Ed25519', d, x }, { name: 'Ed25519' }, false, ['sign']) };
+  $('closed').hidden = true; $('opened').hidden = false;
+  $('expiry').min = $('until').min = ymd(new Date());
+  $('expiry').value = inMonths(12); $('until').value = inMonths(3);
+  forProgram();
+};
+const forProgram = () => { $('public').value = `key ${owner.public}\n${$('until').value ? `old-keys-until ${$('until').value}\n` : ''}`; };
+$('until').addEventListener('input', forProgram);
+
+on('create', async () => {
+  if ($('new1').value !== $('new2').value) throw new Error('The two passwords are not the same.');
+  const pair = await subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']).catch(() => { throw new Error('This browser is too old for this. Update it, or use the current Chrome, Edge, Firefox or Safari.'); });
+  const { d, x } = await subtle.exportKey('jwk', pair.privateKey), salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const secret = await subtle.encrypt({ name: 'AES-GCM', iv }, await lock($('new1').value, salt), utf8.encode(d));
+  const file = { what: 'Owner key for XploCore licences. Keep it secret, and keep a copy.', public: x, salt: b64(salt), iv: b64(iv), secret: b64(secret) };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([`${JSON.stringify(file, null, 2)}\n`], { type: 'application/json' })); a.download = 'xplocore-owner-key.json'; a.click();
+  await opened(d, x);
+  $('program').open = true;
+  tell('Your key file was saved with your downloads: xplocore-owner-key.json. Put a copy in a safe place, for example on a USB stick.');
+});
+
+on('open', async () => {
+  let file;
+  try { file = JSON.parse(await $('file').files[0].text()); if (!file.secret || !file.public) throw 0; } catch { throw new Error('This is not a key file. Its name is usually xplocore-owner-key.json.'); }
+  const d = await lock($('password').value, unb64(file.salt)).then(k => subtle.decrypt({ name: 'AES-GCM', iv: unb64(file.iv) }, k, unb64(file.secret))).catch(() => { throw new Error('The password does not fit this file.'); });
+  await opened(new TextDecoder().decode(d), file.public);
+});
+
+$('spans').addEventListener('click', (e) => { const { months, day } = e.target.dataset; if (months || day) $('expiry').value = day || inMonths(Number(months)); });
+
+on('licence', async () => {
+  const sid = $('sid').value.trim().toUpperCase(), name = $('name').value.trim(), expiry = $('expiry').value;
+  if (!sid || !name) throw new Error('System ID and customer are needed.');
+  const data = `${FORMAT}.${b64(utf8.encode(JSON.stringify({ sid, name, expiry, made: ymd(new Date()) })))}`;
+  $('key').value = `${data}.${b64(await subtle.sign('Ed25519', owner.key, utf8.encode(data)))}`;
+  $('for').textContent = `${name}, until ${long(expiry)}`;
+  $('result').hidden = false; $('result').scrollIntoView({ block: 'center' });
+});
+$('licence').addEventListener('input', () => { $('result').hidden = true; });          // so that an earlier key is not sent by mistake
+$('spans').addEventListener('click', () => { $('result').hidden = true; });
+
+document.addEventListener('click', async (e) => {
+  const from = e.target.dataset?.copy && $(e.target.dataset.copy);
+  if (!from) return;
+  from.select();
+  try { await navigator.clipboard.writeText(from.value); } catch { document.execCommand('copy'); }
+  e.target.textContent = 'Copied'; setTimeout(() => { e.target.textContent = 'Copy'; }, 2000);
+});
+if (!subtle) tell('This browser cannot do this from a file. Use the current Chrome, Edge, Firefox or Safari.', true);
+</script>
+</body>
+</html>

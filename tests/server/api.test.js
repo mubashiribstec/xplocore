@@ -16,7 +16,8 @@ const { pool, query } = require('../../server/db');
 const { init } = require('../../server/index');
 const { buildApp } = require('../../server/app');
 const settings = require('../../server/settings');
-const { generateLicense } = require('../../server/license');
+const { createOwnKey, owner } = require('../../server/license');
+Object.assign(owner, { keys: [], oldUntil: null });                        // whatever server/owner-key.txt says
 const { orgToday, addDays } = require('../../server/time');
 
 let app;
@@ -101,7 +102,7 @@ describeDb('first run: forced password change and licence', () => {
     expect(r.body.code).toBe('LICENSE_REQUIRED');
     const bad = await api('post', '/license/activate', 'admin').send({ license_key: 'abc.def' });
     expect(bad.status).toBe(400);
-    const key = generateLicense(settings.get().system_id, '2099-12-31');
+    const key = createOwnKey(settings.get().system_id, '2099-12-31');
     const ok = await api('post', '/license/activate', 'admin').send({ license_key: key });
     expect(ok.status).toBe(200);
     expect((await api('get', '/items', 'admin')).status).toBe(200);

@@ -3,17 +3,19 @@
 // screen or Content-Security-Policy violation.
 //
 //   BASE_URL=http://127.0.0.1:3000 node tests/e2e/smoke.mjs
-//   ONLY=staff,phone …      run only these parts (screens, search, work, settings, staff, phone, look, abroad)
+//   ONLY=staff,phone …      run only these parts (screens, search, work, settings, staff, phone, look, abroad, licence)
 //
 // After the first start (password, licence, sample data) the parts run side by side.
-// Needs a fresh database (admin / admin) and LICENSE_SECRET matching the server.
+// Needs a fresh database (admin / admin), the LICENSE_SECRET of the server, and no
+// key in server/owner-key.txt: the installation activates itself.
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
-const { generateLicense } = require('../../server/license.js');
+const keys = require('../../server/license.js');
 const totp = require('../../server/auth/totp.js');
 
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000';
@@ -28,7 +30,7 @@ const check = (cond, msg) => { if (!cond) { problems.push(msg); console.log(`  �
 const ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
 
 // Refused on purpose: a wrong password. Questions the test itself asks carry their own header.
-const PROVOKED = /^(400 POST \/users\/change-password|401 POST \/login)$/;
+const PROVOKED = /^(400 POST \/users\/change-password|400 POST \/license\/activate|401 POST \/login)$/;
 const watch = (page, who) => {
   track(page);
   page.on('response', r => {
@@ -123,7 +125,10 @@ try {
   await page.getByRole('heading', { name: 'Software activation' }).waitFor();
   await a11y(page, 'activation');
   const systemId = (await page.locator('.select-all').first().innerText()).trim();
-  await page.getByLabel('Activation key').fill(generateLicense(systemId, '2099-12-31'));
+  await page.getByLabel('Activation key').fill('XPC1.abc');
+  await page.getByRole('button', { name: 'Activate' }).click();
+  await page.getByText('This key is not genuine').waitFor();
+  await page.getByLabel('Activation key').fill(keys.createOwnKey(systemId, '2099-12-31'));
   await page.getByRole('button', { name: 'Activate' }).click();
   await page.getByText(HOME).waitFor({ timeout: 10000 });
   check(true, 'signed in, password changed, licence active');
@@ -658,7 +663,38 @@ try {
   check(shown === dayIn(), `a device abroad (${dayIn(timezoneId)}) works with the day of the company (${shown})`);
   await actx.close();
   };
-  const parts = { abroad: abroadPart, screens: screensPart, look: lookPart, search: searchPart, work: workPart, settings: settingsPart, staff: staffPart, phone: phonePart };
+  // ------------------------------------------------------------ the page that makes licence keys, opened as a file
+  const licencePart = async () => {
+  const lctx = await newContext({ viewport: { width: 1100, height: 900 }, deviceScaleFactor: 2, acceptDownloads: true }), url = pathToFileURL(path.resolve('tools/licence-maker.html')).href;
+  const p = await lctx.newPage(), secret = 'a long password', customer = 'Çelik & Sons';
+  watch(p, 'licence maker');
+  p.on('request', r => { if (!/^(file|blob|data):/.test(r.url())) problems.push(`[licence maker] asked for ${r.url()}`); });
+  await p.goto(url); await a11y(p, 'licence maker'); await shot(p, 'licence-maker-start');
+  await p.getByLabel('New password').fill(secret); await p.getByLabel('The same again').fill('something else');
+  await p.getByRole('button', { name: 'Make my key file' }).click(); await p.getByText('not the same').waitFor();
+  await p.getByLabel('The same again').fill(secret);
+  const [file] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Make my key file' }).click()]);
+  const saved = await file.path(), forProgram = await p.locator('#public').inputValue(), kept = fs.readFileSync(saved, 'utf8');
+  check(file.suggestedFilename() === 'xplocore-owner-key.json' && !/"d"/.test(kept), 'the owner key is saved, locked with the password');
+  await a11y(p, 'licence maker, for the program');
+  // The next day: open the file again and make a licence.
+  await p.goto(url); await p.getByLabel('Key file').setInputFiles({ name: 'xplocore-owner-key.json', mimeType: 'application/json', buffer: Buffer.from(kept) });
+  await p.getByLabel('Its password').fill('not the password'); await p.getByRole('button', { name: 'Open' }).click(); await p.getByText('does not fit').waitFor();
+  await p.getByLabel('Its password').fill(secret); await p.getByRole('button', { name: 'Open' }).click();
+  await p.locator('#sid').fill(' 12ab34cd '); await p.locator('#name').fill(customer); await p.locator('#expiry').fill('2098-03-05');
+  await p.getByRole('button', { name: 'Make the licence key' }).click();
+  await p.getByRole('heading', { name: `${customer}, until 5 March 2098` }).waitFor();
+  await a11y(p, 'licence made'); await shot(p, 'licence-maker');
+  const key = await p.locator('#key').inputValue();
+  keys.owner.keys = keys.readOwner(forProgram).keys;
+  const v = keys.verifyLicense(key, '12AB34CD');
+  check(v.valid && v.payload.name === customer && v.payload.expiry === '2098-03-05', `the program accepts the licence made there ${v.error || ''}`);
+  check(!keys.verifyLicense(key, '12AB34CE').valid, 'but not on another installation');
+  await p.getByRole('button', { name: 'No end' }).click();
+  check(await p.locator('#expiry').inputValue() === '2099-12-31' && await p.locator('#result').isHidden(), 'after a change the earlier key is gone');
+  await lctx.close();
+  };
+  const parts = { licence: licencePart, abroad: abroadPart, screens: screensPart, look: lookPart, search: searchPart, work: workPart, settings: settingsPart, staff: staffPart, phone: phonePart };
   await Promise.all(Object.entries(parts).filter(([k]) => !ONLY.length || ONLY.includes(k)).map(([k, run]) => run().catch(e => problems.push(`${k} stopped: ${e.message.split('\n').slice(0, 3).join(' ')}`))));
 } catch (e) {
   problems.push(`smoke test stopped: ${e.message.split('\n')[0]}`);

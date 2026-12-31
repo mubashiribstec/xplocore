@@ -21,6 +21,8 @@ failed-update.log
 .env
 .env.replaced-*
 .env.local
+# Makes licence keys: never belongs here
+xplocore-owner-key*
 
 # Editor directories and files
 .vscode/*

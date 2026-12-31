@@ -1,5 +1,6 @@
 // Shared boot code for the API suites. Each suite starts from an empty database.
 import { createRequire } from 'node:module';
+import crypto from 'node:crypto';
 import request from 'supertest';
 
 export const HAS_DB = !!process.env.TEST_DB_HOST;
@@ -42,18 +43,25 @@ export const makeDb = async () => {
   await c.query(`CREATE DATABASE IF NOT EXISTS \`${name}\``).catch(() => {});
   await c.end();
 };
+/** Somebody who can make licence keys: `sign(payload)` does what tools/licence-maker.html does; `publicKey` is what the program gets to know. */
+export const vendor = () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const sign = (payload) => { const data = `XPC1.${Buffer.from(JSON.stringify(payload)).toString('base64url')}`; return `${data}.${crypto.sign(null, Buffer.from(data), privateKey).toString('base64url')}`; };
+  return { sign, publicKey, line: `key ${publicKey.export({ format: 'jwk' }).x}` };
+};
 /** Empty database -> migrated, licensed, administrator signed in with PW. */
 export const boot = async () => {
   await makeDb();
   const { query } = require('../../server/db');
-  const { generateLicense } = require('../../server/license');
+  const licence = require('../../server/license');
+  Object.assign(licence.owner, { keys: [], oldUntil: null });              // whatever server/owner-key.txt says
   for (const { t } of await query('SELECT TABLE_NAME AS t FROM information_schema.tables WHERE table_schema = DATABASE()')) await query(`DROP TABLE \`${t}\``);
   await require('../../server/index').init();
   const settings = require('../../server/settings');
   app = require('../../server/app').buildApp();
   await login('admin', 'admin', 'admin');
   await api('post', '/users/change-password', 'admin').send({ currentPassword: 'admin', newPassword: PW });
-  await api('post', '/license/activate', 'admin').send({ license_key: generateLicense(settings.get().system_id, '2099-12-31') });
+  await api('post', '/license/activate', 'admin').send({ license_key: licence.createOwnKey(settings.get().system_id, '2099-12-31') });
   return { query, settings };
 };
 /** First Monday on or after a day of the year such as '03-01': always ahead, never more than the 400 days leave may be asked for. */

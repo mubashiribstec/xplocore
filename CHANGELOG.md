@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.1.0
+
+### Safer licence keys
+- The owner of the software can now make licence keys that nobody else can make. They are
+  signed with a private key that stays with the owner; the program only holds the public
+  half, which checks keys. Before, every installation contained the secret that makes them.
+- **Licence maker**: a page for the owner (`tools/licence-maker.html`) that opens with a
+  double click and works without internet. It replaces `generate_license.js`. How to
+  switch over: README, "Licence keys".
+- Nothing changes until an owner key is put into the program: until then installations go
+  on activating themselves. Afterwards the keys they made count until a day the owner sets.
+- Settings show who the licence was issued to, and a key that is refused says why.
+- A licence counts until its last day is over in the company's own time zone as well.
+
 ## 3.0.0
 
 The largest update so far: new screens, new rules and far more control without a

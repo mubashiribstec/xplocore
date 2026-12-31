@@ -15,7 +15,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 COPY server ./server
-COPY generate_license.js docker-entrypoint.sh ./
+COPY docker-entrypoint.sh ./
 COPY --from=build /app/dist ./dist
 # sed: a copy made on Windows can have Windows line ends, and then it would not start.
 RUN sed -i 's/\r$//' docker-entrypoint.sh && chmod +x docker-entrypoint.sh && mkdir -p uploads backups && chown node:node uploads backups

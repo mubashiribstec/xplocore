@@ -5,7 +5,7 @@ const { seal, unseal, isSealed } = require('./secret');
 const { FIELDS, addFeatureSwitches } = require('./settings-fields');
 
 const isBool = (k) => FIELDS[k]?.type === 'bool';
-let cache = null, loaded = false;
+let cache = null, loaded = false, saves = 0;
 const defaults = () => {
   addFeatureSwitches(require('./authz/features').FEATURES);
   return { id: 'GLOBAL', system_id: null, license_key: null, license_expiry: null, ...Object.fromEntries(Object.entries(FIELDS).map(([k, f]) => [k, f.default])) };
@@ -13,8 +13,9 @@ const defaults = () => {
 
 const parseOptions = (text) => { try { return JSON.parse(text || '{}') || {}; } catch (_) { return {}; } };
 
+/** Runs at the start and every few seconds, because the command line (server/cli.js) changes settings as well. */
 const load = async () => {
-  const next = defaults();
+  const next = defaults(), before = saves;
   const row = (await query("SELECT * FROM settings WHERE id = 'GLOBAL'"))[0];
   if (row) {
     const { options, ...columns } = row;
@@ -24,7 +25,7 @@ const load = async () => {
     if (row.smtp_password && !isSealed(row.smtp_password)) await query("UPDATE settings SET smtp_password = ? WHERE id = 'GLOBAL'", [seal(row.smtp_password)]);
     next.smtp_password = unseal(row.smtp_password);
   }
-  cache = next;
+  if (before === saves) cache = next;                 // else somebody saved while we were reading: what is here is newer
   loaded = true;
   return cache;
 };
@@ -70,10 +71,18 @@ const update = async (patch) => {
     const cols = Object.keys(set);
     await conn.query(`UPDATE settings SET ${cols.map(k => `\`${k}\` = ?`).join(', ')} WHERE id = 'GLOBAL'`, cols.map(k => set[k]));
   });
+  saves++;
   cache = { ...get(), ...Object.fromEntries(keys.map(k => [k, patch[k]])) };
   return cache;
 };
 /** Name to print on papers. */
 const companyName = () => get().company_name || get().software_name || 'XploCore';
 
-module.exports = { load, get, isLoaded, update, licenseState, brandingView, memberView, adminView, companyName, REDACTED };
+/** Is it active? The key can also come from the command line, so look again before saying no (at most once a second). */
+let looked = 0;
+const licensed = async () => {
+  if (loaded && !licenseState().valid && Date.now() - looked > 1000) { looked = Date.now(); await load(); }
+  return licenseState().valid;
+};
+
+module.exports = { load, get, isLoaded, update, licenseState, licensed, brandingView, memberView, adminView, companyName, REDACTED };

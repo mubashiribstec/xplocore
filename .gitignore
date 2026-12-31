@@ -15,7 +15,11 @@ dist-ssr
 # Uploaded files (local dev only — docker uses a named volume)
 uploads/
 backups/
+before-update/
+old-program-*/
+failed-update.log
 .env
+.env.replaced-*
 .env.local
 
 # Editor directories and files

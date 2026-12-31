@@ -27,6 +27,11 @@ const crypto = require('crypto');
 const say = (...a) => process.stdout.write(`${a.join(' ')}\n`);
 const stop = (msg) => { process.stderr.write(`${msg}\n`); process.exitCode = 1; };
 const size = (n) => require('./services/health').bytes(n);
+/** As root (docker compose exec, sudo) work as the account that owns the data: the server must be able to read what is written here. */
+const asOwner = () => {
+  const owner = process.getuid?.() === 0 && fs.statSync(require('./config').UPLOAD_DIR, { throwIfNoEntry: false });
+  if (owner && owner.uid) { process.setgroups([]); process.setgid(owner.gid); process.setuid(owner.uid); }
+};
 
 const COMMANDS = {
   async status() {
@@ -71,7 +76,7 @@ const COMMANDS = {
     const r = await restore(file);
     const n = Object.values(r.restored).reduce((a, b) => a + b, 0);
     await require('./audit').logAudit('SYSTEM', 'RESTORE', 'backup', path.basename(file), `${n} records; before that a backup was made: ${r.saved}`);
-    say(`Restored ${n} records. What was there before: ${r.saved}\nIf the software is running, start it again so that it reads the new settings.`);
+    say(`Restored ${n} records. What was there before: ${r.saved}\nEverybody has to sign in again.`);
   },
   async licence([key, until]) {
     const settings = require('./settings'), { generateLicense, verifyLicense } = require('./license'), id = settings.get().system_id;
@@ -94,6 +99,7 @@ COMMANDS.license = COMMANDS.licence;
 const main = async () => {
   const [name, ...args] = process.argv.slice(2), run = COMMANDS[name];
   if (!run) { say(HELP); if (name) process.exitCode = 1; return; }
+  asOwner();
   await require('./index').init();
   await run(args);
 };

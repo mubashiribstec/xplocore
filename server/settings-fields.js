@@ -130,7 +130,7 @@ const FIELDS = {
 
   // --- Security
   password_min_length: { group: 'security', type: 'number', int: true, min: 8, max: 64, default: 8, unit: 'characters', see: 'public', label: 'Shortest password' },
-  password_rule: { group: 'security', type: 'choice', options: [['ANY', 'Any characters'], ['MIXED', 'Letters and numbers'], ['STRONG', 'Capital, small letter, number and symbol']], default: 'MIXED', see: 'public', label: 'Passwords must contain' },
+  password_rule: { group: 'security', type: 'choice', options: [['ANY', 'Any characters'], ['MIXED', 'Letters and numbers'], ['STRONG', 'Capital, small letter, number and symbol']], default: 'MIXED', see: 'public', label: 'Passwords must contain', hint: 'Whose password does not fit the rules chooses a new one at the next sign-in' },
   password_expiry_days: { group: 'security', type: 'number', int: true, min: 0, max: 3650, default: 0, unit: 'days', see: 'admin', label: 'New password needed every', hint: '0 = never' },
   two_factor: { group: 'security', type: 'choice', options: [['OPTIONAL', 'Up to each person'], ['ADMINS', 'Required for administrators'], ['MANAGERS', 'Required for everyone who sees data of others'], ['ALL', 'Required for everyone']], default: 'OPTIONAL', see: 'member', label: 'Two-step sign-in', hint: 'A code from a phone app in addition to the password' },
   lockout_attempts: { group: 'security', type: 'number', int: true, min: 0, max: 100, default: 10, unit: 'wrong passwords', see: 'admin', label: 'Block an account after', hint: '0 = never' },

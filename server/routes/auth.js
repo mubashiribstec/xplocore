@@ -111,7 +111,10 @@ publicRouter.post('/login', loginIpLimiter, loginLimiter, h(async (req, res) => 
     if (!(await checkSecondStep(user, code))) await fail('That code is not right. Wait for the next one and try again.', 'wrong second step');
   }
   await clearFailures(key);
-  await query('UPDATE users SET last_login_at = UTC_TIMESTAMP() WHERE id = ?', [user.id]);
+  // A password from before the present rules (or the "admin" of an old installation) has to be changed.
+  let weak = 0;
+  try { accounts.validatePassword(password, user.username); } catch (_) { weak = 1; }
+  await query('UPDATE users SET last_login_at = UTC_TIMESTAMP(), force_password_change = IF(?, 1, force_password_change) WHERE id = ?', [weak, user.id]);
   bumpUserCache(user.id);
   const session = await sessions.create(req, user.id, remember === true);
   sessions.setCookie(req, res, session);

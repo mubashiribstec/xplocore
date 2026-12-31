@@ -60,6 +60,7 @@ const startJobs = () => {
   const run = () => !backup.isRestoring() && runDaily().catch(e => console.error('[jobs]', e.message)).then(dailyBackup).catch(e => console.error('[backup]', e.message));
   run();
   setInterval(run, 60 * 60 * 1000).unref();
+  setInterval(() => settings.load().catch(() => {}), 10 * 1000).unref();
 };
 
 module.exports = { startJobs, runDaily, dailyBackup };

@@ -110,6 +110,15 @@ d('signing in', () => {
     await set({ two_factor: 'OPTIONAL' });
     await send('post', '/two-factor/disable', 'admin', { password: PW }, 200);
   });
+  it('whoever still has a password that breaks the rules has to change it at the next sign-in', async () => {
+    const saved = (await query('SELECT password FROM users WHERE id = ?', [ids.omar]))[0].password;
+    await query("UPDATE users SET password = 'admin', force_password_change = 0 WHERE id = ?", [ids.omar]);      // plain text, as version 1 stored it
+    const r = await api('post', '/login').send({ username: 'omar', password: 'admin', token: true });
+    expect(r.status).toBe(200);
+    const home = await api('get', '/home').set('Authorization', `Bearer ${r.body.token}`);
+    expect([home.status, home.body.code]).toEqual([403, 'PASSWORD_CHANGE_REQUIRED']);
+    await query('UPDATE users SET password = ?, force_password_change = 0 WHERE id = ?', [saved, ids.omar]);
+  });
   it('password rules come from the settings', async () => {
     const change = (newPassword) => api('post', '/users/change-password', 'omar').send({ currentPassword: PW, newPassword });
     await set({ password_rule: 'STRONG', password_min_length: 10 });

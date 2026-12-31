@@ -19,7 +19,8 @@ const { isOn } = require('../authz/features');
 // GET /settings is public: the sign-in page needs the branding. Everything else
 // is only returned to signed-in callers, and the mail and licence details only
 // to those who maintain the settings.
-const getSettings = (req, res) => {
+const getSettings = async (req, res) => {
+  await settings.licensed();
   if (!req.user) return res.json(settings.brandingView());
   res.json(can(req.user, 'system.settings') ? settings.adminView() : settings.memberView());
 };

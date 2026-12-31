@@ -290,14 +290,14 @@ router.delete('/backups/:name', writeLimiter, onlyAdmin('Only an administrator c
   res.json({ success: true });
 }));
 
-const restoreFrom = async (req, res, file, name) => {
+const restoreFrom = async (req, file, name) => {
   await checkPassword(req);
   const { restored, saved } = await backup.restore(file);
   await audit(req, 'RESTORE', 'backup', name, `${Object.values(restored).reduce((a, b) => a + b, 0)} records; before that a backup was made: ${saved}`);
-  res.json({ success: true, restored, saved });
+  return { success: true, restored, saved };
 };
 const mayRestore = onlyAdmin('Only an administrator can restore a backup');
-router.post('/backups/:name/restore', writeLimiter, mayRestore, h(async (req, res) => restoreFrom(req, res, await backup.fileOf(req.params.name), req.params.name)));
+router.post('/backups/:name/restore', writeLimiter, mayRestore, h(async (req, res) => res.json(await restoreFrom(req, await backup.fileOf(req.params.name), req.params.name))));
 // A file from another computer. It is only read once we know an administrator is sending it.
 const uploadBackup = multer({
   storage: multer.diskStorage({
@@ -308,7 +308,9 @@ const uploadBackup = multer({
 });
 router.post('/restore', writeLimiter, mayRestore, uploadBackup.single('file'), h(async (req, res) => {
   if (!req.file) throw bad('Choose a backup file');
-  try { await restoreFrom(req, res, req.file.path, String(req.file.originalname).slice(0, 80)); } finally { fs.rm(req.file.path, { force: true }, () => {}); }
+  let done;
+  try { done = await restoreFrom(req, req.file.path, String(req.file.originalname).slice(0, 80)); } finally { await fs.promises.rm(req.file.path, { force: true }); }
+  res.json(done);
 }));
 
 // ------------------------------------------------------------------ factory reset

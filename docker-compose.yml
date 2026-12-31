@@ -1,6 +1,5 @@
-# XploCore — production stack.
-# Copy .env.example to .env and fill in the secrets first; compose refuses to
-# start without them.
+# XploCore. ./install.sh sets everything up, including the .env file with the
+# passwords; compose refuses to start without them.
 services:
   db:
     image: mariadb:lts
@@ -26,6 +25,7 @@ services:
 
   app:
     build: .
+    image: xplocore:latest
     container_name: xplocore-app
     restart: unless-stopped
     init: true
@@ -43,11 +43,31 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN:-}
       TRUST_PROXY: ${TRUST_PROXY:-}
       UPLOAD_DIR: /app/uploads
+      BACKUP_DIR: /app/backups
     volumes:
       - uploads_data:/app/uploads
+      # On the disk of this computer, so that they can be copied somewhere else.
+      - ./backups:/app/backups:z
     depends_on:
       db:
         condition: service_healthy
+
+  # https with a certificate that is fetched and renewed by itself. Started when
+  # .env has COMPOSE_PROFILES=https and DOMAIN; ./install.sh --domain sets both.
+  https:
+    image: caddy:2-alpine
+    container_name: xplocore-https
+    profiles: ["https"]
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to app:3000
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data
+    depends_on:
+      - app
 
   # Optional database browser. Not started by default:
   #   docker compose --profile tools up -d phpmyadmin
@@ -68,3 +88,4 @@ services:
 volumes:
   mariadb_data:
   uploads_data:
+  caddy_data:

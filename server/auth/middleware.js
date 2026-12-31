@@ -111,9 +111,9 @@ const requireSafeAccount = (req, _res, next) => {
   next();
 };
 
-const licenseGuard = (_req, _res, next) => {
+const licenseGuard = async (_req, _res, next) => {
   if (!settings.isLoaded()) return next(new HttpError(503, 'System initializing'));
-  if (!settings.licenseState().valid) return next(new HttpError(403, 'License Required', { code: 'LICENSE_REQUIRED' }));
+  if (!(await settings.licensed())) return next(new HttpError(403, 'License Required', { code: 'LICENSE_REQUIRED' }));
   next();
 };
 

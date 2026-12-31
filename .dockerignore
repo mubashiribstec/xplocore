@@ -5,6 +5,8 @@ node_modules
 dist
 uploads
 backups
+before-update
+old-program-*
 tests
 *.md
 .env
@@ -12,5 +14,7 @@ tests
 !.env.example
 docker-compose.yml
 Dockerfile
+install.*
+update.sh
 *.log
 docs

@@ -97,7 +97,7 @@ const checkIn = async (conn, user, body, ip) => {
   const leave = (await conn.query(`SELECT id FROM leave_requests WHERE ${w.sql} AND status = 'APPROVED' AND COALESCE(half_day, 0) = 0 AND start_date <= ? AND end_date >= ?`, [...w.params, date, date]))[0];
   if (leave) {
     await notifyAll(conn, await decidersFor(conn, 'hr.leaves.approve', person, user.id), {
-      sender: user.full_name, type: 'LEAVE', event: 'attendance', message: `${person.name} checked in on ${longDate(date)} although leave is approved for that day. Change or cancel the leave if it should not count.`
+      sender: user.full_name, type: 'LEAVE', event: 'attendance', link: 'leaves', message: `${person.name} checked in on ${longDate(date)} although leave is approved for that day. Change or cancel the leave if it should not count.`
     });
   }
   return { id, date, check_in: now, status: row.status, on_leave: !!leave };
@@ -227,7 +227,7 @@ const requestChange = async (conn, user, body) => {
   }));
   await conn.query(q.sql, q.params);
   await notifyAll(conn, await decidersFor(conn, 'hr.attendance.manage', person, user.id), {
-    sender: user.full_name, type: 'ATTENDANCE', event: 'attendance',
+    sender: user.full_name, type: 'ATTENDANCE', event: 'attendance', link: 'attendance',
     message: `${user.full_name} asks to ${KINDS[kind]} the attendance of ${longDate(date)}${kind === 'REMOVE' ? '' : ` (${clock(times.check_in)} to ${clock(times.check_out)})`}. Reason: ${reason.slice(0, 200)}`
   });
   return { id };
@@ -267,7 +267,7 @@ const decideChange = async (conn, user, id, status, note) => {
   await conn.query('UPDATE attendance_delete_requests SET status = ?, decided_by = ?, decided_at = UTC_TIMESTAMP(), decision_note = ? WHERE id = ?', [status, user.id, why, id]);
   if (r.user_id && r.user_id !== user.id) {
     await notify(conn, r.user_id, {
-      sender: user.full_name, type: 'ATTENDANCE', event: 'attendance',
+      sender: user.full_name, type: 'ATTENDANCE', event: 'attendance', link: 'attendance',
       message: `Your request to ${KINDS[kind]} the attendance${date ? ` of ${longDate(date)}` : ''} was ${status.toLowerCase()}.${why ? ` ${why}` : ''}`
     });
   }
@@ -293,7 +293,7 @@ const closeForgotten = async (conn, remindOnce) => {
     }
     if (r.user_id && await remindOnce(conn, `out:${r.id}`)) {
       await notify(conn, r.user_id, {
-        type: 'ATTENDANCE', event: 'attendance',
+        type: 'ATTENDANCE', event: 'attendance', link: 'attendance',
         message: `You did not check out on ${longDate(date)}.${mayClose ? ` The entry was closed at ${end.slice(11, 16)}.` : ''} If the time is not right, ask for a correction under Attendance.`
       });
     }

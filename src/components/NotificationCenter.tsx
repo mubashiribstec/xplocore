@@ -1,167 +1,83 @@
-
-import React, { useState, useEffect, useRef } from 'react';
-import { confirmDialog } from './Confirm.tsx';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Notification } from '../types.ts';
 import { apiService } from '../api.ts';
+import { formatAgo, formatDateTime } from '../lib/dates.ts';
+import { matchesSearch } from '../lib/text.ts';
+import { TAB_BY_ID, mayOpen } from '../nav.ts';
+import { confirmDialog } from './Confirm.tsx';
+import { Button, Card, EmptyState, IconButton, Menu, PageActions, SearchBox, Tabs, usePaged } from './ui.tsx';
 
+const ICONS: Record<string, string> = {
+  LEAVE: 'fa-calendar-alt', ATTENDANCE: 'fa-user-clock', PAYROLL: 'fa-receipt', LOAN: 'fa-hand-holding-dollar', REQUEST: 'fa-hand', ANNOUNCEMENT: 'fa-bullhorn',
+  DOCUMENT: 'fa-file-lines', PROBATION: 'fa-user-check', ASSET: 'fa-cube'
+};
+const news = (list: Notification[]) => window.dispatchEvent(new CustomEvent('xplocore:notifications-loaded', { detail: { unread: list.filter(n => !n.is_read).length } }));
+
+/** Everything the software told this person. An alert opens the page it is about. */
 const NotificationCenter: React.FC = () => {
-  const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [busy, setBusy] = useState(false);
-  const knownIds = useRef<Set<number>>(new Set());
-
-  const fetchNotifications = async (silent = false) => {
-    if (!silent) setBusy(true);
+  const [list, setList] = useState<Notification[] | null>(null);
+  const [show, setShow] = useState<'NEW' | 'ALL' | null>(null), [search, setSearch] = useState('');
+  const known = useRef<Set<number> | null>(null);
+  const load = useCallback(async (quiet = false) => {
     try {
       const data = await apiService.getNotifications();
-      setNotifications(data);
-      // Toast for newly-arrived notifications (only after first load).
-      if (knownIds.current.size > 0) {
-        const fresh = data.filter(n => !knownIds.current.has(n.id) && !n.is_read);
-        fresh.forEach(n => toast(n.message, { icon: '🔔' }));
-      }
-      knownIds.current = new Set(data.map(n => n.id));
-      // Broadcast unread count so the sidebar badge can update without its
-      // own duplicate poll.
-      window.dispatchEvent(new CustomEvent('xplocore:notifications-loaded', {
-        detail: { unread: data.filter(n => !n.is_read).length }
-      }));
-    } catch (e: any) {
-      if (!silent) toast.error(e.message || 'Failed to load notifications');
-    } finally {
-      if (!silent) setBusy(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchNotifications();
-    const id = setInterval(() => fetchNotifications(true), 60_000);
-    return () => clearInterval(id);
+      if (known.current) data.filter(n => !known.current!.has(n.id) && !n.is_read).forEach(n => toast(n.message, { icon: '🔔' }));
+      known.current = new Set(data.map(n => n.id));
+      setList(data); news(data);
+    } catch (e: any) { if (!quiet) toast.error(e.message || 'Could not load the alerts'); }
   }, []);
+  useEffect(() => { load(); const id = setInterval(() => load(true), 60_000); return () => clearInterval(id); }, [load]);
 
-  const unread = notifications.filter(n => !n.is_read);
-
-  const markAllRead = async () => {
-    if (unread.length === 0) return;
-    try {
-      await apiService.markNotificationsAsRead(unread.map(n => n.id));
-      toast.success(`Marked ${unread.length} as read`);
-      fetchNotifications();
-    } catch (e: any) {
-      toast.error(e.message || 'Mark-all-read failed');
-    }
+  const unread = list?.filter(n => !n.is_read) || [], view = show ?? (unread.length ? 'NEW' : 'ALL');
+  const paged = usePaged((list || []).filter(n => (view === 'ALL' || !n.is_read) && matchesSearch(search, [n.message, n.sender_name])), 25);
+  const read = async (ids: number[]) => {
+    const next = (list || []).map(n => (ids.includes(n.id) ? { ...n, is_read: true } : n));
+    if (view === 'NEW') setShow('NEW');                                   // stay on the tab the person is reading
+    setList(next); news(next);
+    try { await apiService.markNotificationsAsRead(ids); } catch (e: any) { toast.error(e.message); load(); }
   };
-
-  const markOneRead = async (id: number) => {
-    try {
-      await apiService.markNotificationsAsRead([id]);
-      fetchNotifications();
-    } catch (e: any) { toast.error(e.message || 'Could not mark as read'); }
+  const clear = async () => {
+    const n = (list || []).length - unread.length;
+    if (!n || !await confirmDialog({ title: `Delete ${n} read alert${n === 1 ? '' : 's'}?`, tone: 'danger', confirmLabel: 'Delete' })) return;
+    try { await apiService.clearReadNotifications(); toast.success('Deleted'); load(); } catch (e: any) { toast.error(e.message); }
   };
-
-  const clearRead = async () => {
-    const readCount = notifications.length - unread.length;
-    if (readCount === 0) { toast('Nothing to clear'); return; }
-    if (!await confirmDialog({ title: `Delete ${readCount} read notification${readCount === 1 ? '' : 's'}?`, tone: 'danger', confirmLabel: 'Delete' })) return;
-    try {
-      await apiService.clearReadNotifications();
-      toast.success('Read notifications cleared');
-      fetchNotifications();
-    } catch (e: any) {
-      toast.error(e.message || 'Clear failed');
-    }
-  };
-
-  const getIcon = (type: string) => {
-    switch (type) {
-      case 'ATTENDANCE': return 'fa-clock text-primary-500';
-      case 'LEAVE':      return 'fa-calendar-alt text-emerald-700';
-      case 'REQUEST':    return 'fa-clipboard-list text-amber-700';
-      default:           return 'fa-info-circle text-slate-500';
-    }
-  };
+  const target = (n: Notification) => { const tab = (n.link || '').split('/')[0]; return n.link && mayOpen(TAB_BY_ID[tab]) ? n.link : null; };
 
   return (
-    <div className="space-y-6 animate-fadeIn">
-      <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div className="flex items-center gap-6">
-          <div className="w-11 h-11 bg-rose-50 rounded-2xl flex items-center justify-center text-rose-700 text-lg border border-rose-100">
-            <i className="fas fa-bell"></i>
-          </div>
-          <div>
-            <h3 className="text-xl font-bold text-slate-800 poppins">
-              Notification Center {unread.length > 0 && <span className="text-rose-700">({unread.length})</span>}
-            </h3>
-            <p className="text-slate-600 text-sm">Real-time alerts for your team and organizational changes</p>
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button type="button"
-            onClick={() => fetchNotifications()}
-            disabled={busy}
-            className="px-4 py-2.5 bg-slate-50 text-slate-600 rounded-xl text-sm font-bold hover:bg-slate-100 transition border border-slate-200 disabled:opacity-50"
-          >
-            <i className="fas fa-sync-alt mr-2"></i> Refresh
-          </button>
-          <button type="button"
-            onClick={markAllRead}
-            disabled={unread.length === 0}
-            className="px-4 py-2.5 bg-primary-600 text-white rounded-xl text-sm font-bold hover:bg-primary-700 transition disabled:opacity-40"
-          >
-            <i className="fas fa-check-double mr-2"></i> Mark all read
-          </button>
-          <button type="button"
-            onClick={clearRead}
-            className="px-4 py-2.5 bg-rose-50 text-rose-700 rounded-xl text-sm font-bold hover:bg-rose-100 transition border border-rose-100"
-          >
-            <i className="fas fa-broom mr-2"></i> Clear read
-          </button>
-        </div>
+    <div className="space-y-5 max-w-4xl">
+      <PageActions>
+        <Button tone="secondary" icon="fa-check-double" disabled={!unread.length} onClick={() => read(unread.map(n => n.id))}>Mark all as read</Button>
+        <Menu label="More" items={[{ label: 'Delete the read ones', icon: 'fa-trash', tone: 'danger', onClick: clear }]} />
+      </PageActions>
+      <div className="flex flex-wrap items-center gap-3">
+        <Tabs<'NEW' | 'ALL'> label="Which alerts" value={view} onChange={setShow} options={[{ value: 'NEW', label: 'New', count: unread.length }, { value: 'ALL', label: 'All' }]} />
+        {(list?.length || 0) > 10 && <SearchBox value={search} onChange={setSearch} label="Find an alert" />}
       </div>
-
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-        <div className="p-6 border-b border-slate-100">
-           <h4 className="text-xs font-bold text-slate-500">Recent Activity Feed</h4>
-        </div>
-        <div className="divide-y divide-slate-50">
-          {notifications.length > 0 ? (
-            notifications.map(notif => (
-              <div key={notif.id} className={`p-6 flex items-start gap-4 transition hover:bg-slate-50 ${!notif.is_read ? 'bg-primary-50/20' : ''}`}>
-                <div className="w-10 h-10 rounded-xl bg-white border border-slate-100 shadow-sm flex items-center justify-center text-sm">
-                  <i className={`fas ${getIcon(notif.type)}`}></i>
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between mb-1">
-                    <p className="text-xs font-bold text-slate-800">{notif.sender_name || 'System'}</p>
-                    <p className="text-xs text-slate-600 text-sm">{new Date(notif.timestamp).toLocaleString()}</p>
-                  </div>
-                  <p className="text-sm text-slate-600 leading-relaxed">{notif.message}</p>
-                  <div className="mt-2 flex items-center gap-2">
-                    <span className="px-2 py-0.5 bg-slate-100 rounded text-xs font-bold text-slate-500">{notif.type}</span>
-                    {!notif.is_read && (
-                      <button type="button" onClick={() => markOneRead(notif.id)} className="text-xs font-bold text-primary-600 hover:underline">
-                        Mark read
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            ))
-          ) : (
-            <div className="py-20 text-center flex flex-col items-center gap-4">
-              <div className="w-14 h-14 bg-slate-50 rounded-full flex items-center justify-center text-slate-200 text-3xl">
-                <i className="fas fa-check-double"></i>
-              </div>
-              <div>
-                <p className="text-sm font-bold text-slate-500">All caught up!</p>
-                <p className="text-xs text-slate-500">No new alerts found in your activity feed.</p>
-              </div>
-            </div>
+      <Card flush>
+        {!list ? <p className="py-10 text-center text-slate-500"><i className="fas fa-spinner animate-spin text-2xl" aria-label="Loading"></i></p>
+          : !paged.rows.length ? <EmptyState icon="fa-bell" title={search ? 'Nothing found' : view === 'NEW' ? 'Nothing new' : 'No alerts yet'} hint={search ? undefined : 'Requests, decisions and reminders appear here.'} />
+          : (
+            <ul className="divide-y divide-slate-100">
+              {paged.rows.map(n => {
+                const to = target(n), [first, ...rest] = n.message.split('\n');
+                const text = <><span className={`block text-sm break-words ${n.is_read ? 'text-slate-600' : 'font-semibold text-slate-800'}`}>{first}</span>{rest.length > 0 && <span className="block mt-1 text-sm text-slate-600 whitespace-pre-line break-words">{rest.join('\n')}</span>}</>;
+                return (
+                  <li key={n.id} className="px-4 sm:px-5 py-4 flex items-start gap-4">
+                    <span className={`w-10 h-10 shrink-0 rounded-xl flex items-center justify-center ${n.is_read ? 'bg-slate-100 text-slate-500' : 'bg-primary-50 text-primary-700'}`}><i className={`fas ${ICONS[n.type] || 'fa-circle-info'}`} aria-hidden="true"></i></span>
+                    <div className="flex-1 min-w-0">
+                      {to ? <a href={`#/${to}`} onClick={() => { if (!n.is_read) read([n.id]); }} className="block hover:underline">{text}</a> : text}
+                      <p className="mt-1 text-xs text-slate-500" title={formatDateTime(n.timestamp)}>{n.sender_name && n.sender_name !== 'System' ? `${n.sender_name} · ` : ''}{formatAgo(n.timestamp)}</p>
+                    </div>
+                    {!n.is_read && <IconButton icon="fa-check" label="Mark as read" onClick={() => read([n.id])} />}
+                  </li>
+                );
+              })}
+            </ul>
           )}
-        </div>
-      </div>
+        {paged.pager}
+      </Card>
     </div>
   );
 };
-
 export default NotificationCenter;

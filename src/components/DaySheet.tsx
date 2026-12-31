@@ -2,17 +2,19 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { DaySheetData } from '../types.ts';
 import { apiService } from '../api.ts';
-import { addDaysYmd } from '../lib/dates.ts';
+import { addDaysYmd, formatDate } from '../lib/dates.ts';
 import { labelOf } from '../lib/lists.ts';
-import { Button, Card, EmptyRow, IconButton, TableWrap, inputCls } from './ui.tsx';
+import { matchesSearch } from '../lib/text.ts';
+import { Button, Card, EmptyRow, IconButton, Notice, SearchBox, TableWrap, inputCls } from './ui.tsx';
 
 type Line = { status: string; check_in: string; check_out: string };
 const CHOICES: [string, string][] = [['PRESENT', 'Present'], ['LATE', 'Late'], ['HALF-DAY', 'Half day'], ['ABSENT', 'Absent'], ['ON-LEAVE', 'On leave']];
 const timed = (s: string) => s === 'PRESENT' || s === 'LATE' || s === 'HALF-DAY';
 
 /** One day for the whole team: see who is in, and fill in people who do not check in themselves. */
-const DaySheet: React.FC<{ today: string; onSaved: () => void }> = ({ today, onSaved }) => {
+const DaySheet: React.FC<{ today: string; /** Changes when entries were changed outside this sheet. */ stamp?: string; onSaved: () => void }> = ({ today, stamp, onSaved }) => {
   const [date, setDate] = useState(today);
+  const [search, setSearch] = useState('');
   const [data, setData] = useState<DaySheetData | null>(null);
   const [lines, setLines] = useState<Record<string, Line>>({});
   const [busy, setBusy] = useState(false);
@@ -25,9 +27,9 @@ const DaySheet: React.FC<{ today: string; onSaved: () => void }> = ({ today, onS
       setData(r); setLines({});
     } catch (e: any) { toast.error(e.message || 'Could not load the day'); }
   }, []);
-  useEffect(() => { setErrors({}); load(date); }, [date, load]);
+  useEffect(() => { setErrors({}); load(date); }, [date, stamp, load]);
 
-  const rows = useMemo(() => (data?.rows || []).filter(r => !dept || r.department === dept), [data, dept]);
+  const rows = useMemo(() => (data?.rows || []).filter(r => (!dept || r.department === dept) && matchesSearch(search, [r.name, r.department])), [data, dept, search]);
   const depts = useMemo(() => Array.from(new Set((data?.rows || []).map(r => r.department).filter(Boolean))) as string[], [data]);
   const saved = (r: DaySheetData['rows'][number]): Line => ({ status: r.record?.status || '', check_in: r.record?.check_in || '', check_out: r.record?.check_out || '' });
   const lineOf = (r: DaySheetData['rows'][number]) => lines[r.employee_id] || saved(r);
@@ -38,7 +40,7 @@ const DaySheet: React.FC<{ today: string; onSaved: () => void }> = ({ today, onS
     if (patch.status && !timed(patch.status)) { next.check_in = ''; next.check_out = ''; }
     return { ...prev, [r.employee_id]: next };
   });
-  const open = rows.filter(r => !r.self && !lineOf(r).status && r.working && !r.leave);
+  const open = rows.filter(r => !r.self && !r.locked && !lineOf(r).status && r.working && !r.leave), locked = rows.filter(r => r.locked).length;
   const markPresent = () => open.forEach(r => set(r, { status: 'PRESENT' }));
   const changed = Object.keys(lines).filter(id => lines[id].status);
 
@@ -72,6 +74,7 @@ const DaySheet: React.FC<{ today: string; onSaved: () => void }> = ({ today, onS
             <option value="">All departments</option>{depts.map(d => <option key={d} value={d}>{d}</option>)}
           </select>
         )}
+        {(data?.rows.length || 0) > 12 && <SearchBox value={search} onChange={setSearch} label="Find a person" placeholder="Name…" className="w-full sm:w-48" />}
         <div className="flex flex-wrap gap-2 sm:ml-auto">
           <Button tone="secondary" icon="fa-user-check" disabled={!open.length} onClick={markPresent}>Mark the rest present{open.length ? ` (${open.length})` : ''}</Button>
           <Button icon="fa-save" busy={busy} disabled={!changed.length} onClick={save}>Save{changed.length ? ` (${changed.length})` : ''}</Button>
@@ -81,6 +84,7 @@ const DaySheet: React.FC<{ today: string; onSaved: () => void }> = ({ today, onS
         {summary.map(([label, n]) => <span key={label}><b className="text-slate-800">{n}</b> {label.toLowerCase()}</span>)}
         {data?.holiday && <span className="font-semibold text-cyan-800">Holiday</span>}
       </div>
+      {locked > 0 && <div className="p-4 border-b border-slate-100"><Notice>{locked === rows.length ? `${formatDate(date)} is already paid` : `For ${locked} ${locked === 1 ? 'person' : 'people'} this day is already paid`}, so the attendance is locked. To change it, undo the payslip under Payroll first.</Notice></div>}
       <TableWrap label="Attendance of the day">
         <table className="data-table">
           <thead><tr><th>Name</th><th>Department</th><th>Attendance</th><th>In</th><th>Out</th></tr></thead>
@@ -89,16 +93,16 @@ const DaySheet: React.FC<{ today: string; onSaved: () => void }> = ({ today, onS
               const l = lineOf(r);
               return (
                 <tr key={r.employee_id} className={lines[r.employee_id] ? 'bg-primary-50/40' : ''}>
-                  <td><span className="font-semibold text-slate-800">{r.name}</span>{errors[r.employee_id] && <span className="block text-xs text-rose-700">{errors[r.employee_id]}</span>}</td>
+                  <td><span className="font-semibold text-slate-800">{r.name}</span>{r.locked && <i className="fas fa-lock text-xs text-slate-500 ml-2" role="img" aria-label="Already paid"></i>}{errors[r.employee_id] && <span className="block text-xs text-rose-700">{errors[r.employee_id]}</span>}</td>
                   <td>{r.department || '—'}</td>
                   <td>
-                    <select aria-label={`Attendance of ${r.name}`} disabled={r.self} title={r.self ? 'You cannot record your own attendance' : undefined} className={`${inputCls} !w-40 !py-2`} value={l.status} onChange={e => set(r, { status: e.target.value })}>
+                    <select aria-label={`Attendance of ${r.name}`} disabled={r.self || r.locked} title={r.self ? 'You cannot record your own attendance' : r.locked ? 'Already paid' : undefined} className={`${inputCls} !w-40 !py-2`} value={l.status} onChange={e => set(r, { status: e.target.value })}>
                       <option value="" disabled={!!r.record}>{r.leave ? `Leave: ${labelOf('LEAVE_TYPE', r.leave.type)}${r.leave.half_day ? ' (half)' : ''}` : r.working ? 'Not recorded' : data?.holiday ? 'Holiday' : 'Day off'}</option>
                       {CHOICES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
                     </select>
                   </td>
                   {(['check_in', 'check_out'] as const).map(k => (
-                    <td key={k}><input type="time" aria-label={`${k === 'check_in' ? 'Check-in' : 'Check-out'} of ${r.name}`} disabled={r.self || !timed(l.status)} className={`${inputCls} !w-32 !py-2`} value={l[k]} onChange={e => set(r, { [k]: e.target.value })} /></td>
+                    <td key={k}><input type="time" aria-label={`${k === 'check_in' ? 'Check-in' : 'Check-out'} of ${r.name}`} disabled={r.self || r.locked || !timed(l.status)} className={`${inputCls} !w-32 !py-2`} value={l[k]} onChange={e => set(r, { [k]: e.target.value })} /></td>
                   ))}
                 </tr>
               );

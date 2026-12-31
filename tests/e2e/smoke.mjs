@@ -221,7 +221,8 @@ try {
 
   step('an office spreadsheet is understood');
   await openTab(page, 'employees');
-  await page.getByRole('button', { name: 'Import' }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitem', { name: /Import/ }).click();
   await page.getByRole('dialog').locator('input[type=file]').setInputFiles({ name: 'staff.csv', mimeType: 'text/csv', buffer: Buffer.from('Employee Name,Dept,Salary,Date of Joining\nImported Person,it,"42,000",17/06/2023\nWrong,IT,1,31/02/2024\n') });
   await page.getByText('These rows cannot be imported').waitFor();
   check(!(await api(page, 'GET', '/employees?search=Imported')).body.length, 'the check saves nothing');
@@ -257,6 +258,38 @@ try {
   await page.getByText('Collect these assets').waitFor();
   check(true, 'assets to collect are listed for a leaver');
   await a11y(page, 'staff details'); await shot(page, 'x-staff-details');
+  for (const t of ['Documents', 'Leave', 'Pay']) { await page.getByRole('dialog').getByRole('button', { name: t, exact: true }).click(); await settled(page); await a11y(page, `staff ${t}`); await shot(page, `x-staff-${t.toLowerCase()}`); }
+
+  step('a letter is filled from the staff record');
+  await page.getByRole('dialog').getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitem').first().click();
+  await page.getByText('Changes here count for this print only').waitFor();
+  check(/Gul Guard/.test(await page.getByRole('dialog').last().locator('textarea').inputValue()), 'the letter names the person');
+  await a11y(page, 'letter'); await shot(page, 'x-letter');
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+
+  step('a raise is recorded with its first month');
+  await page.getByRole('button', { name: /Actions for Sara/ }).click();
+  await page.getByRole('menuitem', { name: 'Edit' }).click();
+  await page.getByLabel('Monthly salary').fill('90000');
+  await page.getByLabel('Reason for the change').fill('Yearly review');
+  await a11y(page, 'staff form'); await shot(page, 'x-staff-form');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await toast(page, 'Saved');
+  const sara = (await api(page, 'GET', '/employees?search=Khan')).body[0];
+  check((await api(page, 'GET', `/employees/${sara.id}/salary`)).body.rates.some(r => r.reason === 'Yearly review'), 'the raise is in the salary history');
+
+  step('an announcement that must be confirmed');
+  await openTab(page, 'announcements');
+  await page.getByRole('button', { name: 'New announcement' }).click();
+  await page.getByLabel('Title').fill('Fire drill on Friday'); await page.getByLabel('Text').fill('Please read the plan.');
+  await page.getByLabel('Ask for a confirmation').click();
+  await a11y(page, 'announcement form'); await shot(page, 'x-announcement-form');
+  await page.getByRole('button', { name: 'Post announcement' }).click();
+  await toast(page, 'Announcement posted');
+  await page.getByRole('button', { name: 'Who has read it?' }).click();
+  await page.getByText('not yet').first().waitFor();
+  await a11y(page, 'who has read it'); await shot(page, 'x-announcement-readers');
   await page.keyboard.press('Escape');
 
   await openTab(page, 'dashboard');
@@ -335,8 +368,12 @@ try {
   check(!problems.some(p => p.startsWith('staff GET')), 'the API refuses staff access to accounts, payroll, assets, audit log and backup');
   check(await sp.evaluate(() => document.body.innerHTML.includes('Sara &lt;b&gt;Khan')), 'a name containing HTML is shown as text');
 
-  step('own payslip');
-  await openTab(sp, 'my-payslips');
+  step('an alert opens the page it is about');
+  await openTab(sp, 'notifications');
+  await a11y(sp, 'alerts'); await shot(sp, 'x-staff-alerts');
+  await sp.getByRole('link', { name: /Your payslip for/ }).click();
+  await sp.getByRole('heading', { name: 'My pay', exact: true }).waitFor();
+  await settled(sp); await shot(sp, 'x-staff-pay-own');
   check(await sp.getByRole('button', { name: 'Print' }).count() === 1, 'staff see their own payslip');
 
   step('a wrong current password does not sign the user out');

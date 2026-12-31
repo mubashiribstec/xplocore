@@ -1,292 +1,132 @@
-
-import { can } from '../lib/permissions.ts';
-import { formatDateTime } from '../lib/dates.ts';
-import React, { useEffect, useMemo, useState } from 'react';
-import { confirmDialog } from './Confirm.tsx';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
+import { Announcement } from '../types.ts';
 import { apiService } from '../api.ts';
-import { Announcement, User } from '../types.ts';
+import { formatDate, formatDateTime, parseDate, todayYmd, toYmd } from '../lib/dates.ts';
+import { can } from '../lib/permissions.ts';
+import { matchesSearch, plural, statusText } from '../lib/text.ts';
+import { useAsyncAction } from '../lib/useAsyncAction.ts';
+import { confirmDialog } from './Confirm.tsx';
 import Modal from './Modal.tsx';
-import { ColorPicker, inputCls } from './ui.tsx';
+import { Button, Card, EmptyState, Field, Menu, Notice, PageActions, SearchBox, SubmitButton, Switch, inputCls, usePaged } from './ui.tsx';
 
-interface Props {
-  currentUser: User;
-}
+const TYPES = [['UPDATE', 'Update', 'fa-circle-info', 'bg-primary-50 text-primary-700'], ['POLICY', 'Policy', 'fa-scale-balanced', 'bg-rose-50 text-rose-700'], ['EVENT', 'Event', 'fa-calendar-day', 'bg-emerald-50 text-emerald-700'], ['GENERAL', 'General', 'fa-bullhorn', 'bg-slate-100 text-slate-700']] as const;
+const typeOf = (v?: string) => TYPES.find(t => t[0] === v) || TYPES[3];
+type Form = { id?: string; title: string; body: string; type: string; audience: string; audience_value: string; pinned: boolean; needs_ack: boolean; expires_at: string };
+const formOf = (a?: Announcement): Form => ({ id: a?.id, title: a?.title || '', body: a?.body || '', type: a?.type || 'UPDATE', audience: a?.audience || 'ALL', audience_value: a?.audience_value || '', pinned: !!a?.pinned, needs_ack: !!a?.needs_ack, expires_at: toYmd(a?.expires_at) });
 
-const TYPES = [
-  { value: 'GENERAL', label: 'General',   color: 'slate' },
-  { value: 'UPDATE',  label: 'Update',    color: 'indigo' },
-  { value: 'POLICY',  label: 'Policy',    color: 'rose' },
-  { value: 'EVENT',   label: 'Event',     color: 'emerald' }
-];
-
-const TYPE_BADGE: Record<string, string> = {
-  GENERAL: 'bg-slate-100 text-slate-600',
-  UPDATE:  'bg-primary-50 text-primary-600 border-primary-100',
-  POLICY:  'bg-rose-50 text-rose-700 border-rose-100',
-  EVENT:   'bg-emerald-50 text-emerald-700 border-emerald-100'
-};
-
-const fmtDate = (v: any) => formatDateTime(v, '');
-
-
-const emptyForm = (): Partial<Announcement> => ({
-  title: '',
-  body: '',
-  type: 'UPDATE',
-  audience: 'ALL',
-  audience_value: '',
-  pinned: false,
-  expires_at: '',
-  color: 'indigo'
-});
-
-const AnnouncementsBoard: React.FC<Props> = ({ currentUser: _currentUser }) => {
-  const canWrite = can('hr.announce');
-  const [items, setItems] = useState<Announcement[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [editing, setEditing] = useState<Partial<Announcement> | null>(null);
-  const [filter, setFilter] = useState<string>('ALL');
-  const [busy, setBusy] = useState(false);
-
-  const load = async () => {
-    setLoading(true);
-    try {
-      const data = await apiService.getAnnouncements();
-      setItems(data || []);
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to load announcements');
-    } finally { setLoading(false); }
-  };
-  useEffect(() => { load(); }, []);
-  const [depts, setDepts] = useState<[string, string][]>([]);
-  const [roles, setRoles] = useState<[string, string][]>([]);
+/** News for the staff. The server decides who sees what; writers see everything. */
+const AnnouncementsBoard: React.FC<{ focus?: string }> = ({ focus }) => {
+  const write = can('hr.announce');
+  const [items, setItems] = useState<Announcement[] | null>(null);
+  const [type, setType] = useState(''), [search, setSearch] = useState('');
+  const [form, setForm] = useState<Form | null>(null);
+  const [readers, setReaders] = useState<Announcement | null>(null);
+  const [names, setNames] = useState<{ depts: [string, string][]; roles: [string, string][] }>({ depts: [], roles: [] });
+  const load = useCallback(() => apiService.getAnnouncements().then(setItems).catch(e => { toast.error(e.message || 'Could not load the announcements'); }), []);
+  useEffect(() => { load(); }, [load]);
   useEffect(() => {
-    if (!canWrite) return;
-    apiService.getDepartments().then(r => setDepts(r.map(d => [d.name, d.name]))).catch(() => {});
-    apiService.getRoles().then(r => setRoles(r.map(x => [x.id, x.label]))).catch(() => {});
-  }, [canWrite]);
+    if (!write) return;
+    Promise.all([apiService.getDepartments().catch(() => []), apiService.getRoles().catch(() => [])]).then(([d, r]) => setNames({ depts: d.map((x): [string, string] => [x.name, x.name]), roles: r.map((x): [string, string] => [x.id, x.label]) }));
+  }, [write]);
+  const list = useMemo(() => (items || []).filter(a => (!type || a.type === type) && matchesSearch(search, [a.title, a.body, a.posted_by_name]))
+    .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || String(b.posted_at || '').localeCompare(String(a.posted_at || ''))), [items, type, search]);
+  const paged = usePaged(list, 20), found = !!focus && list.some(a => a.id === focus);
+  useEffect(() => { if (found) document.getElementById(`a-${focus}`)?.scrollIntoView({ block: 'center' }); }, [found, focus]);
 
-  const visible = useMemo(() => {
-    // The server already applies the audience and expiry rules for readers;
-    // authors see everything, with expired posts marked.
-    return (items || [])
-      .filter(a => filter === 'ALL' || a.type === filter)
-      // Pinned first, then newest first.
-      .sort((a, b) => {
-        const ap = a.pinned ? 1 : 0;
-        const bp = b.pinned ? 1 : 0;
-        if (ap !== bp) return bp - ap;
-        return (b.posted_at || '').localeCompare(a.posted_at || '');
-      });
-  }, [items, filter]);
-
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editing) return;
-    if (!editing.title?.trim()) { toast.error('Title is required'); return; }
-    setBusy(true);
-    try {
-      const { id, posted_by: _by, posted_by_name: _name, posted_at: _at, ...fields } = editing as any;
-      // Normalise the optional expiry into a value MariaDB DATETIME accepts.
-      const expires_at = editing.expires_at
-        ? (editing.expires_at.length === 10
-            ? `${editing.expires_at} 23:59:59`
-            : editing.expires_at)
-        : null;
-      const body = { ...fields, pinned: !!editing.pinned, expires_at, audience_value: fields.audience === 'ALL' ? null : (fields.audience_value || null) };
-      // The author and time are stamped by the server.
-      if (id) await apiService.update('announcements', id, body);
-      else await apiService.create('announcements', body);
-      toast.success(editing.id ? 'Announcement updated' : 'Announcement posted');
-      setEditing(null);
-      load();
-    } catch (err: any) {
-      toast.error(err.message || 'Save failed');
-    } finally { setBusy(false); }
-  };
-
-  const handleDelete = async (a: Announcement) => {
-    if (!await confirmDialog({ title: 'Delete this announcement?', body: a.title, tone: 'danger', confirmLabel: 'Delete' })) return;
-    try {
-      await apiService.genericDelete('announcements', a.id);
-      toast.success('Removed');
-      load();
-    } catch (err: any) {
-      toast.error(err.message || 'Delete failed');
-    }
-  };
-
-  const togglePin = async (a: Announcement) => {
-    try {
-      await apiService.update('announcements', a.id, { pinned: !a.pinned });
-      load();
-    } catch (err: any) { toast.error(err.message || 'Update failed'); }
-  };
+  const act = async (fn: () => Promise<unknown>, done: string) => { try { await fn(); toast.success(done); await load(); } catch (e: any) { toast.error(e.message || 'That did not work', { duration: 7000 }); } };
+  const remove = async (a: Announcement) => { if (await confirmDialog({ title: 'Delete this announcement?', body: a.title, tone: 'danger', confirmLabel: 'Delete' })) act(() => apiService.del('announcements', a.id), 'Announcement deleted'); };
+  const audience = (a: Announcement) => (a.audience === 'DEPT' ? a.audience_value : a.audience === 'ROLE' ? names.roles.find(r => r[0] === a.audience_value)?.[1] || statusText(a.audience_value) : 'Everyone');
+  const over = (a: Announcement) => { const d = parseDate(a.expires_at); return !!d && d < new Date(); };
 
   return (
-    <div className="space-y-6 animate-fadeIn">
-      <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div className="flex items-center gap-6">
-          <div className={`w-11 h-11 bg-primary-50 text-primary-600 rounded-2xl flex items-center justify-center text-lg border border-primary-100`}>
-            <i className="fas fa-bullhorn"></i>
-          </div>
-          <div>
-            <p className="text-slate-600 text-sm">Company updates, policy changes, and events.</p>
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <select
-            aria-label="Type"
-            value={filter}
-            onChange={e => setFilter(e.target.value)}
-            className="px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold"
-          >
-            <option value="ALL">All types</option>
-            {TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
-          </select>
-          {canWrite && (
-            <button type="button"
-              onClick={() => setEditing(emptyForm())}
-              className={`px-4 py-2.5.5 bg-primary-600 text-white rounded-xl text-sm font-bold hover:bg-primary-700 transition`}
-            >
-              <i className="fas fa-plus mr-2"></i> New announcement
-            </button>
-          )}
-        </div>
-      </div>
-
-      {loading && items.length === 0 && (
-        <div className="p-16 bg-white rounded-2xl border border-slate-100 text-center text-slate-500 italic">
-          Loading…
+    <div className="space-y-5 max-w-4xl">
+      {write && <PageActions><Button icon="fa-plus" onClick={() => setForm(formOf())}>New announcement</Button></PageActions>}
+      {(items?.length || 0) > 3 && (
+        <div className="flex flex-wrap items-center gap-3">
+          <SearchBox value={search} onChange={setSearch} label="Find an announcement" />
+          <select aria-label="Kind" className={`${inputCls} !w-auto`} value={type} onChange={e => setType(e.target.value)}><option value="">All kinds</option>{TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         </div>
       )}
-
-      {!loading && visible.length === 0 && (
-        <div className="p-16 bg-white rounded-2xl border border-slate-100 text-center flex flex-col items-center gap-4">
-          <div className="w-14 h-14 bg-slate-50 text-slate-500 rounded-full flex items-center justify-center text-3xl">
-            <i className="fas fa-bullhorn"></i>
-          </div>
-          <p className="text-sm font-bold text-slate-500">No announcements yet</p>
-          <p className="text-xs text-slate-500 max-w-md">
-            {canWrite
-              ? 'Post company-wide updates and policies that everyone can read on this page.'
-              : 'Check back later — admin and HR will post updates here.'}
-          </p>
-        </div>
-      )}
-
-      <div className="space-y-4">
-        {visible.map(a => {
-          const badge = TYPE_BADGE[a.type] || 'bg-slate-50 text-slate-500 border-slate-100';
-          return (
-            <div key={a.id} className={`bg-white rounded-2xl border ${a.pinned ? 'border-amber-200 ring-1 ring-amber-100' : 'border-slate-100'} shadow-sm overflow-hidden`}>
-              <div className={`h-1 w-full bg-${a.color || 'slate'}-500`} />
-              <div className="p-6">
-                <div className="flex items-start justify-between gap-3 mb-3">
-                  <div className="flex items-center gap-3 flex-wrap">
-                    {a.pinned && (
-                      <span className="px-2 py-0.5 rounded text-xs font-bold bg-amber-50 text-amber-700 border border-amber-100">
-                        <i className="fas fa-thumbtack mr-1"></i> Pinned
-                      </span>
-                    )}
-                    <span className={`px-2 py-0.5 rounded text-xs font-bold border ${badge}`}>{a.type}</span>
-                    <h4 className="text-base font-bold text-slate-800 poppins">{a.title}</h4>
+      {items && !list.length && <Card><EmptyState icon="fa-bullhorn" title={search || type ? 'Nothing found' : 'No announcements yet'} hint={write && !search && !type ? 'News and policies for everyone, one department or one role.' : undefined} /></Card>}
+      {paged.rows.map(a => {
+        const [, label, icon, cls] = typeOf(a.type);
+        return (
+          <article key={a.id} id={`a-${a.id}`} className={`bg-white rounded-2xl border shadow-sm p-5 ${a.id === focus ? 'border-primary-500 ring-2 ring-primary-200' : 'border-slate-200'} ${over(a) ? 'opacity-75' : ''}`}>
+            <div className="flex items-start gap-4">
+              <span className={`w-10 h-10 shrink-0 rounded-xl flex items-center justify-center ${cls}`}><i className={`fas ${icon}`} aria-hidden="true"></i></span>
+              <div className="flex-1 min-w-0">
+                <h2 className="font-bold text-slate-800 break-words">{a.pinned && <i className="fas fa-thumbtack text-amber-700 text-xs mr-2" role="img" aria-label="Pinned"></i>}{a.title}</h2>
+                <p className="text-xs text-slate-500 mt-0.5">{[label, formatDateTime(a.posted_at), a.posted_by_name, write && `for ${String(audience(a)).toLowerCase() === 'everyone' ? 'everyone' : audience(a)}`, a.expires_at && `${over(a) ? 'ended' : 'until'} ${formatDate(a.expires_at)}`].filter(Boolean).join(' · ')}</p>
+                {a.body && <p className="mt-3 text-sm text-slate-700 leading-relaxed whitespace-pre-wrap break-words">{a.body}</p>}
+                {a.needs_ack && (
+                  <div className="mt-4 flex flex-wrap items-center gap-3">
+                    {a.acked ? <span className="text-sm font-semibold text-emerald-700"><i className="fas fa-check mr-2" aria-hidden="true"></i>You have confirmed this</span> : !over(a) && <Button size="sm" icon="fa-check" onClick={() => act(() => apiService.confirmAnnouncement(a.id), 'Thank you')}>I have read this</Button>}
+                    {write && <Button size="sm" tone="secondary" icon="fa-list-check" onClick={() => setReaders(a)}>Who has read it?</Button>}
                   </div>
-                  {canWrite && (
-                    <div className="flex gap-1 shrink-0">
-                      <button type="button" onClick={() => togglePin(a)} className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100" title={a.pinned ? 'Unpin' : 'Pin to top'} aria-label={a.pinned ? 'Unpin' : 'Pin to top'}>
-                        <i className="fas fa-thumbtack text-xs"></i>
-                      </button>
-                      <button type="button" onClick={() => setEditing({ ...a, expires_at: a.expires_at ? String(a.expires_at).slice(0, 10) : '' })} className="w-8 h-8 rounded-lg bg-primary-50 text-primary-600 hover:bg-primary-100" title="Edit" aria-label="Edit">
-                        <i className="fas fa-edit text-xs"></i>
-                      </button>
-                      <button type="button" onClick={() => handleDelete(a)} className="w-8 h-8 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100" title="Delete" aria-label="Delete">
-                        <i className="fas fa-trash-alt text-xs"></i>
-                      </button>
-                    </div>
-                  )}
-                </div>
-                {a.body && (
-                  <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-wrap mb-3">{a.body}</p>
                 )}
-                <div className="flex items-center gap-4 text-xs font-bold text-slate-500">
-                  <span><i className="fas fa-user-circle mr-1"></i> {a.posted_by_name || 'System'}</span>
-                  <span><i className="fas fa-calendar mr-1"></i> {fmtDate(a.posted_at)}</span>
-                  {a.expires_at && <span className="text-rose-700"><i className="fas fa-hourglass-half mr-1"></i> expires {fmtDate(a.expires_at)}</span>}
-                </div>
               </div>
+              {write && <Menu label={`Actions for ${a.title}`} items={[
+                { label: 'Edit', icon: 'fa-pen', onClick: () => setForm(formOf(a)) }, { label: a.pinned ? 'Do not keep on top' : 'Keep on top', icon: 'fa-thumbtack', onClick: () => act(() => apiService.update('announcements', a.id, { pinned: !a.pinned }), 'Saved') },
+                { label: 'Delete', icon: 'fa-trash', tone: 'danger', onClick: () => remove(a) }
+              ]} />}
             </div>
-          );
-        })}
-      </div>
-
-      {editing && canWrite && (
-        <Modal title={editing.id ? 'Edit announcement' : 'New announcement'} onClose={() => setEditing(null)}>
-          <form onSubmit={handleSave} className="space-y-4">
-            <label className="block space-y-1">
-              <span className="text-xs font-bold text-slate-500">Title</span>
-              <input required value={editing.title || ''} onChange={e => setEditing({ ...editing, title: e.target.value })} className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl font-bold" placeholder="e.g. New leave policy effective Jan 1" />
-            </label>
-            <label className="block space-y-1">
-              <span className="text-xs font-bold text-slate-500">Body</span>
-              <textarea value={editing.body || ''} onChange={e => setEditing({ ...editing, body: e.target.value })} className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm min-h-[140px]" placeholder="Write the announcement here…" />
-            </label>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block space-y-1">
-                <span className="text-xs font-bold text-slate-500">Type</span>
-                <select value={editing.type || 'UPDATE'} onChange={e => setEditing({ ...editing, type: e.target.value })} className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl font-bold">
-                  {TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
-                </select>
-              </label>
-              <label className="block space-y-1">
-                <span className="text-xs font-bold text-slate-500">Expires (optional)</span>
-                <input type="date" value={editing.expires_at || ''} onChange={e => setEditing({ ...editing, expires_at: e.target.value })} className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl" />
-              </label>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block space-y-1">
-                <span className="text-xs font-bold text-slate-500">Audience</span>
-                <select
-                  value={editing.audience || 'ALL'}
-                  onChange={e => setEditing({ ...editing, audience: e.target.value, audience_value: '' })}
-                  className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl font-bold"
-                >
-                  <option value="ALL">Everyone</option>
-                  <option value="DEPT">Specific department</option>
-                  <option value="ROLE">Specific role</option>
-                </select>
-              </label>
-              {(editing.audience === 'DEPT' || editing.audience === 'ROLE') && (
-                <label className="block space-y-1">
-                  <span className="text-xs font-bold text-slate-500">
-                    {editing.audience === 'DEPT' ? 'Department' : 'Role'}
-                  </span>
-                  <select required value={editing.audience_value || ''} onChange={e => setEditing({ ...editing, audience_value: e.target.value })} className={inputCls}>
-                    <option value="">Choose…</option>
-                    {(editing.audience === 'DEPT' ? depts : roles).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                  </select>
-                </label>
-              )}
-            </div>
-            <ColorPicker label="Accent colour" value={editing.color} onChange={c => setEditing({ ...editing, color: c })} />
-            <label className="flex items-center gap-3 p-3 rounded-xl bg-amber-50/50 border border-amber-100 cursor-pointer">
-              <input type="checkbox" className="w-4 h-4 accent-amber-600" checked={!!editing.pinned} onChange={e => setEditing({ ...editing, pinned: e.target.checked })} />
-              <span className="text-xs font-bold text-amber-700">
-                <i className="fas fa-thumbtack mr-1"></i> Pin to the top
-              </span>
-            </label>
-            <div className="flex gap-3 pt-2">
-              <button type="button" onClick={() => setEditing(null)} className="flex-1 py-3 bg-slate-100 text-slate-600 rounded-2xl font-bold">Cancel</button>
-              <button type="submit" disabled={busy} className="flex-1 py-3 bg-primary-600 text-white rounded-xl font-bold disabled:opacity-50">
-                {busy ? <i className="fas fa-spinner animate-spin"></i> : (editing.id ? 'Update' : 'Post announcement')}
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
+          </article>
+        );
+      })}
+      {paged.pager}
+      {form && <AnnouncementForm start={form} depts={names.depts} roles={names.roles} onClose={() => setForm(null)} onSaved={() => { setForm(null); load(); }} />}
+      {readers && <Readers announcement={readers} onClose={() => setReaders(null)} />}
     </div>
   );
 };
 
+const AnnouncementForm: React.FC<{ start: Form; depts: [string, string][]; roles: [string, string][]; onClose: () => void; onSaved: () => void }> = ({ start, depts, roles, onClose, onSaved }) => {
+  const [f, setF] = useState(start);
+  const [save, busy] = useAsyncAction(async (e: React.FormEvent) => {
+    e.preventDefault();
+    const { id, ...rest } = f, body = { ...rest, title: f.title.trim(), audience_value: f.audience === 'ALL' ? null : f.audience_value, expires_at: f.expires_at || null };
+    try {
+      if (id) await apiService.update('announcements', id, body); else await apiService.create('announcements', body);
+      toast.success(id ? 'Announcement saved' : 'Announcement posted');
+      onSaved();
+    } catch (err: any) { toast.error(err.message || 'Could not save', { duration: 7000 }); }
+  });
+  return (
+    <Modal title={f.id ? 'Edit announcement' : 'New announcement'} onClose={onClose}>
+      <form onSubmit={save} className="space-y-5">
+        <Field label="Title"><input required maxLength={255} className={inputCls} value={f.title} onChange={e => setF({ ...f, title: e.target.value })} /></Field>
+        <Field label="Text"><textarea rows={7} className={inputCls} value={f.body} onChange={e => setF({ ...f, body: e.target.value })} /></Field>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+          <Field label="Kind"><select className={inputCls} value={f.type} onChange={e => setF({ ...f, type: e.target.value })}>{TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+          <Field label="Show until" hint="Empty = no end"><input type="date" min={f.id ? undefined : todayYmd()} className={inputCls} value={f.expires_at} onChange={e => setF({ ...f, expires_at: e.target.value })} /></Field>
+          <Field label="For"><select className={inputCls} value={f.audience} onChange={e => setF({ ...f, audience: e.target.value, audience_value: '' })}><option value="ALL">Everyone</option><option value="DEPT">One department</option><option value="ROLE">One role</option></select></Field>
+          {f.audience !== 'ALL' && <Field label={f.audience === 'DEPT' ? 'Department' : 'Role'}><select required className={inputCls} value={f.audience_value} onChange={e => setF({ ...f, audience_value: e.target.value })}><option value="">Choose…</option>{(f.audience === 'DEPT' ? depts : roles).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>}
+        </div>
+        {([['pinned', 'Keep on top', 'Stays above newer announcements'], ['needs_ack', 'Ask for a confirmation', 'Everyone it is for must press "I have read this". You see who has not.']] as const).map(([k, label, hint]) => (
+          <div key={k} className="flex items-start gap-3"><Switch id={`an-${k}`} checked={f[k]} onChange={v => setF({ ...f, [k]: v })} /><div><label htmlFor={`an-${k}`} className="text-sm font-semibold text-slate-700">{label}</label><p className="text-xs text-slate-500">{hint}</p></div></div>
+        ))}
+        <SubmitButton busy={busy} icon={f.id ? 'fa-check' : 'fa-paper-plane'}>{f.id ? 'Save' : 'Post announcement'}</SubmitButton>
+      </form>
+    </Modal>
+  );
+};
+
+const Readers: React.FC<{ announcement: Announcement; onClose: () => void }> = ({ announcement, onClose }) => {
+  const [rows, setRows] = useState<Awaited<ReturnType<typeof apiService.getAnnouncementReaders>> | null>(null);
+  useEffect(() => { apiService.getAnnouncementReaders(announcement.id).then(setRows).catch(e => { toast.error(e.message); setRows([]); }); }, [announcement.id]);
+  const open = rows?.filter(r => !r.acked_at) || [], done = rows?.filter(r => r.acked_at) || [];
+  return (
+    <Modal size="sm" title={announcement.title} onClose={onClose}>
+      {!rows ? <p className="py-8 text-center text-slate-500"><i className="fas fa-spinner animate-spin text-xl" aria-label="Loading"></i></p> : (
+        <div className="space-y-5">
+          <Notice tone={open.length ? 'warning' : 'success'}>{open.length ? `${plural(open.length, 'person has', 'people have')} not confirmed yet, ${done.length} of ${rows.length} have.` : 'Everyone has confirmed.'}</Notice>
+          <ul className="divide-y divide-slate-100">
+            {[...open, ...done].map(r => <li key={r.id} className="py-2.5 flex items-center justify-between gap-3 text-sm"><span><b className="font-semibold text-slate-800">{r.full_name}</b>{r.department && <span className="text-slate-500">, {r.department}</span>}</span>{r.acked_at ? <span className="text-emerald-700 text-xs whitespace-nowrap"><i className="fas fa-check mr-1" aria-hidden="true"></i>{formatDateTime(r.acked_at)}</span> : <span className="text-amber-800 text-xs">not yet</span>}</li>)}
+          </ul>
+        </div>
+      )}
+    </Modal>
+  );
+};
 export default AnnouncementsBoard;

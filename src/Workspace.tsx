@@ -6,7 +6,6 @@ import { Session, can } from './lib/permissions.ts';
 import { onlyChanges } from './lib/changes.ts';
 import { isActiveAsset, lowStock } from './lib/stock.ts';
 import { printHandover } from './lib/papers.ts';
-import { companyName } from './lib/settings.ts';
 import { Route, dropSub, go, readRoute } from './lib/route.ts';
 import { TAB_BY_ID, mayOpen } from './nav.ts';
 import { confirmDialog } from './components/Confirm.tsx';
@@ -27,11 +26,12 @@ const AttendanceModule = lazy(() => import('./components/AttendanceModule.tsx'))
 const AuditLogViewer = lazy(() => import('./components/AuditLogViewer.tsx'));
 const BudgetModule = lazy(() => import('./components/BudgetModule.tsx'));
 const Dashboard = lazy(() => import('./components/Dashboard.tsx'));
+const DepartmentForm = lazy(() => import('./components/DepartmentForm.tsx'));
+const DepartmentList = lazy(() => import('./components/DepartmentList.tsx'));
 const DirectAssetForm = lazy(() => import('./components/DirectAssetForm.tsx'));
 const EmployeeDetails = lazy(() => import('./components/EmployeeDetails.tsx'));
 const GatePassForm = lazy(() => import('./components/GatePassForm.tsx'));
 const GatePassList = lazy(() => import('./components/GatePassList.tsx'));
-const GenericListView = lazy(() => import('./components/GenericListView.tsx'));
 const Home = lazy(() => import('./components/Home.tsx'));
 const InventoryTable = lazy(() => import('./components/InventoryTable.tsx'));
 const ItemDetails = lazy(() => import('./components/ItemDetails.tsx'));
@@ -43,7 +43,6 @@ const LicenseList = lazy(() => import('./components/LicenseList.tsx'));
 const Lists = lazy(() => import('./components/Lists.tsx'));
 const MaintenanceForm = lazy(() => import('./components/MaintenanceForm.tsx'));
 const MaintenanceList = lazy(() => import('./components/MaintenanceList.tsx'));
-const ManagementForm = lazy(() => import('./components/ManagementForm.tsx'));
 const MyPayslips = lazy(() => import('./components/MyPayslips.tsx'));
 const NotificationCenter = lazy(() => import('./components/NotificationCenter.tsx'));
 const OrgChart = lazy(() => import('./components/OrgChart.tsx'));
@@ -56,6 +55,8 @@ const SalaryModule = lazy(() => import('./components/SalaryModule.tsx'));
 const SaleForm = lazy(() => import('./components/SaleForm.tsx'));
 const SalesList = lazy(() => import('./components/SalesList.tsx'));
 const Settings = lazy(() => import('./components/Settings.tsx'));
+const StaffForm = lazy(() => import('./components/StaffForm.tsx'));
+const StaffList = lazy(() => import('./components/StaffList.tsx'));
 const SupplierForm = lazy(() => import('./components/SupplierForm.tsx'));
 const SupplierList = lazy(() => import('./components/SupplierList.tsx'));
 const SystemHealthDashboard = lazy(() => import('./components/SystemHealthDashboard.tsx'));
@@ -75,18 +76,18 @@ const READ: Record<ListName, string | string[] | null> = {
   items: ['inv.view', 'inv.procure', 'inv.maintenance', 'inv.move', 'inv.requests'],
   suppliers: ['sys.suppliers', 'inv.procure', 'inv.view', 'sys.licenses'],
   licenses: 'sys.licenses', maintenance_logs: ['inv.maintenance', 'inv.view'],
-  budgets: ['inv.budget', 'inv.procure'], gate_passes: ['inv.view', 'inv.move'], people: ['inv.move', 'inv.requests']
+  budgets: ['inv.budget', 'inv.procure'], gate_passes: ['inv.view', 'inv.move'], people: ['inv.move', 'inv.requests', 'hr.loans']
 };
 // Lists each screen, and the forms opened from it, work with. They are loaded
 // when the screen is first opened; screens not listed load their own data.
 const TAB_DATA: Record<string, ListName[]> = {
   employees: ['employees', 'directory', 'departments'], 'org-chart': ['employees', 'directory'],
-  attendance: ['employees', 'directory'], leaves: ['employees', 'directory'],
+  attendance: ['employees'], leaves: ['employees'],
   dashboard: ['items'], items: ['items', 'departments', 'suppliers', 'budgets', 'people'],
   purchases: ['items', 'budgets', 'departments', 'suppliers'], reorder: ['items', 'suppliers', 'budgets', 'departments'],
   kits: ['items'], maintenance: ['maintenance_logs', 'items'], suppliers: ['suppliers'], licenses: ['licenses', 'suppliers'],
   budgets: ['budgets', 'items', 'departments'], sales: ['items'], gate_pass: ['gate_passes', 'items'],
-  departments: ['departments', 'directory'], reports: ['departments']
+  departments: ['departments', 'directory', 'employees'], reports: ['departments']
 };
 // Form -> table it is saved in, and its name.
 const STORE: Record<string, ListName> = { Employee: 'employees', Department: 'departments', Maintenance: 'maintenance_logs', GatePass: 'gate_passes', Supplier: 'suppliers', License: 'licenses', Purchase: 'items', DirectAdd: 'items' };
@@ -221,26 +222,24 @@ const Workspace: React.FC<WorkspaceProps> = ({ session, settings, onSettings, on
 
   // ---------------------------------------------------------------- screens
   const screen = () => {
-    const cur = settings.currency_symbol, manageStaff = can('hr.employees.manage'), manageAssets = can('inv.manage');
+    const cur = settings.currency_symbol, manageAssets = can('inv.manage');
     switch (tab) {
       case 'home': return <Home currentUser={me} settings={settings} onNavigate={go} onLowStock={setHomeLowStock} />;
       case 'account': return <Account session={session} onSession={(s) => { onSession(s); refresh(['directory', 'employees']); }} />;
-      case 'announcements': return <AnnouncementsBoard currentUser={me} />;
+      case 'announcements': return <AnnouncementsBoard focus={route.sub} />;
       case 'notifications': return <NotificationCenter />;
-      case 'my-payslips': return <MyPayslips currentUser={me} settings={settings} />;
+      case 'my-payslips': return <MyPayslips />;
 
       case 'employees': return (
-        <GenericListView
-          title="Staff" icon="fa-users" items={employees} module="employees" columns={['id', 'name', 'department', 'role', 'joining_date', 'is_active']}
-          canImport={manageStaff && can('data.import')} canExport={can('data.export')} onUpdate={() => refresh(['employees', 'directory'])}
-          onAdd={manageStaff ? () => setForm({ type: 'Employee' }) : undefined} onEdit={manageStaff ? item => setForm({ type: 'Employee', data: item }) : undefined}
-          onDelete={can('hr.employees.delete') ? item => remove('Employee', item.id, item.name) : undefined} onView={item => setView({ type: 'Employee', data: item })}
+        <StaffList
+          employees={employees} departments={departments} allUsers={directory} onUpdate={() => refresh(['employees', 'directory'])}
+          onAdd={() => setForm({ type: 'Employee' })} onEdit={e => setForm({ type: 'Employee', data: e })} onDelete={e => remove('Employee', e.id, e.name)} onView={e => setView({ type: 'Employee', data: e })}
         />
       );
       case 'org-chart': return <OrgChart employees={employees} allUsers={directory} />;
-      case 'attendance': return <AttendanceModule currentUser={me} allUsers={directory} employees={employees} settings={settings} />;
-      case 'leaves': return <LeaveModule currentUser={me} allUsers={directory} employees={employees} settings={settings} />;
-      case 'salaries': return <SalaryModule currentUser={me} settings={settings} onRefresh={() => refresh(['employees'])} />;
+      case 'attendance': return <AttendanceModule currentUser={me} employees={employees} settings={settings} />;
+      case 'leaves': return <LeaveModule currentUser={me} employees={employees} sub={route.sub} />;
+      case 'salaries': return <SalaryModule sub={route.sub} onRefresh={() => refresh(['employees'])} />;
 
       case 'dashboard': return <Dashboard items={activeAssets} onNavigate={go} />;
       case 'items': return (
@@ -256,7 +255,7 @@ const Workspace: React.FC<WorkspaceProps> = ({ session, settings, onSettings, on
       case 'reorder': return <ReorderSuggestions items={items} suppliers={suppliers} settings={settings} onCreatePurchase={seed => setForm({ type: 'Purchase', data: seed, isNew: true })} />;
       case 'budgets': return <BudgetModule budgets={budgets} items={items} departments={departments} onUpdate={() => refresh(['budgets', 'items'])} currencySymbol={cur} />;
       case 'gate_pass': return (
-        <GatePassList company={companyName()} records={gate_passes} canManage={can('inv.move')} onAdd={() => setForm({ type: 'GatePass' })} onEdit={r => setForm({ type: 'GatePass', data: r })}
+        <GatePassList records={gate_passes} canManage={can('inv.move')} onAdd={() => setForm({ type: 'GatePass' })} onEdit={r => setForm({ type: 'GatePass', data: r })}
           onClose={r => itemAction(() => apiService.closeGatePass(r.id), 'Gate pass closed')} onDelete={r => remove('GatePass', r.id)} />
       );
       case 'movements': return <LedgerList />;
@@ -267,12 +266,12 @@ const Workspace: React.FC<WorkspaceProps> = ({ session, settings, onSettings, on
       case 'sales': return <SalesList items={items} currencySymbol={cur} />;
 
       case 'departments': return (
-        <GenericListView title="Departments" icon="fa-building" items={departments} columns={['id', 'name', 'manager', 'head', 'budget_allocated']} module="departments" canImport={can('data.import')} canExport={can('data.export')} onUpdate={() => changed('departments')}
-          onAdd={() => setForm({ type: 'Department' })} onEdit={item => setForm({ type: 'Department', data: item })} onDelete={item => remove('Department', item.id, item.name)} />
+        <DepartmentList departments={departments} employees={employees} onUpdate={() => changed('departments')}
+          onAdd={() => setForm({ type: 'Department' })} onEdit={d => setForm({ type: 'Department', data: d })} onDelete={d => remove('Department', d.id, d.name)} />
       );
       case 'suppliers': return <SupplierList suppliers={suppliers} onAdd={() => setForm({ type: 'Supplier' })} onEdit={s => setForm({ type: 'Supplier', data: s })} onUpdate={() => refresh(['suppliers', 'items'])} />;
       case 'licenses': return <LicenseList licenses={licenses} suppliers={suppliers} onAdd={() => setForm({ type: 'License' })} onEdit={l => setForm({ type: 'License', data: l })} onUpdate={() => refresh(['licenses'])} />;
-      case 'reports': return <Reports departments={departments} settings={settings} />;
+      case 'reports': return <Reports departments={departments} sub={route.sub} />;
 
       case 'user-mgmt': return <UserManagement currentUser={me} onChanged={() => refresh(['directory', 'employees'])} />;
       case 'roles': return <RoleManagement />;
@@ -319,7 +318,8 @@ const Workspace: React.FC<WorkspaceProps> = ({ session, settings, onSettings, on
       {form && (
         <Modal title={STORE[form.type] ? `${form.data && !form.isNew ? 'Edit' : 'New'} ${FORM_TITLE[form.type]}` : FORM_TITLE[form.type]} onClose={closeForm}>
           <Suspense fallback={<PageSkeleton />}>
-            {(form.type === 'Employee' || form.type === 'Department') && <ManagementForm type={form.type} initialData={form.data} onSubmit={save} departments={departments} allUsers={directory} busy={saving} />}
+            {form.type === 'Employee' && <StaffForm initialData={form.data} onSubmit={save} departments={departments} allUsers={directory} busy={saving} />}
+            {form.type === 'Department' && <DepartmentForm initialData={form.data} onSubmit={save} allUsers={directory} busy={saving} />}
             {form.type === 'Purchase' && <PurchaseForm onSubmit={save} suppliers={suppliers} departments={departments} budgets={budgets} initialData={form.data} isNew={!!form.isNew} currencySymbol={settings.currency_symbol} busy={saving} />}
             {form.type === 'DirectAdd' && <DirectAssetForm onSubmit={save} departments={departments} busy={saving} />}
             {form.type === 'Maintenance' && <MaintenanceForm items={register.filter(i => !i.is_kit)} onSubmit={save} initialData={form.data} currencySymbol={settings.currency_symbol} busy={saving} />}
@@ -335,7 +335,7 @@ const Workspace: React.FC<WorkspaceProps> = ({ session, settings, onSettings, on
                   if (!await itemAction(() => apiService.assignItem(itemId, body), 'Asset assigned')) return;
                   const item = items.find(i => i.id === itemId), person = people.find(x => x.id === body.employee_id);
                   if (!item || !await confirmDialog({ title: 'Print the handover form?', body: `${person?.name || body.assignedTo} can sign for ${item.name}.`, confirmLabel: 'Print' })) return;
-                  if (!await printHandover({ ...item, assignmentDate: undefined as any }, { name: person?.name || body.assignedTo || '', department: body.department || person?.department }, companyName())) toast.error('Allow pop-ups to print');
+                  if (!await printHandover({ ...item, assignmentDate: undefined as any }, { name: person?.name || body.assignedTo || '', department: body.department || person?.department })) toast.error('Allow pop-ups to print');
                 }}
               />
             )}
@@ -343,10 +343,11 @@ const Workspace: React.FC<WorkspaceProps> = ({ session, settings, onSettings, on
         </Modal>
       )}
       {view && (
-        <Modal title={view.type === 'Item' ? view.data.name : view.data.name || 'Details'} onClose={closeView}>
+        <Modal size={view.type === 'Employee' ? 'lg' : 'md'} title={view.type === 'Employee' ? 'Staff member' : view.data.name || 'Details'} onClose={closeView}>
           <Suspense fallback={<PageSkeleton />}>
-            {view.type === 'Employee' && <EmployeeDetails employee={employees.find(e => e.id === view.data.id) || view.data} allUsers={directory} linkedUser={directory.find(u => u.id === view.data.user_id)} />}
-            {view.type === 'Item' && <ItemDetails company={companyName()} item={items.find(i => i.id === view.data.id) || view.data} currencySymbol={settings.currency_symbol} onChanged={() => refresh(['items'])} />}
+            {view.type === 'Employee' && <EmployeeDetails employee={employees.find(e => e.id === view.data.id) || view.data} allUsers={directory} linkedUser={directory.find(u => u.id === view.data.user_id)}
+              onEdit={can('hr.employees.manage') ? () => { const e = employees.find(x => x.id === view.data.id) || view.data; closeView(); setForm({ type: 'Employee', data: e }); } : undefined} onChanged={() => refresh(['employees', 'directory'])} />}
+            {view.type === 'Item' && <ItemDetails item={items.find(i => i.id === view.data.id) || view.data} currencySymbol={settings.currency_symbol} onChanged={() => refresh(['items'])} />}
           </Suspense>
         </Modal>
       )}

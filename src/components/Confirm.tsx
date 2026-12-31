@@ -20,9 +20,9 @@ export const confirmDialog = async (o: Options): Promise<boolean> => (await open
 /** Ask for a line of text. Resolves to the text, or null when cancelled. */
 export const promptDialog = (o: Options & { input: NonNullable<Options['input']> }): Promise<string | null> => open(o);
 
-/** Rejecting leave: the reason goes to the employee. Null = cancelled. */
+/** Declining leave: the reason goes to the person. Null = cancelled. */
 export const askRejectReason = (name: string) => promptDialog({
-  title: `Reject the leave of ${name}?`, tone: 'danger', confirmLabel: 'Reject', input: { label: 'Reason (the employee sees this)', optional: true }
+  title: `Decline the leave of ${name}?`, tone: 'danger', confirmLabel: 'Decline', input: { label: 'Reason (the person sees this)', optional: true }
 });
 
 /** Rendered once, next to the app. */

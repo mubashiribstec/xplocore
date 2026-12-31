@@ -1,101 +1,108 @@
 import React, { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Department, ReportColumn, ReportInfo, ReportResult, SystemSettings } from '../types.ts';
+import { Department, ReportColumn, ReportInfo, ReportResult } from '../types.ts';
 import { apiService } from '../api.ts';
 import { addDaysYmd, formatDate, formatDateTime, monthKey, todayYmd } from '../lib/dates.ts';
-import { html, printDocument, raw } from '../lib/html.ts';
-import { Button, Card, EmptyRow, Field, Pager, TableWrap, Tabs, inputCls, money, statusText } from './ui.tsx';
+import { html, raw } from '../lib/html.ts';
+import { printPaper } from '../lib/papers.ts';
+import { can } from '../lib/permissions.ts';
+import { go } from '../lib/route.ts';
+import { plural } from '../lib/text.ts';
+import SectionNav from './SectionNav.tsx';
+import { Button, Card, EmptyRow, EmptyState, Field, PageActions, TableWrap, inputCls, money, statusText, usePaged, useSorted } from './ui.tsx';
 
-const PAGE = 50;
-const monthStart = (ym: string) => `${ym}-01`;
-/** Quick periods, as [label, from, to]. */
-const periods = (): [string, string, string][] => {
-  const today = todayYmd(), thisMonth = monthStart(monthKey()), lastEnd = addDaysYmd(thisMonth, -1);
-  return [['This month', thisMonth, today], ['Last month', monthStart(lastEnd.slice(0, 7)), lastEnd], ['Last 90 days', addDaysYmd(today, -89), today], ['This year', `${today.slice(0, 4)}-01-01`, today]];
+const ICON: Record<string, string> = { attendance: 'fa-user-clock', leave: 'fa-calendar-alt', payroll: 'fa-file-invoice-dollar', loans: 'fa-hand-holding-dollar', assets: 'fa-cube', movements: 'fa-right-left' };
+/** Quick periods, as [label, from, to]. Reports about things to come look ahead. */
+const periods = (ahead: boolean): [string, string, string][] => {
+  const today = todayYmd(), month = `${monthKey()}-01`, lastEnd = addDaysYmd(month, -1), [y, m] = today.split('-').map(Number), end = (yy: number, mm: number) => { const d = new Date(yy, mm, 0); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  return ahead ? [['Next 30 days', today, addDaysYmd(today, 30)], ['Next 90 days', today, addDaysYmd(today, 90)], ['Next 12 months', today, addDaysYmd(today, 365)], ['Already over', addDaysYmd(today, -365), addDaysYmd(today, -1)]]
+    : [['This month', month, end(y, m)], ['Last month', `${lastEnd.slice(0, 7)}-01`, lastEnd], ['Last 90 days', addDaysYmd(today, -89), today], ['This year', `${y}-01-01`, `${y}-12-31`], ['Last year', `${y - 1}-01-01`, `${y - 1}-12-31`]];
+};
+const right = (c: ReportColumn) => c.type === 'money' || c.type === 'number';
+const show = (c: ReportColumn, v: unknown) => {
+  if (v === null || v === undefined || v === '') return '—';
+  if (c.type === 'money') return money(v);
+  if (c.type === 'number') return Number(v).toLocaleString(undefined, { maximumFractionDigits: 1 });
+  if (c.type === 'date') return formatDate(String(v));
+  if (c.type === 'datetime') return formatDateTime(String(v));
+  return c.key === 'status' ? statusText(String(v)) : String(v);
 };
 
-const Reports: React.FC<{ departments: Department[]; settings: SystemSettings }> = ({ departments, settings }) => {
-  const [list, setList] = useState<ReportInfo[]>([]);
-  const [id, setId] = useState('');
-  const [[from, to], setPeriod] = useState<[string, string]>(() => { const p = periods()[0]; return [p[1], p[2]]; });
+const Reports: React.FC<{ departments: Department[]; sub?: string }> = ({ departments, sub }) => {
+  const [list, setList] = useState<ReportInfo[] | null>(null);
+  const [period, setPeriod] = useState<[string, string]>(() => { const p = periods(false)[0]; return [p[1], p[2]]; });
+  const [aheadPeriod, setAheadPeriod] = useState<[string, string]>(() => { const p = periods(true)[0]; return [p[1], p[2]]; });
   const [department, setDepartment] = useState('');
   const [result, setResult] = useState<ReportResult | null>(null);
   const [busy, setBusy] = useState(false);
-  const [page, setPage] = useState(1);
+  useEffect(() => { apiService.getReports().then(setList).catch(e => { setList([]); toast.error(e.message); }); }, []);
+  const info = list?.find(r => r.id === sub) || list?.[0], id = info?.id || '', ahead = !!info?.ahead;
+  const [from, to] = ahead ? aheadPeriod : period, setDates = ahead ? setAheadPeriod : setPeriod;
 
-  useEffect(() => { apiService.getReports().then(r => { setList(r); setId(r[0]?.id || ''); }).catch(e => toast.error(e.message)); }, []);
   useEffect(() => {
     if (!id || !from || !to) return;
     let alive = true;
     setBusy(true);
     apiService.runReport(id, { from, to, department })
-      .then(r => { if (alive) { setResult(r); setPage(1); } })
+      .then(r => { if (alive) setResult(r); })
       .catch(e => { if (alive) { setResult(null); toast.error(e.message, { id: 'report' }); } })
       .finally(() => { if (alive) setBusy(false); });
     return () => { alive = false; };
   }, [id, from, to, department]);
+  const current = result?.id === id ? result : null;
+  const { rows, th } = useSorted(current?.rows || [], (r, k) => r[k]);
+  const paged = usePaged(rows);
 
-  const show = (c: ReportColumn, v: unknown) => {
-    if (v === null || v === undefined || v === '') return '—';
-    if (c.type === 'money') return money(v, settings.currency_symbol);
-    if (c.type === 'number') return Number(v).toLocaleString(undefined, { maximumFractionDigits: 1 });
-    if (c.type === 'date') return formatDate(String(v));
-    if (c.type === 'datetime') return formatDateTime(String(v));
-    return c.key === 'status' ? statusText(String(v)) : String(v);
-  };
-  const right = (c: ReportColumn) => c.type === 'money' || c.type === 'number';
   const print = async () => {
-    if (!result) return;
-    const cells = (r: Record<string, unknown>, tag: string, total = false) => result.columns.map((c, i) => html`<${raw(tag)} style="${right(c) ? 'text-align:right' : ''}">${total ? (c.total ? show(c, r[c.key]) : (i === 0 ? 'Total' : '')) : show(c, r[c.key])}</${raw(tag)}>`).join('');
-    const ok = await printDocument({
-      title: `${result.title} report`,
-      body: html`<h1>${result.title} report</h1><p class="muted">${settings.software_name} · ${formatDate(result.from)} to ${formatDate(result.to)}${department ? ` · ${department}` : ''}</p>
-        <table><thead><tr>${raw(result.columns.map(c => html`<th style="${right(c) ? 'text-align:right' : ''}">${c.label}</th>`).join(''))}</tr></thead>
-        <tbody>${raw(result.rows.map(r => `<tr>${cells(r, 'td')}</tr>`).join(''))}${raw(Object.keys(result.totals).length ? `<tr>${cells(result.totals, 'th', true)}</tr>` : '')}</tbody></table>`
+    if (!current) return;
+    const cells = (r: Record<string, unknown>, tag: string, total = false) => current.columns.map((c, i) => html`<${raw(tag)} class="${right(c) ? 'right' : ''}">${total ? (c.total ? show(c, r[c.key]) : (i === 0 ? 'Total' : '')) : show(c, r[c.key])}</${raw(tag)}>`).join('');
+    const ok = await printPaper({
+      title: `${current.title} report`, heading: current.title, sub: `${formatDate(current.from)} to ${formatDate(current.to)}${department ? `, ${department}` : ''}`, styles: '.right{text-align:right}',
+      body: `<table><thead><tr>${current.columns.map(c => html`<th class="${right(c) ? 'right' : ''}">${c.label}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${cells(r, 'td')}</tr>`).join('')}</tbody>${Object.keys(current.totals).length ? `<tfoot><tr>${cells(current.totals, 'th', true)}</tr></tfoot>` : ''}</table>`
     });
     if (!ok) toast.error('Allow pop-ups to print the report');
   };
-  const rows = result?.rows.slice((page - 1) * PAGE, page * PAGE) || [];
 
+  if (list && !list.length) return <Card><EmptyState icon="fa-chart-bar" title="No reports for you" hint="Your role does not include any of the data that reports are made of." /></Card>;
   return (
-    <div className="space-y-5">
-      <Tabs label="Report" value={id} onChange={setId} options={list.map(r => ({ value: r.id, label: r.title }))} />
-      <Card>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
-          <Field label="From"><input type="date" className={inputCls} value={from} max={to} onChange={e => setPeriod([e.target.value, to])} /></Field>
-          <Field label="To"><input type="date" className={inputCls} value={to} min={from} onChange={e => setPeriod([from, e.target.value])} /></Field>
-          <Field label="Department">
-            <select className={inputCls} value={department} onChange={e => setDepartment(e.target.value)}>
-              <option value="">All departments</option>
-              {departments.map(d => <option key={d.id} value={d.name}>{d.name}</option>)}
-            </select>
-          </Field>
-          <div className="flex gap-2">
-            <Button tone="secondary" icon="fa-print" disabled={!result?.rows.length} onClick={print} className="flex-1">Print</Button>
-            <Button icon="fa-file-csv" disabled={!result?.rows.length} className="flex-1" onClick={() => apiService.exportReport(id, { from, to, department }).catch(e => toast.error(e.message))}>CSV</Button>
+    <div className="grid grid-cols-1 lg:grid-cols-[15rem_minmax(0,1fr)] gap-5 items-start">
+      <PageActions>
+        <Button tone="secondary" icon="fa-print" disabled={!rows.length} onClick={print}>Print</Button>
+        {can('data.export') && <Button icon="fa-file-csv" disabled={!rows.length} onClick={() => apiService.exportReport(id, { from, to, department }).catch(e => toast.error(e.message))}>CSV</Button>}
+      </PageActions>
+      <SectionNav label="Reports" sections={(list || []).map(r => ({ id: r.id, title: r.title, icon: ICON[r.id] || 'fa-chart-bar', group: r.group }))} value={id} onChange={v => go('reports', v)} />
+      <div className="space-y-5 min-w-0">
+        <Card>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+            <Field label="From"><input type="date" className={inputCls} value={from} max={to} onChange={e => setDates([e.target.value, to])} /></Field>
+            <Field label="To"><input type="date" className={inputCls} value={to} min={from} onChange={e => setDates([from, e.target.value])} /></Field>
+            <Field label="Department"><select className={inputCls} value={department} onChange={e => setDepartment(e.target.value)}><option value="">All departments</option>{departments.map(d => <option key={d.id} value={d.name}>{d.name}</option>)}</select></Field>
           </div>
-        </div>
-        <div className="flex flex-wrap gap-2 mt-4">
-          {periods().map(([label, a, b]) => <Button key={label} size="sm" tone={a === from && b === to ? 'primary' : 'secondary'} aria-pressed={a === from && b === to} onClick={() => setPeriod([a, b])}>{label}</Button>)}
-        </div>
-      </Card>
-      {result && (
-        <Card flush title={result.title} actions={<span className="text-sm text-slate-500">{list.find(r => r.id === id)?.hint}{busy && ' · loading…'}</span>}>
-          <TableWrap>
-            <table className="data-table">
-              <thead><tr>{result.columns.map(c => <th key={c.key} className={right(c) ? 'num' : ''}>{c.label}</th>)}</tr></thead>
-              <tbody>
-                {rows.map((r, i) => <tr key={i}>{result.columns.map(c => <td key={c.key} className={right(c) ? 'num' : ''}>{show(c, r[c.key])}</td>)}</tr>)}
-                {!rows.length && <EmptyRow span={result.columns.length} icon="fa-chart-bar" title="Nothing in this period" hint="Choose other dates or another department." />}
-              </tbody>
-              {!!rows.length && !!Object.keys(result.totals).length && (
-                <tfoot><tr>{result.columns.map((c, i) => <td key={c.key} data-label={c.label} className={right(c) ? 'num' : ''}>{c.total ? show(c, result.totals[c.key]) : (i === 0 ? 'Total' : '')}</td>)}</tr></tfoot>
-              )}
-            </table>
-          </TableWrap>
-          <Pager page={page} pageSize={PAGE} total={result.rows.length} onPage={setPage} />
+          <div className="flex flex-wrap gap-2 mt-4">
+            {periods(ahead).map(([label, a, b]) => <Button key={label} size="sm" tone={a === from && b === to ? 'primary' : 'secondary'} aria-pressed={a === from && b === to} onClick={() => setDates([a, b])}>{label}</Button>)}
+          </div>
         </Card>
-      )}
+        <Card flush title={info?.title || 'Report'} actions={<span className="text-sm text-slate-500">{busy ? 'Loading…' : info?.hint}</span>}>
+          {current && (
+            <>
+              <TableWrap label={current.title}>
+                <table className={`data-table ${busy ? 'opacity-60' : ''}`}>
+                  <thead><tr>{current.columns.map(c => th(c.key, c.label, right(c) ? 'num' : ''))}</tr></thead>
+                  <tbody>
+                    {paged.rows.map((r, i) => <tr key={i}>{current.columns.map(c => <td key={c.key} className={right(c) ? 'num whitespace-nowrap' : ''}>{show(c, r[c.key])}</td>)}</tr>)}
+                    {!rows.length && <EmptyRow span={current.columns.length} icon="fa-chart-bar" title="Nothing in this period" hint="Choose other dates or another department." />}
+                  </tbody>
+                  {!!rows.length && !!Object.keys(current.totals).length && (
+                    <tfoot><tr className="font-semibold text-slate-800">{current.columns.map((c, i) => <td key={c.key} data-label={c.label} className={right(c) ? 'num whitespace-nowrap' : ''}>{c.total ? show(c, current.totals[c.key]) : (i === 0 ? 'Total' : '')}</td>)}</tr></tfoot>
+                  )}
+                </table>
+              </TableWrap>
+              {paged.pager}
+              {rows.length > 0 && <p className="px-5 py-3 border-t border-slate-100 text-xs text-slate-500">{plural(rows.length, 'row')}</p>}
+            </>
+          )}
+        </Card>
+      </div>
     </div>
   );
 };

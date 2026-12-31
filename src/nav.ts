@@ -18,7 +18,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { id: 'home', icon: 'fa-house', label: 'Home', words: 'start dashboard today' },
       { id: 'announcements', icon: 'fa-bullhorn', label: 'Announcements', feature: 'announcements', words: 'news policy' },
       { id: 'notifications', icon: 'fa-bell', label: 'Alerts', words: 'notifications messages' },
-      { id: 'my-payslips', icon: 'fa-receipt', label: 'My payslips', feature: 'payroll', words: 'salary pay' }
+      { id: 'my-payslips', icon: 'fa-receipt', label: 'My pay', feature: 'payroll', words: 'salary payslips advance loan' }
     ]
   },
   {
@@ -28,7 +28,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { id: 'org-chart', icon: 'fa-sitemap', label: 'Org chart', permission: 'hr.view', words: 'managers teams reporting' },
       { id: 'attendance', icon: 'fa-user-clock', label: 'Attendance', permission: 'hr.attendance', words: 'check in out time absent late' },
       { id: 'leaves', icon: 'fa-calendar-alt', label: 'Leave', permission: 'hr.leaves', words: 'vacation holiday sick time off' },
-      { id: 'salaries', icon: 'fa-file-invoice-dollar', label: 'Payroll', permission: 'hr.salaries.view', words: 'salary payslip pay' }
+      { id: 'salaries', icon: 'fa-file-invoice-dollar', label: 'Payroll', permission: ['hr.salaries.view', 'hr.loans'], words: 'salary payslip pay advance loan bank' }
     ]
   },
   {

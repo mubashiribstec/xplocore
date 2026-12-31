@@ -177,6 +177,8 @@ const shapeRows = async (m, rows, user) => {
     const hide = [...(can(user, 'hr.salaries.view') ? [] : SALARY_FIELDS), ...(can(user, 'hr.private') ? [] : PRIVATE_FIELDS)];
     for (const r of out) if (!isSelf(user, { user_id: r.user_id, employee_id: r.id })) for (const k of hide) delete r[k];
   }
+  // Everybody reads the department names, but not what a department may spend.
+  if (m === 'departments' && !can(user, ['inv.budget', 'inv.costs', 'hr.departments'])) for (const r of out) delete r.budget_allocated;
   if (COST_FIELDS[m] && !can(user, 'inv.costs')) for (const r of out) for (const k of COST_FIELDS[m]) delete r[k];
   if (m === 'roles') {
     if (!can(user, ['system.roles', 'hr.users'])) return out.map(({ id, label, color }) => ({ id, label, color }));

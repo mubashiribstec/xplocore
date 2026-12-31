@@ -2,6 +2,7 @@
 const express = require('express');
 const { query, withTx, pool } = require('../db');
 const { rowsOut } = require('../schema');
+const { toCsv } = require('../csv');
 const { audit, snapshot } = require('../audit');
 const { h, bad, notFound, writeLimiter } = require('../http');
 const { requirePerm } = require('../authz/permissions');
@@ -41,6 +42,17 @@ router.post('/payroll/:month/pay', writeLimiter, requirePerm('hr.salaries'), h(a
     catch (e) { if (!e.expose) throw e; errors.push({ employee_id, error: e.message }); }
   }
   res.json({ success: true, paid: paid.length, total: salaries.money(paid.reduce((t, p) => t + p.amount_paid, 0)), errors });
+}));
+// For the bank: who gets how much into which account.
+router.get('/payroll/:month/bank-list', requirePerm('hr.salaries'), requirePerm('hr.private'), requirePerm('data.export'), h(async (req, res) => {
+  const { rows } = await withConn(conn => payroll.preview(conn, req.user, req.params.month));
+  const list = rows.filter(r => (r.paid ? r.paid.payment_method : r.method) === 'BANK' && (r.paid || (r.net > 0 && !r.salary_missing))).map(r => ({
+    id: r.employee_id, name: r.name, account: r.bank_account || '', amount: r.paid ? r.paid.amount_paid : r.net, state: r.paid ? 'Paid' : 'To pay', paid_on: r.paid?.payment_date || '', ref: r.paid?.payment_ref || ''
+  }));
+  await audit(req, 'EXPORT', 'salary_history', req.params.month, `Bank list, ${list.length} people`);
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="bank_list_${req.params.month}.csv"`);
+  res.send(toCsv(list, [['id', 'Staff number'], ['name', 'Name'], ['account', 'Bank account'], ['amount', 'Amount'], ['state', 'State'], ['paid_on', 'Paid on'], ['ref', 'Reference']].map(([key, label]) => ({ key, label }))));
 }));
 router.delete('/salary_history/:id', writeLimiter, requirePerm('hr.salaries'), h(async (req, res) => {
   const slip = await withTx(conn => payroll.removePayslip(conn, req.user, req.params.id));

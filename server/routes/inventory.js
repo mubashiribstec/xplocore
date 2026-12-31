@@ -9,7 +9,7 @@ const { audit } = require('../audit');
 const { h, bad, notFound, writeLimiter } = require('../http');
 const { can, requirePerm, MODULES } = require('../authz/permissions');
 const { requireFeature } = require('../authz/features');
-const { assertItemInScope } = require('../authz/scope');
+const { assertItemInScope, employeeScope } = require('../authz/scope');
 const { matches } = require('../filetype');
 const inv = require('../services/inventory');
 const { createRecord } = require('./crud');
@@ -23,9 +23,10 @@ const action = (name, fn, perm, label = name.toUpperCase()) =>
     await audit(req, label, 'items', req.params.id);
     res.json({ success: true });
   }));
-// Names for the "assign to" pickers. Asset staff see everyone here, but no HR data.
-router.get('/people', requirePerm(['inv.move', 'inv.requests']), h(async (_req, res) => {
-  res.json(Array.from(await query('SELECT id, name, department FROM employees WHERE is_active = TRUE ORDER BY name')));
+// Names for the "assign to" and loan pickers: everyone, but no HR data.
+router.get('/people', requirePerm(['inv.move', 'inv.requests', 'hr.loans']), h(async (req, res) => {
+  const scope = can(req.user, ['inv.move', 'inv.requests']) ? null : employeeScope(req.user, 'e');
+  res.json(Array.from(await query(`SELECT e.id, e.name, e.department FROM employees e WHERE e.is_active = TRUE ${scope ? `AND ${scope.sql}` : ''} ORDER BY e.name`, scope ? scope.params : [])));
 }));
 
 // Ten chairs are ten assets, but one form: create them together or not at all.

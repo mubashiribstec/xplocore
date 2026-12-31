@@ -48,12 +48,21 @@ export interface LeaveBalance {
   employee_id?: string | null;
   leave_type: string;
   year: number;
+  /** Days of the year itself, without what was carried over. */
   total_days: number;
+  carried_days?: number;
   used_days: number;
   /** Days in requests that are still waiting for a decision. */
   pending_days?: number;
   remaining_days?: number;
+  /** Typed in for this person instead of following the rules. */
+  set_by_hand?: boolean;
+  carried_by_hand?: boolean;
+  /** What the rules would give. */
+  rule_days?: number;
+  rule_carried?: number;
 }
+export interface PersonBalances { employee_id: string; user_id: string | null; name: string; department?: string | null; balances: LeaveBalance[] }
 
 export interface Role {
   id: string;
@@ -118,11 +127,36 @@ export interface SalaryHistory {
   unpaid_days?: number;
   notes?: string | null;
   paid_by?: string;
+  /** YYYY-MM */
+  month?: string | null;
+  allowances?: number | null;
+  other_deductions?: number | null;
+  overtime_hours?: number | null;
+  overtime_pay?: number | null;
+  loan_deduction?: number | null;
+  rounding?: number | null;
+  payment_method?: string | null;
+  payment_ref?: string | null;
+  /** How the amounts came about; missing on payslips from before 3.0. */
+  breakdown?: {
+    allowances?: PayLine[]; deductions?: PayLine[]; pf_label?: string; carry?: PayCarry | null; job_title?: string; department?: string;
+    loans?: { id: string; kind: string; amount: number; balance: number }[]; attendance?: Record<string, number>;
+  } | null;
 }
+export interface PayLine { id?: string; label: string; amount: number }
+/** Unpaid days of the month before that were only known after it was paid (negative: paid after all). */
+export interface PayCarry { month: string; label: string; days: number; amount: number }
 
-export interface AttendanceDeleteRequest {
+/** A change of an own attendance entry that staff ask for and a manager decides. */
+export interface AttendanceCorrection {
   id: string;
-  attendance_id: string;
+  kind?: 'REMOVE' | 'CHANGE' | 'ADD' | null;
+  attendance_id: string | null;
+  employee_id?: string | null;
+  date?: string | null;
+  check_in?: string | null;
+  check_out?: string | null;
+  decision_note?: string | null;
   requested_by: string;
   reason: string;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
@@ -165,6 +199,13 @@ export interface LeaveRequest {
   decided_by?: string | null;
   decided_at?: string | null;
   created_at?: string | null;
+  /** Set when two approvals are needed and the first is given. */
+  first_approved_by?: string | null;
+}
+export interface LeaveCalendar {
+  month: string; from: string; to: string; holidays: string[];
+  /** `leave_type` is empty when the viewer may only know who is away. */
+  rows: { id: string; person: string; username: string; department?: string | null; start_date: string; end_date: string; half_day: boolean; status: 'PENDING' | 'APPROVED'; leave_type: string | null; self: boolean }[];
 }
 
 export interface Holiday {
@@ -211,6 +252,8 @@ export interface LookupOption {
   default_days?: number | null;
   /** Leave types only: unused days that move to the next year. */
   carry_forward_max?: number | null;
+  /** Leave types only: must be asked for this many days ahead. */
+  notice_days?: number | null;
 }
 export type LookupCategory = 'LEAVE_TYPE' | 'ASSET_CATEGORY' | 'ISSUE_TYPE' | 'DOC_TYPE' | 'HOLIDAY_TYPE' | 'PAYMENT_METHOD' | 'JOB_TITLE' | 'LOCATION' | 'LEAVING_REASON';
 /** A field an administrator added to staff records or assets. */
@@ -231,6 +274,10 @@ export interface Announcement {
   posted_at: string;
   expires_at?: string;
   color?: string;
+  /** Readers must confirm that they have read it. */
+  needs_ack?: boolean;
+  /** The signed-in person has confirmed. */
+  acked?: boolean;
 }
 
 export interface Notification {
@@ -241,6 +288,8 @@ export interface Notification {
   type: string;
   is_read: boolean;
   timestamp: string;
+  /** The page it is about, for example "leaves" or "items/AST-000001". */
+  link?: string | null;
 }
 
 export enum ItemStatus {
@@ -481,13 +530,43 @@ export interface PayrollRow {
   on_probation: boolean;
   pf_deduction: number;
   increment_due: boolean;
-  attendance: { present: number; late: number; half_day: number; on_leave: number; unpaid_leave: number; absent: number; working_days: number };
+  attendance: { present: number; late: number; half_day: number; on_leave: number; unpaid_leave: number; absent: number; working_days: number; hours: number };
   unpaid_days: number;
   suggested_deduction: number;
   total_pf: number;
   paid: SalaryHistory | null;
+  self: boolean;
+  /** Only for people who may see private details. */
+  bank_account?: string | null;
+  day_value: number;
+  late_days: number;
+  allowances: PayLine[];
+  other_deductions: PayLine[];
+  carry: PayCarry | null;
+  overtime_info: { hours: number; hours_off: number; amount: number } | null;
+  bonus: number; overtime: number; deduction: number; loan: number;
+  /** What the amounts would be without changes by hand. */
+  suggested: { bonus: number; overtime: number; deduction: number; loan: number };
+  changed: string[];
+  notes: string | null;
+  loans: { id: string; kind: string; balance: number; instalment: number }[];
+  rounding: number;
+  net: number;
+  method: string | null;
 }
-export interface PayrollPreview { month: string; month_year: string; rows: PayrollRow[] }
+export interface Loan {
+  id: string; employee_id: string; employee_name: string; kind: 'ADVANCE' | 'LOAN'; amount: number; instalment: number; start_month: string; reason?: string | null;
+  status: 'PENDING' | 'ACTIVE' | 'REJECTED' | 'PAID' | 'WRITTEN_OFF'; balance: number; created_at: string; decision_note?: string | null; payments?: LoanPayment[];
+}
+export interface LoanPayment { id?: string; loan_id: string; month?: string | null; amount: number; method: 'PAYROLL' | 'DIRECT' | string; note?: string | null; paid_at: string; recorded_by_name?: string | null }
+export interface SalaryOverview {
+  employee_id: string; name: string; base_salary: number; last_increment_date?: string | null;
+  /** Newest first; `from_month` is empty for the first salary. */
+  rates: { from_month: string | null; base_salary: number; reason?: string | null; created_at?: string | null }[];
+  parts: { id: string; label: string; kind: 'EARNING' | 'DEDUCTION'; method: 'FIXED' | 'PERCENT'; default_amount: number; applies_to: 'ALL' | 'SELECTED'; applies: boolean; own_amount: number | null; amount: number }[];
+}
+export interface Letter { title: string; body: string; missing: string[]; today: string }
+export interface PayrollPreview { month: string; month_year: string; /** The month is over. */ finished?: boolean; rows: PayrollRow[] }
 
 export interface AttendanceSummaryRow {
   employee_id: string;
@@ -495,6 +574,8 @@ export interface AttendanceSummaryRow {
   name: string;
   department?: string;
   is_active: boolean;
+  /** Entries of the month. */
+  records: number;
   working_days: number;
   month_working_days: number;
   present: number;
@@ -504,6 +585,9 @@ export interface AttendanceSummaryRow {
   unpaid_leave: number;
   absent: number;
   unpaid_days: number;
+  hours: number;
+  overtime: number;
+  overtime_off: number;
   /** Day of month -> P present, L late, D half-day, V leave, U unpaid leave, A absent, H holiday, O day off. */
   days: Record<number, string>;
 }
@@ -535,24 +619,37 @@ export interface HomeData {
   today: string;
   /** Current time in the organisation's time zone. */
   now: string;
+  /** False until an administrator confirmed the time zone. */
+  server_stamped: boolean;
   me: {
-    attendance: { open: AttendanceRecord | null; today: AttendanceRecord | null } | null;
+    attendance: { open: AttendanceRecord | null; today: AttendanceRecord | null; /** An entry that was never closed. */ forgotten: AttendanceRecord | null } | null;
     balances: LeaveBalance[] | null;
     requests: LeaveRequest[] | null;
     assets: Pick<InventoryItem, 'id' | 'name' | 'serial' | 'category' | 'assignmentDate'>[];
+    loans: Pick<Loan, 'id' | 'kind' | 'amount' | 'instalment' | 'balance' | 'status'>[];
+    to_acknowledge: Pick<Announcement, 'id' | 'title' | 'type' | 'posted_at'>[];
   };
   announcements: Announcement[];
   holidays: { date: string; label: string }[];
-  approvals: { leave: LeaveRequest[] | null; removals: { id: string; requested_by: string; reason: string }[] | null } | null;
-  away: { username: string; leave_type: string; end_date: string }[] | null;
+  approvals: { leave: LeaveRequest[] | null; corrections: AttendanceCorrection[] | null; loans: Loan[] | null } | null;
+  /** How the people the viewer looks after are doing right now. */
+  team: { total: number; in: number; done: number; late: number; on_leave: number; absent: number; off: number; waiting: string[] } | null;
+  away: { username: string; leave_type: string; end_date: string; half_day?: boolean }[] | null;
+  people: {
+    probation?: { id: string; name: string; date: string }[]; leaving?: { id: string; name: string; date: string }[];
+    documents?: { id: string; name: string; what: string; date: string }[]; birthdays?: { name: string; date: string }[];
+  } | null;
+  /** First steps of a new installation. */
+  setup: { id: 'company' | 'region' | 'departments' | 'staff' | 'holidays' | 'email'; done: boolean }[] | null;
   inventory: {
     low_stock: { category: string; available: number; threshold: number }[] | null;
     overdue_passes: { id: string; itemName: string; personName: string; expectedReturn: string }[] | null;
     warranties: { id: string; name: string; warranty: string }[] | null;
+    licences: { id: string; name: string; date: string }[] | null;
   } | null;
 }
 
-export interface ReportInfo { id: string; title: string; hint: string }
+export interface ReportInfo { id: string; title: string; hint: string; group: string; /** Looks at the time to come, for example papers that expire. */ ahead?: boolean }
 export interface ReportColumn { key: string; label: string; type?: 'number' | 'money' | 'date' | 'datetime'; total?: boolean }
 export interface ReportResult { id: string; title: string; from: string; to: string; columns: ReportColumn[]; rows: Record<string, unknown>[]; totals: Record<string, number> }
 
@@ -560,6 +657,8 @@ export interface DaySheetData {
   date: string; today: string; holiday: boolean;
   rows: {
     employee_id: string; name: string; department: string | null; has_login: boolean; self: boolean; working: boolean;
+    /** The day is part of a payslip and cannot be changed. */
+    locked: boolean;
     shift_start: string; shift_end: string; leave: { type: string; half_day: boolean } | null;
     record: { id: string; status: string; check_in: string | null; check_out: string | null; note: string | null } | null;
   }[];

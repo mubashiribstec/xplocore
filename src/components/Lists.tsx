@@ -63,10 +63,11 @@ const LISTS: ListDef[] = [
       { ...NAME, wide: true },
       { key: 'default_days', label: 'Days a year', type: 'number', step: 0.5, max: 366, hint: 'Empty: the number from Settings' },
       { key: 'carry_forward_max', label: 'Unused days that move on', type: 'number', step: 0.5, max: 366, hint: 'At most this many go into the next year' },
+      { key: 'notice_days', label: 'Ask at least this many days ahead', type: 'number', max: 366, hint: 'Empty: any time. Whoever approves leave may still record it.' },
       { key: 'color', label: 'Colour', type: 'colour', wide: true }, ACTIVE
     ],
-    blank: () => ({ category: 'LEAVE_TYPE', label: '', default_days: '', carry_forward_max: '', active: true, color: 'indigo' }),
-    line: r => [r.default_days === null || r.default_days === undefined || r.default_days === '' ? (r.value === 'UNPAID' ? 'no limit' : 'days from Settings') : `${plural(r.default_days, 'day')} a year`, Number(r.carry_forward_max) > 0 && `up to ${plural(r.carry_forward_max, 'day')} move on`].filter(Boolean).join(' · ')
+    blank: () => ({ category: 'LEAVE_TYPE', label: '', default_days: '', carry_forward_max: '', notice_days: '', active: true, color: 'indigo' }),
+    line: r => [r.default_days === null || r.default_days === undefined || r.default_days === '' ? (r.value === 'UNPAID' ? 'no limit' : 'days from Settings') : `${plural(r.default_days, 'day')} a year`, Number(r.carry_forward_max) > 0 && `up to ${plural(r.carry_forward_max, 'day')} move on`, Number(r.notice_days) > 0 && `${plural(r.notice_days, 'day')} notice`].filter(Boolean).join(' · ')
   }),
   {
     id: 'holidays', title: 'Holidays', icon: 'fa-umbrella-beach', group: 'Working time', one: 'holiday', hint: 'Days off for everyone. They are not counted as absence or leave.', table: 'holidays', permission: 'hr.calendar',

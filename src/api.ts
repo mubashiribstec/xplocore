@@ -1,4 +1,4 @@
-import { Announcement, AttendanceRecord, AttendanceSummary, AuditLogEntry, ContactDetails, CustomField, DaySheetData, Department, DeviceSession, EmployeeDocument, Holiday, HomeData, ImportResult, InventoryItem, LeaveBalance, LeaveRequest, LookupOption, Notification, PayrollPreview, PermissionCatalog, PersonalBudget, ReportInfo, ReportResult, Role, SalaryHistory, SettingsForm, Shift, SystemInfo, SystemSettings, User } from './types.ts';
+import { Announcement, AttendanceCorrection, AttendanceRecord, AttendanceSummary, AuditLogEntry, ContactDetails, CustomField, DaySheetData, Department, DeviceSession, EmployeeDocument, Holiday, HomeData, ImportResult, InventoryItem, LeaveBalance, LeaveCalendar, LeaveRequest, Letter, LetterTemplate, Loan, LoanPayment, LookupOption, Notification, PayrollPreview, PermissionCatalog, PersonBalances, PersonalBudget, ReportInfo, ReportResult, Role, SalaryHistory, SalaryOverview, SettingsForm, Shift, SystemInfo, SystemSettings, User } from './types.ts';
 import type { Session } from './lib/permissions.ts';
 import { datetimeLocal } from './lib/dates.ts';
 
@@ -208,34 +208,74 @@ export const apiService = {
   saveDaySheet(date: string, entries: { employee_id: string; status: string; check_in: string; check_out: string }[]): Promise<{ saved: number; errors: { employee_id: string; error: string }[] }> {
     return request('POST', 'attendance/day', { body: { date, entries } });
   },
-  requestAttendanceDelete(attendance_id: string, reason: string) { return request('POST', 'attendance_delete_requests', { body: { attendance_id, reason } }); },
-  decideAttendanceDelete(id: string, status: 'APPROVED' | 'REJECTED') {
-    return request('POST', `attendance_delete_requests/${enc(id)}/decision`, { body: { status } });
-  },
+  /** Own entry of today, an open session, and one whose check-out was forgotten. */
+  getOwnDay(): Promise<NonNullable<HomeData['me']['attendance']>> { return request('GET', 'attendance/me'); },
+  getCorrections(status?: string): Promise<AttendanceCorrection[]> { return this.get('attendance_delete_requests', { status }); },
+  /** Ask for an own entry to be added, changed or removed. */
+  requestCorrection(b: { kind: 'ADD' | 'CHANGE' | 'REMOVE'; attendance_id?: string; date?: string; check_in?: string | null; check_out?: string | null; reason: string }) { return request('POST', 'attendance_delete_requests', { body: b }); },
+  decideCorrection(id: string, status: 'APPROVED' | 'REJECTED', note?: string) { return request('POST', `attendance_delete_requests/${enc(id)}/decision`, { body: { status, note } }); },
+  withdrawCorrection(id: string) { return this.del('attendance_delete_requests', id); },
 
   // ------------------------------------------------------------------ leave
   getLeaveRequests(): Promise<LeaveRequest[]> { return this.get('leave_requests'); },
-  createLeave(l: Partial<LeaveRequest>): Promise<{ id: string; days: number }> { return request('POST', 'leave_requests', { body: l }); },
+  /** With `approve`, an approver records leave for somebody and approves it in one step. */
+  createLeave(l: Partial<LeaveRequest> & { approve?: boolean }): Promise<{ id: string; days: number; status: string }> { return request('POST', 'leave_requests', { body: l }); },
+  /** Working days a request would take; refused with the reason when it is not possible. */
+  getLeaveDays(q: { id?: string; employee_id?: string; leave_type: string; start_date: string; end_date: string; half_day?: boolean }): Promise<{ days: number; days_next_year: number }> { return request('GET', `leave-days${qs(q)}`); },
+  getLeaveCalendar(month: string): Promise<LeaveCalendar> { return request('GET', `leave-calendar${qs({ month })}`); },
   updateLeave(id: string, l: Partial<LeaveRequest>): Promise<{ id: string; days: number }> { return request('PUT', `leave_requests/${enc(id)}`, { body: l }); },
-  decideLeave(id: string, status: 'APPROVED' | 'REJECTED' | 'CANCELLED', note?: string) {
+  decideLeave(id: string, status: 'APPROVED' | 'REJECTED' | 'CANCELLED', note?: string): Promise<{ status: string; first_approved?: boolean }> {
     return request('POST', `leave_requests/${enc(id)}/decision`, { body: { status, note } });
   },
   deleteLeaveRequest(id: string) { return this.del('leave_requests', id); },
   getLeaveBalances(identityId: string, year?: number, kind: 'user' | 'employee' = 'user'): Promise<LeaveBalance[]> {
     return request('GET', `leave-balances/${enc(identityId)}${qs({ year, kind: kind === 'employee' ? 'employee' : undefined })}`);
   },
-  allocateLeave(b: { user_id?: string | null; employee_id?: string | null; leave_type: string; year: number; total_days: number }) {
+  /** Days left of everyone the caller may see. */
+  getAllBalances(year: number): Promise<PersonBalances[]> { return this.get('leave-balances', { year }); },
+  /** Empty days go back to the general rules. */
+  allocateLeave(b: { employee_id: string; leave_type: string; year: number; total_days?: number | null; carried_days?: number | null }) {
     return request('POST', 'leave-balances', { body: b });
   },
 
   // ------------------------------------------------------------------ payroll
   getPayrollPreview(month: string): Promise<PayrollPreview> { return request('GET', `payroll/preview${qs({ month })}`); },
-  paySalary(p: { employee_id: string; month: string; bonus?: number; deduction?: number; unpaid_days?: number; notes?: string }): Promise<{ id: string; amount_paid: number; pf_deduction: number; month_year: string }> {
-    return request('POST', 'salary_history', { body: p });
+  /** Keep what was typed until the month is paid. Empty values follow the suggestion again. */
+  savePayDraft(month: string, employeeId: string, b: { bonus: number | null; overtime: number | null; deduction: number | null; loan: number | null; notes: string }): Promise<{ net: number }> {
+    return request('PUT', `payroll/${enc(month)}/${enc(employeeId)}`, { body: b });
   },
-  applyIncrement(employeeId: string, percent?: number): Promise<{ base_salary: number; previous: number; percent: number }> {
-    return request('POST', `employees/${enc(employeeId)}/increment`, { body: { percent } });
+  paySalaries(month: string, b: { employee_ids: string[]; payment_date: string; payment_method?: string; payment_ref?: string }): Promise<{ paid: number; total: number; errors: { employee_id: string; error: string }[] }> {
+    return request('POST', `payroll/${enc(month)}/pay`, { body: b });
   },
+  async downloadBankList(month: string) { saveBlob(await request<Blob>('GET', `payroll/${enc(month)}/bank-list`, { blob: true }), `bank_list_${month}.csv`); },
+  getSalary(employeeId: string): Promise<SalaryOverview> { return request('GET', `employees/${enc(employeeId)}/salary`); },
+  saveSalary(employeeId: string, b: { base_salary?: number; from_month?: string; reason?: string; parts?: { id: string; applies: boolean; amount: number | null }[] }): Promise<{ base_salary: number; paid_months: string[] }> {
+    return request('PUT', `employees/${enc(employeeId)}/salary`, { body: b });
+  },
+  applyIncrement(employeeId: string, b: { percent?: number; from_month?: string } = {}): Promise<{ base_salary: number; previous: number; percent: number; paid_months: string[] }> {
+    return request('POST', `employees/${enc(employeeId)}/increment`, { body: b });
+  },
+
+  // ------------------------------------------------------------------ advances and loans
+  getMyLoans(): Promise<Loan[]> { return this.get('my/loans'); },
+  getLoans(): Promise<Loan[]> { return this.get('loans'); },
+  getLoanPayments(id: string): Promise<LoanPayment[]> { return this.get(`loans/${enc(id)}/payments`); },
+  createLoan(b: { employee_id?: string; kind: string; amount: number; instalment?: number | null; start_month?: string; reason?: string }): Promise<{ id: string; status: string }> { return request('POST', 'loans', { body: b }); },
+  decideLoan(id: string, status: 'APPROVED' | 'REJECTED', b: { note?: string; amount?: number; instalment?: number; start_month?: string } = {}) { return request('POST', `loans/${enc(id)}/decision`, { body: { status, ...b } }); },
+  changeLoan(id: string, b: { instalment?: number; start_month?: string }) { return request('PUT', `loans/${enc(id)}`, { body: b }); },
+  repayLoan(id: string, b: { amount: number; note?: string }): Promise<{ balance: number }> { return request('POST', `loans/${enc(id)}/payments`, { body: b }); },
+  writeOffLoan(id: string, note: string) { return request('POST', `loans/${enc(id)}/write-off`, { body: { note } }); },
+  deleteLoan(id: string) { return this.del('loans', id); },
+
+  // ------------------------------------------------------------------ announcements
+  /** "I have read this". */
+  confirmAnnouncement(id: string) { return request('POST', `announcements/${enc(id)}/ack`, { body: {} }); },
+  /** Who has read it; the others come first. */
+  getAnnouncementReaders(id: string): Promise<{ id: string; full_name: string; department?: string | null; acked_at: string | null }[]> { return request('GET', `announcements/${enc(id)}/acks`); },
+
+  // ------------------------------------------------------------------ letters
+  getLetterTemplates(): Promise<LetterTemplate[]> { return this.get('letter_templates'); },
+  getLetter(employeeId: string, templateId: string): Promise<Letter> { return request('GET', `employees/${enc(employeeId)}/letters/${enc(templateId)}`); },
 
   // ------------------------------------------------------------------ inventory
   getBudgets(): Promise<PersonalBudget[]> { return this.get('budgets'); },

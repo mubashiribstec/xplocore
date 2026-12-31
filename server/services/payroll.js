@@ -217,7 +217,7 @@ const pay = async (conn, user, body) => {
   const q = insertSql('salary_history', row);
   await conn.query(q.sql, q.params);
   await conn.query('DELETE FROM payroll_adjustments WHERE employee_id = ? AND month = ?', [emp.id, ym]);
-  if (emp.user_id && emp.user_id !== user.id) await notify(conn, emp.user_id, { sender: user.full_name, type: 'PAYROLL', event: 'payslip', message: `Your payslip for ${label} is ready. You find it under My pay.` });
+  if (emp.user_id && emp.user_id !== user.id) await notify(conn, emp.user_id, { sender: user.full_name, type: 'PAYROLL', event: 'payslip', link: 'my-payslips', message: `Your payslip for ${label} is ready. You find it under My pay.` });
   return { id, employee_name: emp.name, amount_paid: w.net, pf_deduction: w.pf_deduction, month_year: label };
 };
 

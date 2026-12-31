@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { THEME_COLORS } from '../types.ts';
 import { settingsNow } from '../lib/settings.ts';
@@ -134,13 +134,50 @@ export const usePaged = <T,>(all: T[], pageSize = 50) => {
   return { rows: all.slice((page - 1) * pageSize, page * pageSize), pager: <Pager page={page} pageSize={pageSize} total={all.length} onPage={setPage} /> };
 };
 
+const empty = (v: unknown) => v === null || v === undefined || v === '';
+const compare = (a: unknown, b: unknown) => (typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' }));
+/**
+ * Sort a table by pressing a column title. `value` gives what a column is sorted
+ * by; `th` draws the title. Empty values always come last.
+ */
+export const useSorted = <T,>(rows: T[], value: (row: T, key: string) => unknown, start = '', startDown = false) => {
+  const [by, setBy] = useState({ key: start, down: startDown });
+  const latest = useRef(value);
+  latest.current = value;
+  const sorted = useMemo(() => (!by.key ? rows : rows.map(r => ({ r, v: latest.current(r, by.key) })).sort((a, b) => (empty(a.v) || empty(b.v) ? Number(empty(a.v)) - Number(empty(b.v)) : compare(a.v, b.v) * (by.down ? -1 : 1))).map(x => x.r)), [rows, by]);
+  const th = (key: string, label: string, className = '') => (
+    <th key={key} className={className} aria-sort={by.key === key ? (by.down ? 'descending' : 'ascending') : undefined}>
+      <button type="button" onClick={() => setBy(b => ({ key, down: b.key === key && !b.down }))} className="inline-flex items-center gap-1.5 hover:text-slate-900">{label}<i className={`fas text-[10px] ${by.key === key ? (by.down ? 'fa-arrow-down' : 'fa-arrow-up') : 'fa-sort text-slate-400'}`} aria-hidden="true"></i></button>
+    </th>
+  );
+  return { rows: sorted, th };
+};
+
+/** A month with arrows. Works in every browser, unlike <input type="month">. */
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export const MonthPicker: React.FC<{ value: string; onChange: (ym: string) => void; label?: string; max?: string; ahead?: number }> = ({ value, onChange, label = 'Month', max, ahead = 1 }) => {
+  const [y, m] = value.split('-').map(Number), now = new Date().getFullYear();
+  const years = Array.from(new Set([...Array.from({ length: 7 + ahead }, (_, i) => now - 6 + i), y])).filter(n => !max || n <= Number(max.slice(0, 4))).sort((a, b) => a - b);
+  const set = (year: number, month: number) => { const ym = `${year}-${String(month).padStart(2, '0')}`; onChange(max && ym > max ? max : ym); };
+  const move = (n: number) => { const d = new Date(y, m - 1 + n, 1); set(d.getFullYear(), d.getMonth() + 1); };
+  const cls = `${inputCls} !w-auto !px-3`;
+  return (
+    <div className="flex items-center gap-1.5" role="group" aria-label={label}>
+      <IconButton icon="fa-chevron-left" label="Month before" onClick={() => move(-1)} />
+      <select aria-label="Month" className={cls} value={m} onChange={e => set(y, Number(e.target.value))}>{MONTH_NAMES.map((n, i) => <option key={n} value={i + 1} disabled={!!max && `${y}-${String(i + 1).padStart(2, '0')}` > max}>{n}</option>)}</select>
+      <select aria-label="Year" className={cls} value={y} onChange={e => set(Number(e.target.value), m)}>{years.map(n => <option key={n} value={n}>{n}</option>)}</select>
+      <IconButton icon="fa-chevron-right" label="Month after" disabled={!!max && value >= max} onClick={() => move(1)} />
+    </div>
+  );
+};
+
 /** Tabs / segmented choice. */
-interface TabsProps<T extends string> { value: T; onChange: (v: T) => void; options: { value: T; label: string; icon?: string }[]; label: string }
+interface TabsProps<T extends string> { value: T; onChange: (v: T) => void; options: { value: T; label: string; icon?: string; /** Number of things that wait there. */ count?: number }[]; label: string }
 export const Tabs = <T extends string>({ value, onChange, options, label }: TabsProps<T>) => (
   <div className="flex gap-1 p-1 bg-slate-200/70 rounded-xl overflow-x-auto max-w-full w-fit" role="group" aria-label={label}>
     {options.map(o => (
       <button key={o.value} type="button" aria-pressed={value === o.value} onClick={() => onChange(o.value)} className={`px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition ${value === o.value ? 'bg-white text-primary-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>
-        {o.icon && <i className={`fas ${o.icon} mr-2`} aria-hidden="true"></i>}{o.label}
+        {o.icon && <i className={`fas ${o.icon} mr-2`} aria-hidden="true"></i>}{o.label}{!!o.count && <span className="ml-2 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[11px] font-bold">{o.count}</span>}
       </button>
     ))}
   </div>
@@ -193,6 +230,13 @@ export const Notice: React.FC<{ tone?: keyof typeof NOTICE; action?: React.React
     {action && <div className="flex flex-wrap gap-2 shrink-0">{action}</div>}
   </div>
 );
+
+/** One number with its name; several stand side by side. Pressing it can filter the list below. */
+export const Stat: React.FC<{ label: string; value: React.ReactNode; hint?: React.ReactNode; onClick?: () => void; active?: boolean }> = ({ label, value, hint, onClick, active }) => {
+  const body = <><span className="block text-sm text-slate-600">{label}</span><span className="block text-2xl font-semibold text-slate-900 mt-0.5">{value}</span>{hint && <span className="block text-xs text-slate-500 mt-0.5">{hint}</span>}</>;
+  const cls = 'block text-left rounded-xl border px-4 py-3';
+  return onClick ? <button type="button" aria-pressed={active} onClick={onClick} className={`${cls} transition ${active ? 'border-primary-500 bg-primary-50' : 'border-slate-200 bg-white hover:bg-slate-50'}`}>{body}</button> : <div className={`${cls} border-slate-200 bg-white`}>{body}</div>;
+};
 
 /** Round picture with the initials of a person. */
 const AVATAR = ['bg-indigo-100 text-indigo-700', 'bg-emerald-100 text-emerald-700', 'bg-amber-100 text-amber-800', 'bg-rose-100 text-rose-700', 'bg-blue-100 text-blue-700', 'bg-violet-100 text-violet-700', 'bg-teal-100 text-teal-700'];
@@ -271,7 +315,7 @@ const STATUS_TONE: Record<string, string> = {
   BLOCKED: R, OFF: S, OPEN: R, PENDING: A, FIXED: G, CLOSED: S, APPROVED: G, REJECTED: R, CANCELLED: S,
   PRESENT: G, LATE: A, 'HALF-DAY': V, ABSENT: R, 'ON-LEAVE': B, ACTIVE: G, DISABLED: S, INACTIVE: S,
   RECEIVED: G, RETURNED: G, REPAIRED: G, ADDED: G, ORDERED: S, 'GATE-OUT': A, 'GATE-IN': G, 'RETURNED-FAULTY': R,
-  'OVER BUDGET': R, 'NEAR LIMIT': A, 'ON TRACK': G, OUT: A, IN: G
+  'OVER BUDGET': R, 'NEAR LIMIT': A, 'ON TRACK': G, OUT: A, IN: G, PAID: G, 'WRITTEN-OFF': S, WRITTEN_OFF: S, DONE: G, LOST: R
 };
 export const StatusBadge: React.FC<{ status?: string | null }> = ({ status }) => (
   <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border whitespace-nowrap ${STATUS_TONE[String(status)] || S}`}>{statusText(status)}</span>

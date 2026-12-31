@@ -87,6 +87,16 @@ d('attendance', () => {
     expect(String((await one("SELECT check_out FROM attendance WHERE id = 'OLD'")).check_out)).toBe(`${time.addDays(today, -2)} 17:00:00`);
     await set({ forgotten_checkout: 'ASK' });
   });
+  it('the own card knows today and a check-out that was forgotten', async () => {
+    expect(await get('/attendance/me', 'sara')).toMatchObject({ today: null, open: null, forgotten: null });
+    const before = time.addDays(today, -2);
+    await record('sara', before, '09:00', null);
+    expect((await get('/attendance/me', 'sara')).forgotten).toMatchObject({ date: before });
+    await send('post', '/attendance/check-in', 'sara', {}, 201);
+    const mine = await get('/attendance/me', 'sara');
+    expect(mine.today.check_in).toBeTruthy();
+    expect((await get('/attendance/me', 'omar')).today).toBe(null);
+  });
   it('being late often costs half a day when the administrator set that', async () => {
     for (const day of ['2026-03-02', '2026-03-03', '2026-03-04']) await record('omar', day, '09:40', '17:00', { status: 'LATE' });
     expect(await row('2026-03', 'omar')).toMatchObject({ late: 3, late_days: 0 });
@@ -144,6 +154,7 @@ d('leave', () => {
     await send('put', `/lookup_options/${type.id}`, 'admin', { notice_days: null }, 200);
     await ask('sara', { start_date: mon, end_date: mon });
     expect((await lastAlert('boss')).message).toMatch(/Sara Staff asks for .* \(1 day\)/);
+    expect((await get('/notifications', 'boss'))[0]).toMatchObject({ link: 'leaves', is_read: false });
   });
   it('nobody takes leave before joining or after the last day', async () => {
     const mon = nextMonday(today);
@@ -180,6 +191,18 @@ d('leave', () => {
     expect((await ask('sara', week)).days).toBe(8);
     await set({ leave_counting: 'WORKING' });
   });
+  it('the form can say what a request takes before it is sent', async () => {
+    const mon = nextMonday(today), q = (extra = '') => `/leave-days?leave_type=VACATION&start_date=${mon}&end_date=${time.addDays(mon, 7)}${extra}`;
+    expect(await get(q(), 'sara')).toMatchObject({ days: 6 });
+    expect(await get(`/leave-days?leave_type=VACATION&start_date=${mon}&end_date=${mon}&half_day=true`, 'sara')).toMatchObject({ days: 0.5 });
+    expect((await send('get', `/leave-days?leave_type=VACATION&start_date=${time.addDays(mon, 3)}&end_date=${mon}`, 'sara', undefined, 400)).error).toBeTruthy();
+    await send('get', q(`&employee_id=${ids.omarEmp}`), 'sara', undefined, 403);
+    await send('get', q(`&employee_id=${ids.omarEmp}`), 'boss', undefined, 403);                       // another department
+    expect(await get(q(`&employee_id=${ids.saraEmp}`), 'boss')).toMatchObject({ days: 6 });
+    const { id } = await ask('sara', { start_date: mon, end_date: mon });
+    await send('get', `/leave-days?leave_type=VACATION&start_date=${mon}&end_date=${mon}`, 'sara', undefined, 409);
+    expect(await get(`/leave-days?id=${id}&leave_type=VACATION&start_date=${mon}&end_date=${mon}`, 'sara')).toMatchObject({ days: 1 });
+  });
   it('allowances follow the rules until someone sets them: share for new staff, days carried over', async () => {
     const y = Number(today.slice(0, 4)), type = await one("SELECT id, default_days FROM lookup_options WHERE category = 'LEAVE_TYPE' AND value = 'VACATION'");
     await send('put', `/lookup_options/${type.id}`, 'admin', { default_days: 24, carry_forward_max: 5 }, 200);
@@ -192,7 +215,7 @@ d('leave', () => {
     expect(await bal('sara', y - 1)).toMatchObject({ carried_days: 0 });
     // by hand, and back to the rules
     await send('post', '/leave-balances', 'hr', { user_id: ids.sara, leave_type: 'VACATION', year: y, total_days: 30, carried_days: 2 }, 200);
-    expect(await bal('sara', y)).toMatchObject({ total_days: 30, carried_days: 2, set_by_hand: true });
+    expect(await bal('sara', y)).toMatchObject({ total_days: 30, carried_days: 2, set_by_hand: true, carried_by_hand: true, rule_days: 24, rule_carried: 5 });
     await send('post', '/leave-balances', 'hr', { user_id: ids.sara, leave_type: 'VACATION', year: y, total_days: '', carried_days: '' }, 200);
     expect(await bal('sara', y)).toMatchObject({ total_days: 24, carried_days: 5, set_by_hand: false });
     // joined in October: 3 of 12 months
@@ -288,6 +311,17 @@ d('payroll', () => {
     expect(mine[0]).toMatchObject({ amount_paid: 61200, breakdown: { attendance: { working_days: 22 } } });
     expect(mine[0]).not.toHaveProperty('paid_by');
     await set({ salary_rounding: '0' });
+  });
+  it('the bank gets a list of who is paid how much into which account', async () => {
+    await send('put', `/employees/${ids.saraEmp}`, 'admin', { bank_account: 'PK36 0001' }, 200);
+    await send('post', `/payroll/${month}/pay`, 'hr', { employee_ids: [ids.saraEmp], payment_date: '2026-03-31', payment_method: 'BANK', payment_ref: 'R-7' }, 200);
+    await send('post', `/payroll/${month}/pay`, 'hr', { employee_ids: [ids.omarEmp], payment_date: '2026-03-31', payment_method: 'CASH' }, 200);
+    const r = await api('get', `/payroll/${month}/bank-list`, 'hr');
+    expect(r.status).toBe(200);
+    expect(r.headers['content-type']).toMatch(/csv/);
+    expect(r.text).toMatch(/Sara Staff.*PK36 0001.*60000.*Paid.*2026-03-31.*R-7/);
+    expect(r.text).not.toContain('Omar Sales');                                          // paid in cash
+    for (const who of ['sara', 'boss']) await send('get', `/payroll/${month}/bank-list`, who, undefined, 403);
   });
   it('a paid month is locked for attendance until the payslip is undone', async () => {
     const e = await record('sara', '2026-03-10', '09:00', '17:00');
@@ -418,6 +452,17 @@ d('letters, reminders, home and reports', () => {
     expect((await get('/home', 'sara')).me.to_acknowledge).toHaveLength(0);
     expect((await get('/home', 'boss')).team).toMatchObject({ total: expect.any(Number) });
   });
+  it('department budgets and names for pickers stay with the people who need them', async () => {
+    const dep = (await get('/departments')).find(x => x.name === 'IT');
+    await send('put', `/departments/${dep.id}`, 'admin', { budget_allocated: 5000 }, 200);
+    expect((await get('/departments')).find(x => x.name === 'IT').budget_allocated).toBe(5000);
+    expect((await get('/departments', 'sara')).find(x => x.name === 'IT')).not.toHaveProperty('budget_allocated');
+    await send('get', '/people', 'sara', undefined, 403);
+    await send('put', `/users/${ids.sara}`, 'admin', { permission_overrides: { add: ['hr.loans'], remove: [] } }, 200);
+    expect((await get('/people', 'sara')).map(p => p.name)).toEqual(['Sara Staff']);
+    await send('put', `/users/${ids.sara}`, 'admin', { permission_overrides: { add: [], remove: [] } }, 200);
+    expect((await get('/people')).length).toBeGreaterThan(3);
+  });
   it('every report runs, for each role that may see it', async () => {
     for (const who of ['admin', 'hr', 'boss']) for (const r of await get('/reports', who)) await get(`/reports/${r.id}?from=2026-01-01&to=2026-12-31`, who);
     expect((await get('/reports', 'hr')).map(r => r.id)).toEqual(expect.arrayContaining(['bank', 'fund', 'loans', 'staff', 'documents', 'leave_days']));
@@ -426,6 +471,7 @@ d('letters, reminders, home and reports', () => {
     await set({ pf_label: 'Pension', module_loans: false });
     expect((await get('/reports', 'hr')).find(r => r.id === 'fund').title).toBe('Pension');
     expect((await get('/reports', 'hr')).map(r => r.id)).not.toContain('loans');
+    await send('get', '/reports/loans?from=2026-01-01&to=2026-12-31', 'hr', undefined, 404);
     await set({ pf_label: 'Provident fund', module_loans: true });
   });
 });

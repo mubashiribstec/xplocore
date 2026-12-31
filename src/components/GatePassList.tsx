@@ -8,7 +8,6 @@ import toast from 'react-hot-toast';
 interface GatePassListProps {
   records: GatePassRecord[];
   canManage?: boolean;
-  company: string;
   onAdd?: () => void;
   onEdit?: (record: GatePassRecord) => void;
   /** Mark an outward pass as returned. */
@@ -16,7 +15,7 @@ interface GatePassListProps {
   onDelete?: (record: GatePassRecord) => void;
 }
 
-const GatePassList: React.FC<GatePassListProps> = ({ records, canManage, company, onAdd, onEdit, onClose, onDelete }) => {
+const GatePassList: React.FC<GatePassListProps> = ({ records, canManage, onAdd, onEdit, onClose, onDelete }) => {
   const paged = usePaged(records);
   const open = records.filter(r => r.status === 'OPEN');
   const overdue = (r: GatePassRecord) => r.status === 'OPEN' && !!r.expectedReturn && toYmd(r.expectedReturn) < todayYmd();
@@ -61,7 +60,7 @@ const GatePassList: React.FC<GatePassListProps> = ({ records, canManage, company
                   {canManage && (
                     <td className="px-6 py-4">
                       <div className="flex justify-center gap-2">
-                        <IconButton icon="fa-print" label="Print gate pass" onClick={async () => { if (!await printGatePass(r, company)) toast.error('Allow pop-ups to print'); }} />
+                        <IconButton icon="fa-print" label="Print gate pass" onClick={async () => { if (!await printGatePass(r)) toast.error('Allow pop-ups to print'); }} />
                         {onClose && r.type === 'OUT' && r.status === 'OPEN' && (
                           <button type="button" onClick={() => onClose(r)} title="Mark as returned" aria-label="Mark as returned" className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 flex items-center justify-center"><i className="fas fa-rotate-left text-xs"></i></button>
                         )}

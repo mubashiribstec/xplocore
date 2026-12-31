@@ -42,6 +42,9 @@ router.delete('/leave_requests/:id', writeLimiter, requirePerm('hr.leaves'), h(a
   await audit(req, 'DELETE', 'leave_requests', req.params.id, { deleted: snapshot(row) });
   res.json({ success: true });
 }));
+router.get('/leave-days', requirePerm('hr.leaves'), h(async (req, res) => {
+  res.json(await withConn(conn => leave.quote(conn, req.user, req.query)));
+}));
 router.get('/leave-calendar', requirePerm('hr.leaves'), h(async (req, res) => {
   res.json(await withConn(conn => leave.calendar(conn, req.user, String(req.query.month || orgToday().slice(0, 7)))));
 }));
@@ -74,6 +77,10 @@ router.post('/attendance/check-out', writeLimiter, requirePerm('hr.attendance'),
   const out = await withTx(conn => attendance.checkOut(conn, req.user, req.body || {}));
   await audit(req, 'CHECK-OUT', 'attendance', out.id);
   res.json({ success: true, ...out });
+}));
+// Own entry of today, a session that is still open, and one that was forgotten.
+router.get('/attendance/me', requirePerm('hr.attendance'), h(async (req, res) => {
+  res.json(await withConn(async conn => attendance.ownDay(conn, await resolvePerson(conn, { user_id: req.user.id }))));
 }));
 router.get('/attendance/day', requirePerm('hr.attendance.manage'), h(async (req, res) => {
   res.json(await withConn(conn => timesheet.daySheet(conn, req.user, String(req.query.date || orgToday()))));

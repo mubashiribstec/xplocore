@@ -70,7 +70,7 @@ const create = async (conn, user, body) => {
   await conn.query(q.sql, q.params);
   if (own) {
     await notifyAll(conn, await decidersFor(conn, 'hr.loans', person, user.id), {
-      sender: user.full_name, type: 'LOAN', event: 'loan', message: `${emp.name} asks for ${KINDS[t.kind]} of ${settings.get().currency_symbol || ''} ${t.amount.toLocaleString('en-US')}.${body.reason ? ` Reason: ${String(body.reason).slice(0, 200)}` : ''}`
+      sender: user.full_name, type: 'LOAN', event: 'loan', link: 'salaries/loans', message: `${emp.name} asks for ${KINDS[t.kind]} of ${settings.get().currency_symbol || ''} ${t.amount.toLocaleString('en-US')}.${body.reason ? ` Reason: ${String(body.reason).slice(0, 200)}` : ''}`
     });
   }
   return { id, status: own ? 'PENDING' : 'ACTIVE' };
@@ -89,7 +89,7 @@ const decide = async (conn, user, id, status, body = {}) => {
   } else await conn.query("UPDATE loans SET status = 'REJECTED' WHERE id = ?", [id]);
   await conn.query('UPDATE loans SET decided_by = ?, decided_at = UTC_TIMESTAMP(), decision_note = ? WHERE id = ?', [user.id, why, id]);
   if (emp.user_id && emp.user_id !== user.id) {
-    await notify(conn, emp.user_id, { sender: user.full_name, type: 'LOAN', event: 'loan', message: `Your request for ${KINDS[loan.kind] || 'an advance'} was ${status === 'APPROVED' ? 'approved' : 'declined'}.${why ? ` ${why}` : ''}` });
+    await notify(conn, emp.user_id, { sender: user.full_name, type: 'LOAN', event: 'loan', link: 'my-payslips', message: `Your request for ${KINDS[loan.kind] || 'an advance'} was ${status === 'APPROVED' ? 'approved' : 'declined'}.${why ? ` ${why}` : ''}` });
   }
   return { id, status: status === 'APPROVED' ? 'ACTIVE' : 'REJECTED' };
 };

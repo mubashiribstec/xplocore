@@ -25,21 +25,22 @@ const TITLES = {
 
 /**
  * Tell one person something. `event` names the setting (notify_<event>) that
- * decides between alert and e-mail, alert only, and nothing. Inside withTx the
- * e-mail waits for the commit.
+ * decides between alert and e-mail, alert only, and nothing. `link` is the page
+ * it is about ("leaves", "items/AST-000001"). Inside withTx the e-mail waits for
+ * the commit.
  */
-const notify = async (conn, recipientId, { sender = 'System', message, type = 'INFO', event = null }) => {
+const notify = async (conn, recipientId, { sender = 'System', message, type = 'INFO', event = null, link = null }) => {
   if (!recipientId || !message) return;
   const channel = event ? settings.get()[`notify_${event}`] || 'BOTH' : 'BOTH';
   if (channel === 'OFF') return;
   await conn.query(
-    'INSERT INTO notifications (recipient_id, sender_name, message, type, is_read, timestamp) VALUES (?, ?, ?, ?, 0, UTC_TIMESTAMP())',
-    [recipientId, String(sender).slice(0, 100), String(message), String(type).slice(0, 50)]
+    'INSERT INTO notifications (recipient_id, sender_name, message, type, link, is_read, timestamp) VALUES (?, ?, ?, ?, ?, 0, UTC_TIMESTAMP())',
+    [recipientId, String(sender).slice(0, 100), String(message), String(type).slice(0, 50), link ? String(link).slice(0, 120) : null]
   );
   if (channel !== 'BOTH' || !isConfigured()) return;
   const u = (await conn.query('SELECT email FROM users WHERE id = ? AND is_active = TRUE', [recipientId]))[0];
   if (!u?.email) return;
-  const base = String(settings.get().public_url || '').replace(/\/$/, '');
+  const site = String(settings.get().public_url || '').replace(/\/$/, ''), base = site && link ? `${site}/#/${link}` : site;
   const mail = {
     to: u.email, subject: `${settings.get().software_name || 'XploCore'}: ${TITLES[type] || type}`,
     text: `${message}\n\n— ${sender}${base ? `\n${base}` : ''}`,
@@ -84,7 +85,7 @@ const notifyAudience = async (conn, a, author) => {
   const rows = await conn.query('SELECT id, role, department, scope_departments FROM users WHERE is_active = TRUE AND id <> ?', [author.id]);
   const meant = rows.filter(u => !a.audience || a.audience === 'ALL' || (a.audience === 'ROLE' ? u.role === a.audience_value : departmentsOf(u).includes(a.audience_value)));
   await notifyAll(conn, meant.map(u => u.id), {
-    sender: author.full_name, type: 'ANNOUNCEMENT', event: 'announcement', message: `${a.title}${a.needs_ack ? ' (please confirm that you have read it)' : ''}`
+    sender: author.full_name, type: 'ANNOUNCEMENT', event: 'announcement', link: `announcements/${a.id}`, message: `${a.title}${a.needs_ack ? ' (please confirm that you have read it)' : ''}`
   });
 };
 

@@ -13,9 +13,9 @@ export const optionsOf = (category: LookupCategory, keep?: string | null): [stri
   return keep && !out.some(([v]) => v === keep) ? [...out, [keep, statusText(keep)]] : out;
 };
 export const lookupsOf = (category: LookupCategory) => lookups.filter(o => o.category === category && o.active !== false);
-/** The name to show for a stored value. */
+/** The name to show for a stored value. Text that somebody typed is shown as it is. */
 export const labelOf = (category: LookupCategory, value?: string | null): string =>
-  lookups.find(o => o.category === category && o.value === value)?.label || statusText(value);
+  lookups.find(o => o.category === category && o.value === value)?.label || (/\p{Ll}/u.test(value || '') ? value! : statusText(value));
 
 const TYPES: Record<CustomField['type'], FieldDef['type']> = { TEXT: 'text', NUMBER: 'number', DATE: 'date', CHOICE: 'choice', YESNO: 'bool' };
 export const customFieldsOf = (entity: CustomField['entity']) => fields.filter(f => f.entity === entity);

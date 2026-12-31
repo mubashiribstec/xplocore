@@ -50,7 +50,8 @@ const figures = (type, person, year, rows, firstYear) => {
     carried = Math.max(0, Math.min(max, half(left)));
   }
   const row = rowOf(year);
-  return { row, total: totalOf(year), carried: Number(row?.carried_days ?? (max > 0 ? carried : 0)), used: Number(row?.used_days || 0) };
+  const byRules = max > 0 ? carried : 0;
+  return { row, total: totalOf(year), carried: Number(row?.carried_days ?? byRules), used: Number(row?.used_days || 0), rule_days: byRule(type, person, year), rule_carried: byRules };
 };
 /** The first year in which leave was kept here. Nothing is carried over from before that. */
 const firstLeaveYear = async (conn) => Number((await conn.query('SELECT MIN(YEAR(start_date)) AS y FROM leave_requests'))[0]?.y) || null;
@@ -113,7 +114,8 @@ const balanceTable = async (conn, people, year) => {
         return {
           id: f.row?.id || balanceId(p, t.value, year), user_id: p.user_id, employee_id: p.employee_id, leave_type: t.value, year,
           total_days: f.total, carried_days: f.carried, used_days: f.used, pending_days: pending,
-          remaining_days: Math.max(0, f.total + f.carried - f.used - pending), set_by_hand: f.row?.total_days !== null && f.row?.total_days !== undefined
+          remaining_days: Math.max(0, f.total + f.carried - f.used - pending), set_by_hand: (f.row?.total_days ?? null) !== null, carried_by_hand: (f.row?.carried_days ?? null) !== null,
+          rule_days: f.rule_days, rule_carried: f.rule_carried
         };
       })
     };
@@ -229,10 +231,28 @@ const create = async (conn, user, body) => {
   // An approver who records leave for someone else can approve it in the same step.
   if (body.approve && onBehalf) return { days: cost.days, ...(await decide(conn, user, id, 'APPROVED')) };
   await notifyAll(conn, await decidersFor(conn, 'hr.leaves.approve', person, user.id), {
-    sender: user.full_name, type: 'LEAVE', event: 'leave_request',
+    sender: user.full_name, type: 'LEAVE', event: 'leave_request', link: 'leaves',
     message: `${person.name} asks for ${type.label.toLowerCase()} ${span(row)} (${dayCount(cost.days)}).${row.reason ? ` Reason: ${row.reason.slice(0, 200)}` : ''}`
   });
   return { id, days: cost.days, status: 'PENDING' };
+};
+
+/** What a request would take from the allowance, so the form can say it before it is sent. */
+const quote = async (conn, user, q) => {
+  let person, own = false;
+  const row = q.id ? (await conn.query('SELECT * FROM leave_requests WHERE id = ?', [q.id]))[0] : null;
+  if (q.id && !row) throw notFound('Leave request not found');
+  if (row ? isSelf(user, row) : !q.employee_id || q.employee_id === user.employee_id) {
+    person = await resolvePerson(conn, row ? personOfRow(row) : { user_id: user.id });
+    own = !user.isAdmin;
+  } else {
+    if (!isApprover(user)) throw forbidden('You can only request leave for yourself');
+    person = await resolvePerson(conn, row ? personOfRow(row) : { employee_id: q.employee_id });
+    await assertPersonInScope(conn, user, person);
+  }
+  const type = (await loadType(conn, String(q.leave_type || ''))) || { value: '', label: 'Leave' };
+  const { days, days_next_year } = await assess(conn, person, type, { start_date: q.start_date, end_date: q.end_date, half_day: String(q.half_day) === 'true' && q.start_date === q.end_date }, { excludeId: q.id, own });
+  return { days, days_next_year };
 };
 
 const loadForUpdate = async (conn, id) => {
@@ -241,7 +261,7 @@ const loadForUpdate = async (conn, id) => {
   return rows[0];
 };
 const tell = async (conn, user, person, message) => {
-  if (person.user_id && person.user_id !== user.id) await notify(conn, person.user_id, { sender: user.full_name, type: 'LEAVE', event: 'leave_decision', message });
+  if (person.user_id && person.user_id !== user.id) await notify(conn, person.user_id, { sender: user.full_name, type: 'LEAVE', event: 'leave_decision', link: 'leaves', message });
 };
 
 /** Change dates / type / reason. Owners while pending; approvers at any time (balance follows). */
@@ -305,7 +325,7 @@ const decide = async (conn, user, id, status, note) => {
       await conn.query('UPDATE leave_requests SET first_approved_by = ?, first_approved_at = UTC_TIMESTAMP() WHERE id = ?', [user.id, id]);
       const all = (await holders(conn, 'hr.leaves.approve')).filter(u => seesAll(u) && u.id !== user.id && u.id !== person.user_id), hr = all.filter(u => !u.isAdmin);
       await notifyAll(conn, (hr.length ? hr : all).map(u => u.id), {
-        sender: user.full_name, type: 'LEAVE', event: 'leave_request', message: `${user.full_name} approved ${label} for ${person.name} ${span(cur)}. Your approval is needed as well.`
+        sender: user.full_name, type: 'LEAVE', event: 'leave_request', link: 'leaves', message: `${user.full_name} approved ${label} for ${person.name} ${span(cur)}. Your approval is needed as well.`
       });
       return { id, status: 'PENDING', first_approved: true };
     }
@@ -319,7 +339,7 @@ const decide = async (conn, user, id, status, note) => {
   }
   await conn.query('UPDATE leave_requests SET status = ?, decided_by = ?, decided_at = UTC_TIMESTAMP(), decision_note = ? WHERE id = ?', [status, user.id, why, id]);
   if (self) {
-    await notifyAll(conn, await decidersFor(conn, 'hr.leaves.approve', person, user.id), { sender: user.full_name, type: 'LEAVE', event: 'leave_request', message: `${person.name} cancelled ${label} ${span(cur)}.` });
+    await notifyAll(conn, await decidersFor(conn, 'hr.leaves.approve', person, user.id), { sender: user.full_name, type: 'LEAVE', event: 'leave_request', link: 'leaves', message: `${person.name} cancelled ${label} ${span(cur)}.` });
   } else {
     await tell(conn, user, person, `Your ${label} ${span(cur)} was ${status === 'REJECTED' ? 'declined' : status.toLowerCase()}.${why ? ` ${why}` : ''}`);
   }
@@ -410,4 +430,4 @@ const calendar = async (conn, user, ym) => {
   };
 };
 
-module.exports = { create, update, decide, remove, balancesFor, balancesOfAll, allocate, recountAround, calendar, UNPAID };
+module.exports = { create, quote, update, decide, remove, balancesFor, balancesOfAll, allocate, recountAround, calendar, UNPAID };

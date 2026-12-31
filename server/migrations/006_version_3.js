@@ -54,6 +54,9 @@ module.exports = {
     await addColumns(conn, 'audit_logs', [['ip', V(64)]]);
     await conn.query('ALTER TABLE audit_logs MODIFY details MEDIUMTEXT');
 
+    // Where an alert leads to, for example "leaves" or "employees/EMP-000001".
+    await addColumns(conn, 'notifications', [['link', V(120)]]);
+
     // --- Settings that need no column of their own ------------------------------
     await addColumns(conn, 'settings', [['options', 'LONGTEXT']]);
 

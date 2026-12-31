@@ -14,11 +14,10 @@ import ItemImage from './ItemImage.tsx';
 interface ItemDetailsProps {
   item: InventoryItem;
   currencySymbol?: string;
-  company: string;
   onChanged?: () => void;
 }
 
-const ItemDetails: React.FC<ItemDetailsProps> = ({ item, company, currencySymbol = 'Rs.', onChanged }) => {
+const ItemDetails: React.FC<ItemDetailsProps> = ({ item, currencySymbol = 'Rs.', onChanged }) => {
   const [imageVersion, setImageVersion] = useState<string | undefined>(item.image);
   const [imageBusy, setImageBusy] = useState(false);
 
@@ -208,7 +207,7 @@ const ItemDetails: React.FC<ItemDetailsProps> = ({ item, company, currencySymbol
           <button type="button" onClick={printLabel} className="flex-1 py-3 bg-primary-50 border border-primary-100 text-primary-600 rounded-xl font-bold text-sm hover:bg-primary-100 transition flex items-center justify-center gap-2">
             <i className="fas fa-print"></i> Print QR Label
           </button>
-          {item.assignedTo && <Button tone="secondary" icon="fa-file-signature" className="flex-1" onClick={async () => { if (!await printHandover(item, { name: item.assignedTo!, department: item.department }, company)) toast.error('Allow pop-ups to print'); }}>Handover form</Button>}
+          {item.assignedTo && <Button tone="secondary" icon="fa-file-signature" className="flex-1" onClick={async () => { if (!await printHandover(item, { name: item.assignedTo!, department: item.department })) toast.error('Allow pop-ups to print'); }}>Handover form</Button>}
       </div>
     </div>
   );

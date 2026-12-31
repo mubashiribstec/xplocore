@@ -35,7 +35,6 @@ const amount = (v, label) => {
   if (!Number.isFinite(n) || n < 0) throw bad(`${label} must be zero or more`);
   return n;
 };
-const show = (n) => `${settings.get().currency_symbol || ''} ${Number(n || 0).toLocaleString('en-US')}`.trim();
 
 // ------------------------------------------------------------------ budgets
 /** The days a budget counts for: this month, this budget year, or its whole life. */
@@ -67,8 +66,8 @@ const checkBudget = async (conn, item) => {
   const { from, to } = budgetPeriod(b.frequency, dayOr(item.purchaseDate, orgToday()));
   const spent = Number((await conn.query(`SELECT COALESCE(SUM(cost), 0) AS s FROM items WHERE budget_id = ? AND COALESCE(is_kit, 0) = 0${from ? ' AND purchaseDate BETWEEN ? AND ?' : ''}`, [item.budget_id, ...(from ? [from, to] : [])]))[0].s);
   if (spent <= Number(b.total_limit)) return null;
-  if (settings.get().budget_over === 'BLOCK') throw conflict(`This would take the budget "${b.person_name}" over its limit: ${show(spent)} of ${show(b.total_limit)}.`);
-  return `Budget "${b.person_name}" is now over its limit (${show(spent)} of ${show(b.total_limit)}).`;
+  if (settings.get().budget_over === 'BLOCK') throw conflict(`This would take the budget "${b.person_name}" over its limit: ${settings.money(spent)} of ${settings.money(b.total_limit)}.`);
+  return `Budget "${b.person_name}" is now over its limit (${settings.money(spent)} of ${settings.money(b.total_limit)}).`;
 };
 
 // ------------------------------------------------------------------ small helpers

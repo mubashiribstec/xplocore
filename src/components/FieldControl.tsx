@@ -10,6 +10,7 @@ const ICONS: [string, string][] = [
 /** Day numbers as the server uses them: 0 = Sunday … 6 = Saturday. */
 const WEEK: [number, string][] = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
 const daysOf = (csv?: string | null) => new Set(String(csv || '').split(',').filter(Boolean).map(n => Number(n) % 7));
+export const dayNames = (csv?: string | null) => WEEK.filter(([n]) => daysOf(csv).has(n)).map(([, l]) => l).join(' ');
 const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 const Swatches: React.FC<{ value: any; onChange: (v: string) => void }> = ({ value, onChange }) => (
@@ -62,7 +63,7 @@ export const Control: React.FC<ControlProps> = ({ def, id, value, onChange, disa
     case 'days': {
       const on = daysOf(value);
       const toggle = (n: number) => { const next = new Set(on); if (next.has(n)) next.delete(n); else next.add(n); if (next.size) onChange(Array.from(next).sort().join(',')); };
-      return <div className="flex flex-wrap gap-1.5">{WEEK.map(([n, l]) => <button key={n} type="button" aria-pressed={on.has(n)} onClick={() => toggle(n)} className={`px-3 py-2 rounded-lg text-sm font-semibold border transition ${on.has(n) ? 'bg-primary-600 border-primary-600 text-white' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'}`}>{l}</button>)}</div>;
+      return <div className="flex flex-wrap gap-1.5">{WEEK.map(([n, l]) => <button key={n} type="button" aria-pressed={on.has(n)} onClick={() => toggle(n)} className={`px-2.5 py-2 rounded-lg text-sm font-semibold border transition ${on.has(n) ? 'bg-primary-600 border-primary-600 text-white' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'}`}>{l}</button>)}</div>;
     }
     default: return <input type="text" maxLength={def.max} {...text} />;
   }

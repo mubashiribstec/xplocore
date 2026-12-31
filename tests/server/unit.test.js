@@ -210,6 +210,17 @@ describe('files, search and settings', () => {
   });
 });
 
+describe('texts that must match the program', () => {
+  it('the letter editor names every word that is filled in', () => {
+    const editor = fs.readFileSync('src/components/Lists.tsx', 'utf8');
+    for (const word of require('../../server/services/letters').PLACEHOLDERS) expect(editor).toContain(`{{${word}}}`);
+  });
+  it('amounts have no or two digits after the point', () => {
+    const { money, get } = require('../../server/settings'), sign = get().currency_symbol;
+    expect([1250, 1250.5, 26541591.3, 0].map(n => money(n).replace(sign, '').trim())).toEqual(['1,250', '1,250.50', '26,541,591.30', '0']);
+  });
+});
+
 describe('docs/API.md', () => {
   const page = fs.readFileSync('docs/API.md', 'utf8');
   it('lists every address of the program, and none that is gone', () => {

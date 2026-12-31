@@ -213,23 +213,11 @@ export const ColorPicker: React.FC<{ value?: string; onChange: (c: string) => vo
   </FieldGroup>
 );
 
-/** Day numbers as the server uses them: 0 = Sunday … 6 = Saturday. */
-const WEEK: [number, string][] = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
-const daysOf = (csv?: string | null) => new Set(String(csv || '').split(',').filter(Boolean).map(n => Number(n) % 7));
-export const dayNames = (csv?: string | null) => WEEK.filter(([n]) => daysOf(csv).has(n)).map(([, l]) => l).join(' ');
-export const DaysPicker: React.FC<{ value: string; onChange: (csv: string) => void; label: string; hint?: string; className?: string }> = ({ value, onChange, label, hint, className }) => {
-  const on = daysOf(value);
-  const toggle = (n: number) => { const next = new Set(on); if (next.has(n)) next.delete(n); else next.add(n); if (next.size) onChange(Array.from(next).sort().join(',')); };
-  return (
-    <FieldGroup label={label} hint={hint} className={className}>
-      <div className="flex flex-wrap gap-2">
-        {WEEK.map(([n, l]) => <button key={n} type="button" aria-pressed={on.has(n)} onClick={() => toggle(n)} className={`px-3.5 py-2 rounded-xl text-sm font-semibold border transition ${on.has(n) ? 'bg-primary-600 border-primary-600 text-white' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'}`}>{l}</button>)}
-      </div>
-    </FieldGroup>
-  );
+/** An amount as people write it: "Rs. 1,250" or "Rs. 1,250.50". */
+export const money = (n: unknown, symbol = settingsNow().currency_symbol || 'Rs.') => {
+  const v = Math.round(Math.abs(Number(n) || 0) * 100) / 100, digits = Number.isInteger(v) ? 0 : 2;
+  return `${Number(n) < 0 ? '−' : ''}${symbol} ${v.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 };
-
-export const money = (n: unknown, symbol = settingsNow().currency_symbol || 'Rs.') => `${Number(n) < 0 ? '−' : ''}${symbol} ${Math.abs(Number(n) || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 
 /** On / off. The label next to it must be tied to `id`. */
 export const Switch: React.FC<{ checked: boolean; onChange: (v: boolean) => void; id?: string; label?: string; disabled?: boolean }> = ({ checked, onChange, id, label, disabled }) => (

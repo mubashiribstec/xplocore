@@ -70,7 +70,7 @@ const create = async (conn, user, body) => {
   await conn.query(q.sql, q.params);
   if (own) {
     await notifyAll(conn, await decidersFor(conn, 'hr.loans', person, user.id), {
-      sender: user.full_name, type: 'LOAN', event: 'loan', link: 'salaries/loans', message: `${emp.name} asks for ${KINDS[t.kind]} of ${settings.get().currency_symbol || ''} ${t.amount.toLocaleString('en-US')}.${body.reason ? ` Reason: ${String(body.reason).slice(0, 200)}` : ''}`
+      sender: user.full_name, type: 'LOAN', event: 'loan', link: 'salaries/loans', message: `${emp.name} asks for ${KINDS[t.kind]} of ${settings.money(t.amount)}.${body.reason ? ` Reason: ${String(body.reason).slice(0, 200)}` : ''}`
     });
   }
   return { id, status: own ? 'PENDING' : 'ACTIVE' };
@@ -119,7 +119,7 @@ const repay = async (conn, user, id, body) => {
   if (!can(user, 'hr.loans') || self) throw forbidden(self ? 'Someone else must record your own repayment' : undefined);
   if (loan.status !== 'ACTIVE') throw bad('Nothing is open here');
   const amount = money(body.amount || 0);
-  if (!(amount > 0) || amount > Number(loan.balance)) throw bad(`Enter an amount up to ${Number(loan.balance).toLocaleString('en-US')}`);
+  if (!(amount > 0) || amount > Number(loan.balance)) throw bad(`Enter an amount up to ${settings.money(loan.balance)}`);
   return { id, balance: await book(conn, loan, amount, { method: 'DIRECT', note: body.note, by: user.id }) };
 };
 /** Give up what is still open. */

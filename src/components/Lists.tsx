@@ -10,11 +10,11 @@ import { matchesSearch, plural } from '../lib/text.ts';
 import { go } from '../lib/route.ts';
 import { LIST_PAGES } from '../nav.ts';
 import { confirmDialog } from './Confirm.tsx';
-import { FormField } from './FieldControl.tsx';
+import { FormField, dayNames } from './FieldControl.tsx';
 import Modal from './Modal.tsx';
 import SectionNav from './SectionNav.tsx';
 import PageSkeleton from './Skeleton.tsx';
-import { Button, Card, EmptyState, IconButton, Notice, SearchBox, StatusBadge, dayNames, inputCls, money } from './ui.tsx';
+import { Button, Card, EmptyState, IconButton, Notice, SearchBox, StatusBadge, inputCls, money } from './ui.tsx';
 
 interface ListDef {
   id: string; title: string; icon: string; group: string; permission: string; feature?: string;       // from LIST_PAGES
@@ -101,7 +101,7 @@ const LISTS: ListDef[] = [
     ...page('letters'), one: 'letter', hint: 'Texts that can be printed for a staff member', table: 'letter_templates', ordered: true,
     fields: () => [
       { key: 'name', label: 'Name', type: 'text', required: true, max: 100, wide: true },
-      { key: 'body', label: 'Text', type: 'area', required: true, wide: true, rows: 14, hint: 'These words are replaced when printing: {{name}} {{job_title}} {{department}} {{joining_date}} {{leaving_date}} {{service}} {{salary}} {{national_id}} {{company}}' }, ACTIVE
+      { key: 'body', label: 'Text', type: 'area', required: true, wide: true, rows: 14, hint: 'These words are filled in when printing: {{name}} {{company}} {{job_title}} {{department}} {{staff_number}} {{joining_date}} {{leaving_date}} {{service}} {{salary}} {{national_id}} {{address}} {{date_of_birth}} {{today}}. Own staff fields by their name, for example {{Blood group}}.' }, ACTIVE
     ],
     blank: () => ({ name: '', body: '', active: true }), name: r => r.name, line: r => String(r.body || '').replace(/\s+/g, ' ').slice(0, 90), newId: () => `LET-${Date.now().toString(36).toUpperCase()}`
   },

@@ -24,7 +24,7 @@ const render = async (template, emp, user) => {
   const values = {
     name: emp.name, company: s.company_name || s.software_name, job_title: emp.role, department: emp.department, staff_number: emp.id,
     joining_date: LONG(emp.joining_date), leaving_date: LONG(emp.leaving_date), today: LONG(orgToday()), service: service(emp.joining_date, emp.leaving_date),
-    salary: Number(emp.base_salary) > 0 ? `${s.currency_symbol || ''} ${Number(emp.base_salary).toLocaleString('en-US')}`.trim() : '',
+    salary: Number(emp.base_salary) > 0 ? settings.money(emp.base_salary) : '',
     national_id: emp.national_id, address: emp.address, date_of_birth: LONG(emp.date_of_birth)
   };
   let own = {};

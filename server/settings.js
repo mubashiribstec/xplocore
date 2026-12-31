@@ -31,6 +31,11 @@ const load = async () => {
 };
 
 const get = () => (cache ||= defaults());
+/** An amount as people write it: "Rs. 1,250" or "Rs. 1,250.50". */
+const money = (n) => {
+  const v = Number(n) || 0, digits = Number.isInteger(v) ? 0 : 2;
+  return `${get().currency_symbol || ''} ${v.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`.trim();
+};
 const isLoaded = () => loaded;
 
 const licenseState = () => {
@@ -85,4 +90,4 @@ const licensed = async () => {
   return licenseState().valid;
 };
 
-module.exports = { load, get, isLoaded, update, licenseState, licensed, brandingView, memberView, adminView, companyName, REDACTED };
+module.exports = { load, get, money, isLoaded, update, licenseState, licensed, brandingView, memberView, adminView, companyName, REDACTED };

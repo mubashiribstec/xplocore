@@ -26,7 +26,7 @@ const Staff: React.FC<{ sub?: string }> = ({ sub }) => {
   const { employees, departments, directory: allUsers, ready } = useLists('employees', 'departments', 'directory'), { changed } = useStore(), remove = useRemove('employees');
   const [form, setForm] = useState<{ person?: Employee } | null>(null), one = sub ? employees.find(e => e.id === sub) : undefined;
   const manage = can('hr.employees.manage'), today = todayYmd();
-  useOpened(sub, s => { if (s === 'new') { if (manage) setForm({}); } else if (!one) toast.error(`${s} was not found`); else return false; }, ready);
+  useOpened(sub, s => { if (s.startsWith('department/')) setDept(s.slice(11)); else if (s === 'new') { if (manage) setForm({}); } else if (!one) toast.error(`${s} was not found`); else return false; }, ready);
   const [show, setShow] = useState<Show>('HERE');
   const [search, setSearch] = useState(''), [dept, setDept] = useState('');
   const [importing, setImporting] = useState(false);

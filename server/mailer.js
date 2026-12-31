@@ -22,11 +22,18 @@ const getMailer = () => {
 
 const isConfigured = () => !!settings.get().smtp_host;
 
+/** What became of the messages since the software was started; shown on the System health page. */
+const state = { sent: null, failed: null, error: '' };
+
 const sendMail = async ({ to, subject, html, text }) => {
   const m = getMailer();
   if (!m) throw new Error('SMTP not configured');
   const s = settings.get();
-  return m.sendMail({ from: s.smtp_from || s.smtp_user || 'no-reply@localhost', to, subject, html, text });
+  try {
+    const r = await m.sendMail({ from: s.smtp_from || s.smtp_user || 'no-reply@localhost', to, subject, html, text });
+    state.sent = new Date();
+    return r;
+  } catch (e) { state.failed = new Date(); state.error = String(e.message).slice(0, 200); throw e; }
 };
 
-module.exports = { sendMail, isConfigured };
+module.exports = { sendMail, isConfigured, state };

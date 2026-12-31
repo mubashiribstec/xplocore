@@ -7,9 +7,10 @@ const { h, bad, forbidden, notFound } = require('../http');
 const { can, requirePerm } = require('../authz/permissions');
 const { isOn } = require('../authz/features');
 const { personScope, employeeScope, itemScope } = require('../authz/scope');
-const { eachDay, orgToday, monthsBetween } = require('../time');
+const { eachDay, orgToday } = require('../time');
 const { summaryFor } = require('../services/timesheet');
 const leave = require('../services/leave');
+const { valueToday } = require('../services/inventory');
 const settings = require('../settings');
 const { toCsv } = require('../csv');
 
@@ -139,11 +140,7 @@ const REPORTS = {
         `SELECT id, name, category, department, assignedTo, status, purchaseDate, COALESCE(cost, 0) AS cost, COALESCE(depreciation_rate_yearly, 0) AS rate FROM items
           WHERE COALESCE(is_kit, 0) = 0 AND purchaseDate BETWEEN ? AND ? ${department ? 'AND department = ?' : ''}${s.sql} ORDER BY purchaseDate, id`, [from, to, ...(department ? [department] : []), ...s.params]);
       const today = orgToday();
-      return Array.from(rows, ({ rate, ...r }) => ({
-        ...r,
-        book_value: ['SOLD', 'SCRAPPED', 'LOST'].includes(r.status) ? 0
-          : Math.round(r.cost * Math.max(0, 1 - (rate / 100) * (Math.max(0, monthsBetween(r.purchaseDate, today)) / 12)) * 100) / 100
-      }));
+      return Array.from(rows, ({ rate, ...r }) => ({ ...r, book_value: valueToday({ ...r, rate }, today) }));
     }
   },
   holders: {

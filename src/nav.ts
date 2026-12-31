@@ -1,4 +1,4 @@
-import { can, feature } from './lib/permissions.ts';
+import { can, feature, seesOthers } from './lib/permissions.ts';
 
 /** One definition of every screen: who may open it, its menu entry and title. */
 export interface NavItem {
@@ -6,6 +6,8 @@ export interface NavItem {
   permission?: string | string[];
   /** Part of the software that must be switched on. */
   feature?: string;
+  /** Only for people who see others than themselves. */
+  others?: boolean;
   /** Other words people may search for. */
   words?: string;
 }
@@ -25,6 +27,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     title: 'Human resources',
     items: [
+      { id: 'staff-overview', icon: 'fa-chart-line', label: 'Staff overview', permission: 'hr.view', others: true, words: 'charts headcount turnover joined left dashboard' },
       { id: 'employees', icon: 'fa-users', label: 'Staff', permission: 'hr.view', words: 'employees directory people' },
       { id: 'org-chart', icon: 'fa-sitemap', label: 'Org chart', permission: 'hr.view', words: 'managers teams reporting' },
       { id: 'attendance', icon: 'fa-user-clock', label: 'Attendance', permission: 'hr.attendance', words: 'check in out time absent late' },
@@ -35,7 +38,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     title: 'Assets',
     items: [
-      { id: 'dashboard', icon: 'fa-chart-pie', label: 'Asset overview', permission: 'inv.view', words: 'charts value' },
+      { id: 'dashboard', icon: 'fa-chart-pie', label: 'Asset overview', permission: 'inv.view', words: 'charts value dashboard worth age' },
       { id: 'items', icon: 'fa-cube', label: 'Asset register', permission: 'inv.view', words: 'inventory equipment laptop tag label scan' },
       { id: 'requests', icon: 'fa-hand', label: 'Staff requests', permission: 'inv.requests', feature: 'requests', words: 'ask need problem report' },
       { id: 'maintenance', icon: 'fa-tools', label: 'Maintenance', permission: 'inv.maintenance', words: 'repair ticket broken service' },
@@ -119,4 +122,4 @@ export const TAB_BY_ID: Record<string, NavItem> = Object.fromEntries(ALL_TABS.ma
 /** Screens that moved: old bookmarks and links in e-mails still work. */
 export const MOVED: Record<string, [string, string]> = { reorder: ['purchases', 'reorder'] };
 /** May the signed-in person open this screen? */
-export const mayOpen = (t?: Pick<NavItem, 'permission' | 'feature'>) => !!t && can(t.permission) && feature(t.feature);
+export const mayOpen = (t?: Pick<NavItem, 'permission' | 'feature' | 'others'>) => !!t && can(t.permission) && feature(t.feature) && (!t.others || seesOthers());

@@ -67,7 +67,7 @@ export const Card: React.FC<{ title?: React.ReactNode; icon?: string; actions?: 
   <section className={`bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden ${className}`}>
     {title && (
       <header className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-bold text-slate-800 flex items-center gap-2.5">{icon && <i className={`fas ${icon} text-primary-600`} aria-hidden="true"></i>}{title}</h2>
+        <h2 className="font-bold text-slate-800 flex items-center gap-2.5 flex-1 basis-44 min-w-0">{icon && <i className={`fas ${icon} text-primary-600`} aria-hidden="true"></i>}{title}</h2>
         {actions}
       </header>
     )}

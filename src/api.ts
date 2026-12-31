@@ -1,4 +1,4 @@
-import { Announcement, AssetAbout, AssetRequest, AttendanceCorrection, AttendanceRecord, AttendanceSummary, AuditLogEntry, ContactDetails, CustomField, DaySheetData, Department, DeviceSession, EmployeeDocument, Holiday, HomeData, ImportResult, InventoryItem, LeaveBalance, LeaveCalendar, LeaveRequest, Letter, LetterTemplate, LicenseSeat, Loan, LoanPayment, LookupOption, Notification, OwnAsset, PayrollPreview, PermissionCatalog, PersonBalances, ReportInfo, ReportResult, Role, SalaryHistory, SalaryOverview, SettingsForm, Shift, StockCheckLine, SystemInfo, SystemSettings, User, SearchGroup } from './types.ts';
+import { Announcement, AssetAbout, AssetRequest, AttendanceCorrection, AttendanceRecord, AttendanceSummary, AuditLogEntry, ContactDetails, CustomField, DaySheetData, Department, DeviceSession, EmployeeDocument, Holiday, AssetOverviewData, HomeData, ImportResult, InventoryItem, LeaveBalance, LeaveCalendar, LeaveRequest, Letter, LetterTemplate, LicenseSeat, Loan, LoanPayment, LookupOption, Notification, OwnAsset, PayrollPreview, PermissionCatalog, PersonBalances, ReportInfo, ReportResult, Role, SalaryHistory, SalaryOverview, SettingsForm, Shift, StockCheckLine, StaffOverviewData, SystemInfo, SystemSettings, User, SearchGroup } from './types.ts';
 import type { Session } from './lib/permissions.ts';
 import { datetimeLocal } from './lib/dates.ts';
 
@@ -197,6 +197,8 @@ export const apiService = {
 
   // ------------------------------------------------------------------ home, payslips, reports
   getHome(): Promise<HomeData> { return request('GET', 'home'); },
+  getAssetOverview(): Promise<AssetOverviewData> { return request('GET', 'overview/assets'); },
+  getStaffOverview(): Promise<StaffOverviewData> { return request('GET', 'overview/staff'); },
   getMyPayslips(): Promise<SalaryHistory[]> { return this.get('my/payslips'); },
   getReports(): Promise<ReportInfo[]> { return this.get('reports'); },
   runReport(id: string, params: { from: string; to: string; department?: string }): Promise<ReportResult> { return request('GET', `reports/${enc(id)}${qs(params)}`); },

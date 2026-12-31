@@ -149,4 +149,4 @@ const home = async (user) => {
   };
 };
 
-module.exports = { home };
+module.exports = { home, assetAlerts: inventory };

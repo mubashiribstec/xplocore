@@ -4,7 +4,7 @@ import { AttendanceRecord, HomeData, LeaveRequest, Loan, SystemSettings, User } 
 import { apiService } from '../api.ts';
 import { can, feature } from '../lib/permissions.ts';
 import { labelOf } from '../lib/lists.ts';
-import { daysBetween, formatDate, formatDateTime, formatTime, monthLabel } from '../lib/dates.ts';
+import { formatDate, formatDateTime, formatTime, monthLabel, soon } from '../lib/dates.ts';
 import { go } from '../lib/route.ts';
 import { plural } from '../lib/text.ts';
 import { Button, Card, EmptyState, Notice, Row, RowList, Stat, StatusBadge, money, statusText } from './ui.tsx';
@@ -12,11 +12,10 @@ import { askRejectReason, confirmDialog, promptDialog } from './Confirm.tsx';
 import { CorrectionForm, correctionText, decideCorrection, mayAskCorrection } from './Corrections.tsx';
 import { loanName } from './Loans.tsx';
 import { RequestBadge, ownTitle, requestTitle } from './requestText.tsx';
+import AssetAlerts from './AssetAlerts.tsx';
 import PageSkeleton from './Skeleton.tsx';
 
 const Quiet: React.FC<{ children: React.ReactNode }> = ({ children }) => <p className="text-sm text-slate-500">{children}</p>;
-/** "Fri, 2 Jan 2027 · in 3 days" */
-const soon = (today: string, date: string) => { const n = daysBetween(today, date); return `${formatDate(date)} · ${n < 0 ? `${plural(-n, 'day')} ago` : n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`}`; };
 
 const STEPS: Record<NonNullable<HomeData['setup']>[number]['id'], [string, string, string, string?]> = {
   company: ['Enter the company name and address', 'Printed on payslips, letters and gate passes', 'settings', 'company'],
@@ -67,7 +66,6 @@ const Home: React.FC<{ currentUser: User; settings: SystemSettings; /** For the 
   const clocks = !!me.attendance && settings.self_checkin !== false, open = me.attendance?.open, today = me.attendance?.today, forgotten = me.attendance?.forgotten;
   const hour = Number(data.now.slice(11, 13));
   const waiting = (approvals?.leave?.length || 0) + (approvals?.corrections?.length || 0) + (approvals?.loans?.length || 0) + (approvals?.requests?.length || 0);
-  const alerts = inventory ? (inventory.low_stock?.length || 0) + (inventory.overdue_passes?.length || 0) + (inventory.warranties?.length || 0) + (inventory.licences?.length || 0) + (inventory.services?.length || 0) + (inventory.repairs?.length || 0) : 0;
   const confirm = settings.confirm_receipt ? me.assets.filter(a => !a.confirmed_at && !(a.kit_parent_id && me.assets.some(k => k.id === a.kit_parent_id))) : [];
   const hr = [...(people?.leaving || []).map(p => ({ ...p, text: 'Last day' })), ...(people?.probation || []).map(p => ({ ...p, text: 'Probation ends' })), ...(people?.documents || []).map(p => ({ ...p, text: `${p.what} expires` }))].sort((a, b) => a.date.localeCompare(b.date));
   const state = !me.attendance ? '' : open ? ` · checked in at ${formatTime(open.check_in)}` : today?.check_out ? ` · worked ${formatTime(today.check_in)} to ${formatTime(today.check_out)}` : today ? ` · ${statusText(today.status)}` : clocks ? ' · not checked in yet' : '';
@@ -183,19 +181,7 @@ const Home: React.FC<{ currentUser: User; settings: SystemSettings; /** For the 
           </Card>
         )}
 
-        {inventory && (
-          <Card title="Asset alerts" icon="fa-cube">
-            {!alerts && <Quiet>Everything is in order.</Quiet>}
-            <RowList>
-              {inventory.overdue_passes?.map(p => <Row key={p.id} title={`${p.itemName} is overdue`} sub={`With ${p.personName}, expected back ${formatDate(p.expectedReturn)}`}><Button size="sm" tone="secondary" onClick={() => go('gate_pass', p.id)}>Open</Button></Row>)}
-              {inventory.low_stock?.map(s => <Row key={s.category} title={`${s.label}: only ${s.available} left`} sub={`You are reminded at ${s.threshold}`}>{can('inv.procure') && feature('purchasing') && <Button size="sm" tone="secondary" onClick={() => go('purchases', 'reorder')}>Order</Button>}</Row>)}
-              {inventory.repairs?.map(r => <Row key={r.id} title={`${r.name}: repair is late`} sub={`${r.vendor ? `At ${r.vendor}, should` : 'Should'} have been ready ${formatDate(r.date)}`}>{can('inv.maintenance') && <Button size="sm" tone="secondary" onClick={() => go('maintenance', r.id)}>Open</Button>}</Row>)}
-              {inventory.services?.map(s => <Row key={s.id} title={`${s.name}: service`} sub={soon(data.today, s.date)}><Button size="sm" tone="secondary" onClick={() => go('items', s.id)}>Open</Button></Row>)}
-              {inventory.warranties?.map(w => <Row key={w.id} title={`${w.name}: warranty ends`} sub={soon(data.today, w.warranty)}><Button size="sm" tone="secondary" onClick={() => go('items', w.id)}>Open</Button></Row>)}
-              {inventory.licences?.map(l => <Row key={l.id} title={`${l.name}: licence ends`} sub={soon(data.today, l.date)}><Button size="sm" tone="secondary" onClick={() => go('licenses')}>Open</Button></Row>)}
-            </RowList>
-          </Card>
-        )}
+        {inventory && <AssetAlerts alerts={inventory} today={data.today} />}
 
         {away && (
           <Card title="On leave today" icon="fa-umbrella-beach" actions={<Button size="sm" tone="secondary" onClick={() => go('leaves', 'calendar')}>Calendar</Button>}>

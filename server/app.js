@@ -86,6 +86,7 @@ const buildApp = () => {
   api.use(require('./routes/users').router);
   api.use(require('./routes/me').router);
   api.use(require('./routes/reports').router);
+  api.use(require('./routes/overview').router);
   api.use(require('./routes/time').router);
   api.use(require('./routes/payroll').router);
   api.use(require('./routes/documents').router);

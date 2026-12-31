@@ -35,7 +35,14 @@ const Assets: React.FC<{ sub?: string }> = ({ sub }) => {
     && matchesSearch(search, [i.name, i.id, i.serial, i.assignedTo, labelOf('ASSET_CATEGORY', i.category), i.model, i.location, i.department, i.supplier, i.custom])), [register, show, f, search]);
   const { rows, th } = useSorted(list, (i, k) => (k === 'where' ? where(i) : k === 'cost' ? Number(i.cost) || 0 : (i as any)[k]), 'name'), paged = usePaged(rows);
   useEffect(() => { setPicked(new Set()); }, [show, f, search]);
-  useOpened(sub, s => { if (s === 'scan') setDialog('scan'); else if (s !== 'new') return false; else if (can(['inv.manage', 'inv.procure'])) setDialog('new'); });
+  useOpened(sub, s => {
+    const [kind, ...rest] = s.split('/'), value = rest.join('/');
+    if (s === 'scan') setDialog('scan');
+    else if (s === 'new') { if (can(['inv.manage', 'inv.procure'])) setDialog('new'); }
+    else if (kind === 'show' && value in GROUPS) setShow(value as Show);          // a number or a bar on the overview
+    else if (value && kind in f) setF({ category: '', department: '', location: '', [kind]: value });
+    else return false;
+  });
   const chosen = useMemo(() => register.filter(i => picked.has(i.id)), [register, picked]);
   const toggle = (ids: string[], on: boolean) => setPicked(p => { const n = new Set(p); ids.forEach(id => (on ? n.add(id) : n.delete(id))); return n; });
   const found = (code: string) => {

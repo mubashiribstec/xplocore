@@ -4,9 +4,9 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const multer = require('multer');
-const { query } = require('../db');
 const config = require('../config');
 const settings = require('../settings');
+const { health } = require('../services/health');
 const { GROUPS, FIELDS, validate } = require('../settings-fields');
 const { verifyLicense } = require('../license');
 const { sendMail } = require('../mailer');
@@ -118,21 +118,6 @@ router.post('/smtp/test', writeLimiter, admin, h(async (req, res) => {
   res.json({ success: true });
 }));
 
-router.get('/system-info', requirePerm(['system.settings', 'system.audit']), h(async (_req, res) => {
-  const tables = await query("SELECT TABLE_NAME AS t FROM information_schema.tables WHERE table_schema = DATABASE() AND TABLE_TYPE = 'BASE TABLE'");
-  const names = tables.map(r => r.t).filter(t => !['schema_migrations', 'id_sequences', 'login_attempts'].includes(t));
-  const counts = Object.fromEntries(await Promise.all(names.map(async t => [t, Number((await query(`SELECT COUNT(*) AS c FROM \`${t}\``))[0].c)])));
-  const size = await query('SELECT SUM(data_length + index_length) AS bytes FROM information_schema.tables WHERE table_schema = DATABASE()');
-  const ver = await query('SELECT VERSION() AS v, (SELECT MAX(version) FROM schema_migrations) AS schema_version');
-  const s = settings.get();
-  res.json({
-    counts, table_count: names.length, version: require('../../package.json').version,
-    db_bytes: Number(size[0]?.bytes || 0), db_version: ver[0].v, schema_version: ver[0].schema_version,
-    node: process.version, uptime_seconds: Math.floor(process.uptime()), memory: process.memoryUsage(),
-    env: config.NODE_ENV, smtp_configured: !!s.smtp_host, system_id: s.system_id,
-    software_name: s.software_name, license_expiry: settings.licenseState().expiry,
-    server_time: new Date().toISOString()
-  });
-}));
+router.get('/system-info', requirePerm(['system.settings', 'system.audit']), h(async (req, res) => res.json(await health(req))));
 
 module.exports = { router, preLicenseRouter, getSettings, getLogo, LOGO_DIR };

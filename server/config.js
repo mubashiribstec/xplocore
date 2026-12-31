@@ -32,6 +32,8 @@ const config = {
   }
 };
 
+config.HAS_DEFAULT_SECRETS = config.JWT_SECRET === DEFAULT_JWT_SECRET || config.LICENSE_SECRET === DEFAULT_LICENSE_SECRET;
+
 // Refuse to start in production with insecure defaults.
 const assertProductionSafe = () => {
   if (IS_PROD) {

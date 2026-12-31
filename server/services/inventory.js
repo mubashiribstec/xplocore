@@ -11,7 +11,7 @@ const { isOn } = require('../authz/features');
 const { assertItemInScope } = require('../authz/scope');
 const custom = require('./custom');
 const { notify } = require('./notify');
-const { utcNow, orgToday, addDays, addMonths, monthRange } = require('../time');
+const { utcNow, orgToday, addDays, addMonths, monthRange, monthsBetween } = require('../time');
 
 /**
  * The life of an asset. Its status only changes through the functions here, so
@@ -120,6 +120,9 @@ const validateItem = (data) => {
 const assertMayTouchStock = (req, status) => {
   if (status !== 'PURCHASED' && !can(req.user, 'inv.manage')) throw forbidden('Changing assets in stock needs the "Add and edit assets" permission');
 };
+/** What an asset is still worth: the price less the yearly loss, counted in whole months. */
+const valueToday = ({ status, cost, rate, purchaseDate }, today = orgToday()) => (GONE.includes(status) ? 0
+  : Math.round(Number(cost) * Math.max(0, 1 - (rate / 100) * ((purchaseDate ? Math.max(0, monthsBetween(purchaseDate, today)) : 0) / 12)) * 100) / 100);
 const PRICES = ['cost', 'salePrice', 'depreciation_rate_yearly', 'budget_id'];
 const stripPrices = (req, data) => { if (!can(req.user, 'inv.costs')) for (const k of PRICES) delete data[k]; };
 // These only change through the asset actions (assign, return, sell…), which also write the movements.
@@ -484,6 +487,6 @@ const closeGatePass = async (conn, user, id) => {
 };
 
 module.exports = {
-  ITEM_IMG_DIR, STATUS, GONE, IN_STOCK, WITH_PERSON, docDir, where, called, shapeBudgets, budgetPeriod, addMovement, lockItem, openTicket, itemHooks, maintenanceHooks, gatePassHooks,
+  ITEM_IMG_DIR, STATUS, GONE, IN_STOCK, WITH_PERSON, valueToday, docDir, where, called, shapeBudgets, budgetPeriod, addMovement, lockItem, openTicket, itemHooks, maintenanceHooks, gatePassHooks,
   receive, assign, giveBack, confirmReceipt, dispose, restore, serviced, closeGatePass
 };

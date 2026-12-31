@@ -1,3 +1,4 @@
+import { plural } from './text.ts';
 /**
  * Date helpers. The server sends business dates as plain strings
  * ('2025-03-10', '2025-03-10 09:05:00') in the organisation's wall-clock time,
@@ -105,3 +106,9 @@ export const monthLabel = (ym: string): string => {
   const [y, m] = ym.split('-').map(Number);
   return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 };
+
+/** "Jan" */
+export const monthShort = (ym: string): string => monthLabel(ym).slice(0, 3);
+
+/** "2 Jan 2027 · in 3 days" */
+export const soon = (today: string, date: string) => { const n = daysBetween(today, date); return `${formatDate(date)} · ${n < 0 ? `${plural(-n, 'day')} ago` : n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`}`; };

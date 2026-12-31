@@ -33,7 +33,8 @@ const LOAD = {
   employees: () => import('./components/Staff.tsx'),
   'org-chart': () => import('./components/OrgChart.tsx'),
   salaries: () => import('./components/SalaryModule.tsx'),
-  dashboard: () => import('./components/Dashboard.tsx'),
+  dashboard: () => import('./components/AssetOverview.tsx'),
+  'staff-overview': () => import('./components/StaffOverview.tsx'),
   items: () => import('./components/Assets.tsx'),
   requests: () => import('./components/Requests.tsx'),
   maintenance: () => import('./components/Maintenance.tsx'),
@@ -51,7 +52,7 @@ const LOAD = {
   roles: () => import('./components/RoleManagement.tsx'),
   lists: () => import('./components/Lists.tsx'),
   'audit-logs': () => import('./components/AuditLogViewer.tsx'),
-  'system-health': () => import('./components/SystemHealthDashboard.tsx')
+  'system-health': () => import('./components/SystemHealth.tsx')
 };
 const Home = lazy(onDemand(LOAD.home)), Account = lazy(onDemand(LOAD.account)), AttendanceModule = lazy(onDemand(LOAD.attendance)), LeaveModule = lazy(onDemand(LOAD.leaves)), Settings = lazy(onDemand(LOAD.settings)), UserManagement = lazy(onDemand(LOAD['user-mgmt']));
 type Plain = React.ComponentType<{ sub?: string }>;
@@ -127,7 +128,7 @@ const Frame: React.FC<WorkspaceProps> = ({ session, settings, onSettings, onSess
   };
 
   return (
-    <div className="min-h-dvh bg-slate-50">
+    <div className="min-h-dvh bg-page">
       <a href="#main" onClick={e => { e.preventDefault(); document.getElementById('main')?.focus(); }} className="sr-only focus:not-sr-only focus:fixed focus:z-50 focus:top-3 focus:left-3 focus:px-4 focus:py-2 focus:rounded-xl focus:bg-primary-600 focus:text-white">Skip to the page</a>
       <Sidebar settings={settings} tab={tab} onPoint={prepare} badges={{ notifications: unread, purchases: low, requests: asked }} open={menuOpen} onClose={closeMenu} onWidth={setNarrow} />
       <div className={`transition-[padding] duration-200 ${narrow ? 'lg:pl-[4.5rem]' : 'lg:pl-64'}`}>

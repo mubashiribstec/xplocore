@@ -464,11 +464,27 @@ export interface MaintenanceLog {
   request_id?: string | null;
 }
 
-export interface DashboardStats {
-  purchased: number;
-  assigned: number;
-  backup: number;
-  faulty: number;
+interface PerMonth { month: string; n: number; /** Only with the permission to see prices. */ cost?: number }
+export interface AssetOverviewData {
+  total: number;
+  states: { stock: number; people: number; broken: number; order: number };
+  value: { cost: number; today: number } | null;
+  categories: { id: string; stock: number; people: number; broken: number; order: number; n: number }[];
+  departments: { name: string | null; n: number }[];
+  ages: { years: number | null; n: number }[];
+  bought: PerMonth[];
+  repairs: PerMonth[] | null;
+  alerts: NonNullable<HomeData['inventory']>;
+}
+/** A part is null without the permission for it, or when it is switched off. */
+export interface StaffOverviewData {
+  total: number;
+  months: { month: string; n: number; joined: number; left: number }[];
+  departments: { name: string | null; n: number }[];
+  service: { years: number | null; n: number }[];
+  days: { date: string; n: number; late: number }[] | null;
+  leave: { type: string; n: number }[] | null;
+  pay: PerMonth[] | null;
 }
 
 /** Every setting the server sends to this person; see server/settings-fields.js for the full list. */
@@ -521,22 +537,13 @@ export interface PermissionCatalog {
 }
 export interface DeviceSession { id: string; created_at: string; last_seen_at: string; ip: string; user_agent: string; remember: boolean; current: boolean }
 
+export interface HealthCheck { id: string; /** `advice` is worth improving, a `problem` should be solved now. */ state: 'ok' | 'advice' | 'problem'; title: string; text: string; /** Page and section where it can be changed. */ to?: [string, string] }
 export interface SystemInfo {
-  counts: Record<string, number | null>;
-  db_bytes: number;
-  node: string;
-  uptime_seconds: number;
-  memory: Record<string, number>;
-  env: string;
-  smtp_configured: boolean;
-  system_id?: string;
-  software_name?: string;
-  license_expiry?: string;
+  checks: HealthCheck[];
+  stored: { label: string; n: number; size?: string }[];
+  details: [string, string][];
   server_time: string;
-  version?: string;
-  table_count?: number;
-  db_version?: string;
-  schema_version?: number;
+  uptime_seconds: number;
 }
 
 // Allowed Tailwind theme accent colors. Listed explicitly so the JIT compiler

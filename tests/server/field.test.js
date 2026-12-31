@@ -1,6 +1,6 @@
 // What a real office ran into in its first month (field test, 2.2).
 import { beforeAll, afterAll, describe, it, expect } from 'vitest';
-import { HAS_DB, api, ids, boot, shutdown, mkUser, require, PW } from './helpers.js';
+import { HAS_DB, api, ids, boot, shutdown, mkUser, mondayFrom, require, PW } from './helpers.js';
 
 const d = HAS_DB ? describe : describe.skip;
 let query, settings, time;
@@ -87,7 +87,7 @@ d('field test', () => {
     await send('get', '/attendance/day', 'sana', undefined, 403);
   });
   it('half a day of leave costs half a day', async () => {
-    let mon = `${Number(time.orgToday().slice(0, 4)) + 1}-03-01`; while (time.dayOfWeek(mon) !== 1) mon = time.addDays(mon, 1);
+    const mon = mondayFrom('03-01');
     await send('post', '/leave_requests', 'sana', { start_date: mon, end_date: time.addDays(mon, 1), leave_type: 'CASUAL', half_day: true, reason: 'x' }, 400);
     const r = await send('post', '/leave_requests', 'sana', { start_date: mon, end_date: mon, leave_type: 'CASUAL', half_day: true, reason: 'bank' }, 201);
     expect(r.days).toBe(0.5);
@@ -96,7 +96,7 @@ d('field test', () => {
     expect(b.used_days).toBe(0.5);
   });
   it('the employee learns why leave was rejected', async () => {
-    let mon = `${Number(time.orgToday().slice(0, 4)) + 1}-04-01`; while (time.dayOfWeek(mon) !== 1) mon = time.addDays(mon, 1);
+    const mon = mondayFrom('04-01');
     const r = await send('post', '/leave_requests', 'sana', { start_date: mon, end_date: mon, leave_type: 'CASUAL', reason: 'x' }, 201);
     await send('post', `/leave_requests/${r.id}/decision`, 'hr', { status: 'REJECTED', note: 'Audit week' }, 200);
     expect((await api('get', '/leave_requests', 'sana')).body.find(l => l.id === r.id).decision_note).toBe('Audit week');

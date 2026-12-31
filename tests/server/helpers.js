@@ -54,4 +54,12 @@ export const boot = async () => {
   await api('post', '/license/activate', 'admin').send({ license_key: generateLicense(settings.get().system_id, '2099-12-31') });
   return { query, settings };
 };
+/** First Monday on or after a day of the year such as '03-01': always ahead, never more than the 400 days leave may be asked for. */
+export const mondayFrom = (monthDay) => {
+  const { orgToday, addDays, dayOfWeek } = require('../../server/time');
+  const today = orgToday(), year = Number(today.slice(0, 4));
+  let d = `${year}-${monthDay}` > addDays(today, 7) ? `${year}-${monthDay}` : `${year + 1}-${monthDay}`;
+  while (dayOfWeek(d) !== 1) d = addDays(d, 1);
+  return d;
+};
 export const shutdown = () => require('../../server/db').pool.end().catch(() => {});

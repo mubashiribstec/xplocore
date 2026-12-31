@@ -3,6 +3,7 @@
 import { beforeAll, afterAll, describe, it, expect } from 'vitest';
 import request from 'supertest';
 import { createRequire } from 'node:module';
+import { mondayFrom } from './helpers.js';
 
 // The suite needs a throw-away MariaDB database. It runs only when TEST_DB_HOST
 // is set (CI sets it; locally: TEST_DB_HOST=127.0.0.1 TEST_DB_PORT=3306 npm test).
@@ -25,7 +26,7 @@ const { init } = require('../../server/index');
 const { buildApp } = require('../../server/app');
 const settings = require('../../server/settings');
 const { generateLicense } = require('../../server/license');
-const { orgToday, addDays, dayOfWeek } = require('../../server/time');
+const { orgToday, addDays } = require('../../server/time');
 
 let app;
 const tok = {};
@@ -40,8 +41,8 @@ const login = async (name, username, password) => {
   tok[name] = r.body.token;
   return r.body;
 };
-// The first Monday of next March: always in the future and clear of New Year and test holidays.
-const nextMonday = () => { let d = `${Number(orgToday().slice(0, 4)) + 1}-03-01`; while (dayOfWeek(d) !== 1) d = addDays(d, 1); return d; };
+// In March: always in the future and clear of New Year and test holidays.
+const nextMonday = () => mondayFrom('03-01');
 
 beforeAll(async () => {
   if (!HAS_DB) return;
@@ -112,6 +113,13 @@ describeDb('first run: forced password change and licence', () => {
     const ok = await api('post', '/license/activate', 'admin').send({ license_key: key });
     expect(ok.status).toBe(200);
     expect((await api('get', '/items', 'admin')).status).toBe(200);
+  });
+  it('a licence made on the command line is known when the page starts', async () => {
+    const { license_key } = settings.get(), keep = (key) => query("UPDATE settings SET license_key = ? WHERE id = 'GLOBAL'", [key]);
+    await keep(null); await settings.load();
+    expect((await api('get', '/start')).body.settings.license_valid).toBe(false);
+    await keep(license_key); await new Promise(r => setTimeout(r, 1050));       // it looks again at most once a second
+    expect((await api('get', '/start')).body.settings.license_valid).toBe(true);
   });
   it('settings are validated', async () => {
     expect((await api('post', '/settings', 'admin').send({ timezone: 'Mars/Phobos' })).status).toBe(400);

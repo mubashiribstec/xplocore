@@ -153,6 +153,7 @@ sessionRouter.get('/me', h(async (req, res) => res.json(await sessionPayload(req
  * that forms use everywhere.
  */
 const start = h(async (req, res) => {
+  await settings.licensed();              // just activated from the command line? Then the page must not ask for a key
   if (!req.user) return res.json({ settings: settings.brandingView(), session: null });
   const [session, lookups, customFields] = await Promise.all([
     sessionPayload(req.user), query('SELECT * FROM lookup_options ORDER BY category, sort_order, label'), query('SELECT * FROM custom_fields WHERE active = 1 ORDER BY sort_order, label')

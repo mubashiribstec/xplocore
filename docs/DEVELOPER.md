@@ -1,583 +1,445 @@
-# XploCore developer guide
+# Developer guide
 
-For developers who need to change XploCore or add to it. It explains how the
-code is organised, where each rule lives, and gives step-by-step recipes for the
-most common changes. The endpoint list is in [`API.md`](./API.md).
+How XploCore is built, where each rule lives, and how to change or extend it. Every
+address of the API is in [API.md](./API.md).
 
-- [1. Architecture](#1-architecture)
-- [2. Folder layout](#2-folder-layout)
-- [3. Running, testing and debugging](#3-running-testing-and-debugging)
-- [4. Database](#4-database)
-- [5. Permissions and data scope](#5-permissions-and-data-scope)
-- [6. Recipe: add a new table / module](#6-recipe-add-a-new-table--module)
-- [7. Recipe: other common changes](#7-recipe-other-common-changes)
-- [8. Business rules and where to change them](#8-business-rules-and-where-to-change-them)
-- [9. Runtime configuration (no code change)](#9-runtime-configuration-no-code-change)
-- [10. Frontend conventions](#10-frontend-conventions)
-- [11. Tests and CI](#11-tests-and-ci)
-- [12. Release checklist](#12-release-checklist)
+1. [How it works](#1-how-it-works)
+2. [Where things are](#2-where-things-are)
+3. [Running and testing](#3-running-and-testing)
+4. [Database](#4-database)
+5. [Who may do what](#5-who-may-do-what)
+6. [Recipe: a new list with its own page](#6-recipe-a-new-list-with-its-own-page)
+7. [Recipes for smaller changes](#7-recipes-for-smaller-changes)
+8. [Business rules](#8-business-rules)
+9. [Pages](#9-pages)
+10. [Before a release](#10-before-a-release)
 
----
+Before writing code, look whether an administrator can already do it: own fields,
+lists, letters, roles, allowances and some 95 settings are changed in the program.
 
-## 1. Architecture
+## 1. How it works
 
 ```
-Browser (React SPA, src/)  ──/api──▶  Express API (server/)  ──▶  MariaDB
-                                          │
-                                          └─ uploads/ (documents, asset images)
+Browser (React, src/)  ── /api ──▶  Express (server/)  ──▶  MariaDB
+                                        ├─ uploads/   documents, pictures, logo
+                                        └─ backups/   one .tar.gz a day
 ```
 
-One Node process serves both the JSON API under `/api` and the built frontend
-from `dist/`. There is no separate web server and no server-side rendering.
+One Node process serves the API and the built pages from `dist/`.
 
-**Principle: the server decides.** Permissions, data scope, leave / attendance /
-payroll maths and asset status changes are enforced in `server/`. The frontend
-only hides what a user may not do; never rely on it for a rule.
+**The server decides.** Permissions, whose data somebody sees, and all sums (leave,
+attendance, payroll, budgets, state of an asset) are worked out in `server/`. The
+pages only hide what a person cannot do. Never rely on a page for a rule.
 
-### Request flow (`server/app.js`)
+### A request (`server/app.js`)
 
 ```
-requestId → helmet (CSP) → compression → cors (dev only) → JSON body
-  /health                                   public readiness probe
-  /api
-    GET /settings (optionalAuth)            branding for the login screen
-    publicRouter                            login, forgot / reset password
-    authenticate                            JWT + live user row + role
-    sessionRouter                           /me, refresh, logout, change-password
-    requirePasswordChanged                  blocks everything while a change is forced
-    preLicenseRouter                        /license/activate
-    licenseGuard                            403 LICENSE_REQUIRED without a valid licence
-    settings, users, hr, inventory, notifications, admin, crud routers
-  static files + SPA fallback ('/{*splat}')
-  errorHandler
+security headers → compression → JSON body (1 MB) → /health
+/api
+  /start  /settings  /settings/logo  /manifest     open to everybody (only what they may see)
+  sign-in, forgotten password                       auth.publicRouter
+  authenticate                                      session → live account → role → permissions
+  own account, password, two-step sign-in           auth.sessionRouter
+  requireSafeAccount                                a new password or second step comes first
+  licence, then licenseGuard                        403 LICENSE_REQUIRED
+  users, me, reports, time, payroll, documents, inventory, requests, search, admin…
+  crud                                              every plain list
+pages, then errorHandler
 ```
 
-`authenticate` (`server/auth/middleware.js`) sets `req.user`:
+`req.user` holds everything the rules need:
 
 ```js
-{ id, username, role, full_name, department, employee_id,
-  isAdmin,            // role id === 'ADMIN'
-  perms,              // Set of permission keys from roles.permissions
-  scope,              // 'ALL' | 'DEPARTMENT' | 'TEAM' | 'SELF'
-  mustChangePassword }
+{ id, username, full_name, employee_id, role, roleLabel, isAdmin,
+  department, departments,       // own one, and further ones they look after
+  perms,                         // Set: role ± exceptions of this person, minus features that are off
+  scope,                         // staff data:  ALL | DEPARTMENT | TEAM | SELF
+  assetScope,                    // assets:      ALL | DEPARTMENT | SELF
+  mustChangePassword, twoFactor, mustSetUpTwoFactor, sessionId }
 ```
 
-User and role rows are cached for 30 s; call `bumpUserCache(id)` /
-`bumpRoleCache()` after changing them.
+Accounts, roles and sessions are cached for 30 seconds. After changing them call
+`bumpUserCache(id)`, `bumpRoleCache()` or `sessions.forget()`.
+
+### Signing in
+
+Each signed-in device is a row in `sessions`. The browser holds a random token in a
+cookie scripts cannot read; the database knows only its keyed hash. Because browsers
+send cookies by themselves, every change must also carry the header
+`X-Requested-With: XploCore`. Programs send `token: true` when signing in and use
+`Authorization: Bearer <token>` instead.
 
 ### Errors
 
-Throw an `HttpError` (helpers `bad`, `forbidden`, `notFound`, `conflict` in
-`server/http.js`) for anything the user should read. Anything else becomes a
-generic 500 with a `request_id`; the detail goes to the server log only. Common
-MariaDB errors (duplicate key, bad date…) are mapped to 400 / 409 automatically.
-Wrap async handlers in `h(...)`.
+Throw `bad`, `forbidden`, `notFound` or `conflict` from `server/http.js` for
+everything a person should read, in plain words. Anything else becomes "Something
+went wrong" with a `request_id`; the details go to the log only. Wrap async routes
+in `h(…)`.
 
-### Sessions
+### Saving
 
-JWT (HS256, 12 h) holding `{id, username, role, tv}`. `tv` must equal
-`users.token_version`; logout, password change, role change or deactivation
-increment it, which ends every session of that user. The browser keeps the token
-in `localStorage` (`xplocore_token`) and refreshes it every 30 minutes.
+- `withTx(async conn => …)` runs in one transaction and is repeated after a deadlock.
+  Things that must not happen twice, such as e-mails, go into `conn.afterCommit`
+  (`notify` does that).
+- Before checking "does it exist already?" for a person, call `lockPerson`.
+- Pages send **only the fields that were changed**, so two people can work on the same
+  record.
+- Write to the log with `audit(req, action, table, id, details)`. Old and new values
+  come from `changesOf(before, after)`; secrets are left out.
 
----
-
-## 2. Folder layout
+## 2. Where things are
 
 ```
 server/
-  index.js            start: assertProductionSafe → waitForDb → migrate → loadSchema → settings.load
-  app.js              middleware and router order (see above)
-  config.js           environment variables, production hard-fail
-  db.js               pool, query(), withTx(fn), waitForDb()
-  migrate.js          runs server/migrations/NNN_*.js once each
-  migrations/         001_baseline, 002_authz_links_rules, 003_rename_xplocore, 004_audit_21, 005_field_test, helpers
-  schema.js           column whitelist + type coercion (cleanRow), rowOut, insertSql / updateSql
-  settings.js         cached settings row; brandingView / memberView / adminView
-  time.js             orgNow / orgToday (organisation time zone) + date-string maths
-  ids.js              nextId(conn, table): sequential ids (EMP-000042, IBS-AST-000123)
-  license.js          verifyLicense / generateLicense
-  jobs.js             hourly: leavers become inactive, clean-up of old audit entries / alerts
-  csv.js mailer.js audit.js constants.js http.js
-  auth/tokens.js      signToken / verifyToken, reset-token hashing
-  auth/middleware.js  authenticate, optionalAuth, requirePasswordChanged, licenseGuard
-  authz/permissions.js  ALL_PERMISSIONS, MODULES (per-table rules), can(), requirePerm()
-  authz/scope.js      personScope / employeeScope SQL filters, assertPersonInScope
-  services/           business rules, each function takes a transaction connection
-    accounts.js         every write to a login, and login ↔ staff record sync
-    importer.js         spreadsheet headings, dates and amounts → our columns
-    people.js           shifts, holidays, resolvePerson (account ↔ staff record)
-    leave.js  attendance.js  payroll.js  inventory.js  notify.js
-  routes/
-    me.js               home screen data, own payslips     reports.js   report definitions
-    auth.js  settings.js  users.js  hr.js  inventory.js  notifications.js  admin.js
-    crud.js             generic GET / POST / PUT / DELETE for every table in MODULES, with HOOKS
+  index.js app.js config.js db.js http.js     start, order of the routes, .env, database, errors and limits
+  migrations/  migrate.js  schema.js          tables; types and allowed columns are read from the real tables
+  settings-fields.js  settings.js             every setting; its value
+  authz/permissions.js                        every permission, and which list needs which one
+  authz/features.js  authz/scope.js           parts that can be switched off; whose records
+  auth/                                       sessions, passwords, two-step sign-in, middleware
+  services/                                   the rules (chapter 8)
+  routes/crud.js                              GET, POST, PUT, DELETE for all plain lists, with hooks
+  routes/*.js                                 everything that is more than a plain list
+  jobs.js  services/reminders.js              once an hour: leavers, raises, reminders, backup
+  backup.js  archive.js  cli.js               backups; help from the command line
+  csv.js  services/importer.js  search.js     import, export, search
 src/
-  main.tsx            entry: fonts, icons, styles, ErrorBoundary
-  App.tsx             session, data loading, routing by URL hash, modals
-  nav.ts              every screen: id, icon, label, required permission
-  api.ts              the only place that calls fetch()
-  types.ts            shared types, PERMISSION_GROUPS, DATA_SCOPES, THEME_COLORS
-  lib/                dates.ts  html.ts  permissions.ts  stock.ts  useAsyncAction.ts
-  components/         one file per screen or form; ui.tsx = shared parts, Confirm.tsx = dialogs
-  styles/index.css    Tailwind entry, theme palette, animations, colour safelist
-tests/
-  server/unit.test.js   pure backend logic        server/*.test.js     API against MariaDB
-  src/lib.test.ts       frontend helpers           e2e/smoke.mjs        Playwright browser run
-docs/                 this guide and the API reference
+  App.tsx  Workspace.tsx  nav.ts              sign-in, frame, menu and pages
+  api.ts  types.ts                            the only place that calls the server; types
+  lib/                                        shared logic (store, dates, permissions, printing, address…)
+  components/                                 one file per page or form; ui.tsx holds the shared parts
+  styles/index.css  styles/dark.css           colours, tables, dark background
+public/                                       icons, look.js (dark background before the first paint)
+tests/                                        chapter 3
+install.sh install.ps1 update.*               installing, updating, taking over
+generate_license.js                           makes licence keys
 ```
 
-The server is CommonJS JavaScript; the frontend is TypeScript (ES modules).
+The first remark in each file says what it is for. The server is CommonJS
+JavaScript, the pages are TypeScript.
 
----
-
-## 3. Running, testing and debugging
+## 3. Running and testing
 
 ```bash
+docker run -d --name xplo-dev -p 127.0.0.1:3306:3306 -e MARIADB_ROOT_PASSWORD=root \
+  -e MARIADB_DATABASE=smartstock -e MARIADB_USER=inventory_user -e MARIADB_PASSWORD=inventory_password mariadb:lts
 npm ci
-cp .env.example .env        # DB_HOST, DB_PORT, DB_PASSWORD at least
-npm start                   # API on :3000; creates / migrates the schema
-npm run dev                 # Vite on :5173 with hot reload, proxies /api → :3000
+npm start            # server on :3000. Without a .env it uses exactly the database above
+npm run dev          # pages on :5173, passes /api on to :3000
 ```
 
-A throw-away database:
+Sign in as `admin` / `admin`; a new password is asked for. Then
+`node server/cli.js licence --create`.
 
-```bash
-docker run -d --name xplo-dev-db -p 127.0.0.1:3306:3306 \
-  -e MARIADB_ROOT_PASSWORD=root -e MARIADB_DATABASE=smartstock \
-  -e MARIADB_USER=inventory_user -e MARIADB_PASSWORD=inventory_password mariadb:lts
-```
-
-First login is `admin` / `admin` (forced change). In development the licence
-secret has a built-in default, so a key is simply:
-
-```bash
-node generate_license.js <SYSTEM_ID shown on the activation screen>
-```
-
-| Command | Use |
+| Command | |
 | --- | --- |
-| `npm run typecheck` | TypeScript, frontend |
-| `npm run lint` | ESLint, backend + frontend |
-| `npm test` | unit tests; add `TEST_DB_HOST=… TEST_DB_PORT=… TEST_DB_NAME=…` to include the API suite (**it drops every table in that database**) |
-| `npm run build` | production frontend into `dist/` |
-| `npm run check` | all of the above |
-| `BASE_URL=http://127.0.0.1:3000 npm run test:e2e` | browser smoke test; needs a fresh database and the built frontend |
+| `npm run check` | types, code style, tests, build |
+| `npm test` | without a database only the tests that need none |
+| `TEST_DB_HOST=127.0.0.1 TEST_DB_USER=root TEST_DB_PASSWORD=root TEST_DB_PARALLEL=1 npm test` | all of them, side by side, in databases of their own (`smartstock_test_1`, …). **Every table in them is deleted first** |
+| `BASE_URL=http://127.0.0.1:3000 npm run test:e2e` | the browser test: a fresh database, the built pages, Playwright. `ONLY=staff,phone` runs parts of it |
+| `tests/install/docker.sh` | the installer with real containers; `… windows` for `install.ps1` |
 
-Debugging tips:
+| Tests | |
+| --- | --- |
+| `tests/server/unit.test.js`, `tests/src/lib.test.ts` | pure functions |
+| `tests/server/security.test.js` | sign-in, permissions, settings, audit log |
+| `tests/server/hr.test.js` | attendance, leave, payroll, loans, letters |
+| `tests/server/assets.test.js` | life of an asset, requests, stock checks, budgets |
+| `tests/server/backup.test.js`, `search.test.js`, `overview.test.js`, `screens.test.js` | as named |
+| `tests/server/api.test.js`, `audit21.test.js`, `field.test.js` | faults found in earlier versions |
+| `tests/e2e/smoke.mjs` | clicks through the program, checks readability (axe), phones and the dark background |
 
-- Every error response carries `request_id`; the same id prefixes the server log line.
-- `GET /health` → `{"status":"ok","db":true}` once migrations and settings are loaded.
-- Start the API with `node --inspect server/index.js` to attach a debugger.
-- In development `CORS_ORIGIN` defaults to `*` and rate limits still apply
-  (240 writes / minute per user, 10 logins / 15 minutes per IP + username).
-- The audit log (`audit_logs`, screen "Audit Log") records who did what.
+Found a fault? Write the test first. `helpers.js` gives `boot()`, `mkUser()` and
+`api('get', '/items', 'sara')`. GitHub runs everything on each push, on Node 22, 24
+and 26, and once a week because of new security advisories.
 
----
+Helpful: every error answer has a `request_id` that is also in the log;
+`node --inspect server/index.js` opens the debugger; the Audit log page shows what a
+click really changed.
 
 ## 4. Database
 
-### Tables
+- Tables: `settings`, `roles`, `users`, `sessions`, `login_attempts`, `employees`,
+  `departments`, `employee_documents`, `letter_templates`, `attendance`,
+  `attendance_delete_requests` (corrections), `leave_requests`, `leave_balances`,
+  `shifts`, `holidays`, `salary_history` (payslips), `payroll_adjustments` (drafts),
+  `salary_rates`, `salary_components`, `employee_components`, `loans`, `loan_payments`,
+  `items` (assets, orders and kits), `movements`, `maintenance_logs`, `gate_passes`,
+  `item_documents`, `requests`, `stock_checks`, `stock_check_lines`, `budgets`,
+  `suppliers`, `licenses`, `license_seats`, `announcements`, `announcement_acks`,
+  `notifications`, `reminders`, `lookup_options` (lists), `custom_fields`,
+  `audit_logs`, `id_sequences`, `schema_migrations`.
+- Ids come from `nextId(conn, table)`: `EMP-000042`, `IBS-AST-000123`. Only `roles`,
+  `holidays`, `shifts` and `lookup_options` have ids chosen by people.
+- There are no foreign keys; the hooks keep links right. Departments and suppliers are
+  linked by **name**; the hooks follow a rename.
+- A person is `employee_id`, or for old rows only `user_id`. Always go through
+  `resolvePerson` and `personWhere` in `services/people.js`.
+- Values of own fields are JSON in the column `custom`.
 
-| Area | Tables |
-| --- | --- |
-| System | `settings` (single row `GLOBAL`), `roles`, `lookup_options`, `audit_logs`, `notifications`, `id_sequences`, `schema_migrations` |
-| People | `users` (logins), `employees` (staff records, `user_id` links to the login), `departments`, `shifts`, `holidays`, `employee_documents`, `announcements` |
-| HR | `attendance`, `attendance_delete_requests`, `leave_requests`, `leave_balances`, `salary_history` |
-| Inventory | `items` (assets, kits via `is_kit` / `kit_parent_id`), `movements` (ledger), `maintenance_logs`, `gate_passes`, `budgets`, `suppliers`, `licenses` |
+**Dates.** They travel as text, exactly as stored:
 
-Conventions:
+| Kind | Example | Written with |
+| --- | --- | --- |
+| Day | `2026-03-10` | `orgToday()` |
+| Time on the clock of the company | `2026-03-10 09:05:00` | `orgNow()` |
+| Moment in time (log, alerts, movements) | `2026-03-10T09:05:00Z` | `utcNow()`, column listed in `INSTANT_COLUMNS` in `schema.js` |
 
-- Primary keys are strings generated by `nextId` (`EMP-000001`, `LV-000007`,
-  `<prefix>-AST-000123`). `roles`, `holidays`, `shifts` and `lookup_options` use
-  keys chosen by the admin ("natural key" tables).
-- There are no foreign-key constraints; links are kept consistent in code
-  (hooks in `routes/crud.js`, delete handlers in `routes/users.js`).
-- Some links are by **name** for historic reasons: `department` on users /
-  employees / items, `items.supplier`. Renames are cascaded in the hooks.
-- A person is identified by `user_id` and / or `employee_id` on HR rows. Always
-  go through `resolvePerson` / `personWhere` (`services/people.js`).
+In pages use `src/lib/dates.ts`; `new Date('2026-03-10')` is a day off in half of
+the world.
 
-### Dates and times — read this before touching a date
+**Migrations** are numbered files. They run once per database, at the start, under a
+lock. Never change one that has been released. Write them so that running twice does
+no harm (`addColumns`, `ensureTable`, `ensureIndex` in `helpers.js`,
+`INSERT IGNORE`). What must also happen to data from an older **backup** goes into
+`backfill`, which `up` calls as well.
 
-The pool uses `dateStrings: true`, so the API sends exactly what is stored.
+## 5. Who may do what
 
-| Kind | Stored as | Sent as | Examples |
-| --- | --- | --- | --- |
-| Business date | `DATE` | `'2026-03-10'` | `joining_date`, `purchaseDate`, `leave_requests.start_date` |
-| Business time (organisation wall clock) | `DATETIME` | `'2026-03-10 09:05:00'` | `attendance.check_in`, `announcements.expires_at` |
-| Instant (UTC) | `DATETIME` in UTC | `'2026-03-10T09:05:00Z'` | `audit_logs.timestamp`, `movements.date`, `notifications.timestamp` |
+1. **May they do it?** `CATALOG` in `server/authz/permissions.js` lists every permission
+   with its explanation; the role editor is drawn from it. `IMPLIES` says what a
+   permission brings along. Check with `requirePerm('inv.move')` on a route, or
+   `can(req.user, 'inv.move')`.
+2. **Whose records?** `server/authz/scope.js`: `personScope` and `employeeScope` for
+   lists, `assertPersonInScope` for one record, `itemScope` and `assertItemInScope`
+   for assets.
+3. **Is that part switched on?** `authz/features.js`. The permissions of a part that is
+   off count for nobody.
 
-Instant columns are listed in `INSTANT_COLUMNS` in `server/schema.js`; add a new
-one there and write it with `utcNow()`. Business "now" is `orgNow()` /
-`orgToday()` (uses `settings.timezone`). On the client never call
-`new Date('2026-03-10')`; use `parseDate`, `formatDate`, `ymdLocal` from
-`src/lib/dates.ts`.
-
-### Adding a migration
-
-Create `server/migrations/006_<name>.js` (next free number):
-
-```js
-'use strict';
-const { addColumns, ensureIndex, ensureTable } = require('./helpers');
-
-module.exports = {
-  version: 4,
-  name: 'employee_phone',
-  async up(conn) {
-    await addColumns(conn, 'employees', [['phone', 'VARCHAR(50)']]);
-    await ensureIndex(conn, 'employees', 'idx_employees_phone', 'phone');
-  }
-};
-```
-
-Rules:
-
-- **Never edit a migration that has shipped**; add a new one.
-- Write it idempotently (`ADD COLUMN IF NOT EXISTS`, `INSERT IGNORE`): DDL is
-  not transactional, so a half-applied migration is simply run again.
-- It runs once per database, on start, under a lock (safe with several instances).
-- A new column is writable through the generic API as soon as it exists
-  (`schema.js` reads the real columns at start). To make it server-managed, add
-  it to the table's `deny` list in `HOOKS` (`routes/crud.js`).
-- Add the field to the TypeScript type in `src/types.ts`.
-
----
-
-## 5. Permissions and data scope
-
-### The two questions
-
-1. **May this role do it?** → a permission key in `roles.permissions`
-   (comma separated). List: `ALL_PERMISSIONS` in `server/authz/permissions.js`,
-   mirrored for the UI in `PERMISSION_GROUPS` in `src/types.ts`.
-2. **Whose records?** → `roles.scope` (`ALL`, `DEPARTMENT`, `TEAM`, `SELF`),
-   applied to HR tables only.
-
-`ADMIN` bypasses both. On the client `can('key')` (`src/lib/permissions.ts`)
-answers from the session returned by `GET /api/me`; the administrator's
-permission list is `['*']`.
-
-### Per-table rules
-
-`MODULES` in `server/authz/permissions.js`:
+`MODULES` in `permissions.js` says for each plain list who may read and write it:
 
 ```js
-employees: { read: ['hr.view', 'hr.salaries', 'inv.manage'], write: 'hr.employees.manage', scoped: 'employee' },
+suppliers: { read: ['sys.suppliers', 'inv.procure'], write: 'sys.suppliers' },
+//  null = everybody who is signed in · 'key' · [any, of, these] · false = only through routes of its own
+//  remove = more than writing is needed to delete · scoped = rows are filtered · feature = part it belongs to
 ```
 
-- `read` / `write`: `null` = any signed-in user, `'key'`, `['a','b']` = any of,
-  `false` = no generic writes (the table has dedicated routes).
-- `scoped`: `'person'` (rows with `user_id` / `employee_id`), `'employee'` (the
-  employees table), `'request'` (attendance delete requests).
+Nobody may hand out, or change an account with, more than they have themselves:
+`accessBeyond`, `assertMayControl` in `services/accounts.js`. All writes to `users` go
+through that file.
 
-Generic routes in `routes/crud.js` apply these automatically, including CSV
-export. Dedicated routes use `requirePerm('key')` and, for HR data,
-`assertPersonInScope(conn, req.user, { user_id, employee_id })`.
+In pages: `can('inv.move')`, `feature('gatepass')` and `isAdmin()` from
+`src/lib/permissions.ts`. Never compare role names.
 
-### Adding a permission
+## 6. Recipe: a new list with its own page
 
-1. Add the key to `ALL_PERMISSIONS` (`server/authz/permissions.js`).
-2. Add it to a group in `PERMISSION_GROUPS` (`src/types.ts`) with label and description.
-3. Use it: `requirePerm('x.y')` on a route, a `MODULES` rule, `can('x.y')` in a
-   component, `permission` in `src/nav.ts`.
-4. If built-in roles should get it, add a migration that appends it (copy the
-   loop in `002_authz_links_rules.js`). Admins can also tick it in Role Management.
+Example: **Vehicles**, with the plate, the model and the end of the registration.
 
-`tests/server/unit.test.js` fails if a `MODULES` rule names an unknown key.
-
----
-
-## 6. Recipe: add a new table / module
-
-Example: a **Vehicles** list with a driver and a registration expiry.
-
-**1. Migration** — `server/migrations/006_vehicles.js`
+**1. Table:** `server/migrations/007_vehicles.js` (the next free number)
 
 ```js
 'use strict';
 const { ensureTable } = require('./helpers');
+
 module.exports = {
-  version: 4, name: 'vehicles',
+  version: 7,
+  name: 'vehicles',
   async up(conn) {
     await ensureTable(conn, 'vehicles', [
       ['id', 'VARCHAR(50) PRIMARY KEY'],
       ['plate', 'VARCHAR(30) NOT NULL'],
       ['model', 'VARCHAR(100)'],
-      ['driver_employee_id', 'VARCHAR(50)'],
-      ['registration_expiry', 'DATE'],
-      ['is_active', 'BOOLEAN DEFAULT TRUE']
+      ['registered_until', 'DATE']
     ]);
   }
 };
 ```
 
-**2. Id prefix** — `server/ids.js`, add to `CODES`: `vehicles: 'VEH'`.
+**2. Numbers:** in `server/ids.js` add to `CODES`: `vehicles: 'VEH'`
 
-**3. Access rule** — `server/authz/permissions.js`, add to `MODULES`:
+**3. Access:** in `server/authz/permissions.js` add to `MODULES`:
 
 ```js
-vehicles: { read: 'inv.view', write: 'inv.manage' },
+  vehicles:      { read: 'inv.view', write: 'inv.manage' },
 ```
 
-That alone gives you `GET /api/vehicles` (search, paging), `POST`, `PUT /:id`
-(partial update), `DELETE /:id`, with whitelisting, type coercion and audit log.
+With that `GET`, `POST`, `PUT /:id` and `DELETE /:id` on `/api/vehicles`, pages, export,
+types, allowed columns and the audit log work already.
 
-**4. Validation and side effects** — `server/routes/crud.js`, add to `HOOKS`:
+**4. Rules:** in `server/services/lists.js` add, and name it in `module.exports`:
 
 ```js
-vehicles: {
-  async beforeCreate(conn, req, data) {
-    if (!String(data.plate || '').trim()) throw bad('Plate number is required');
-    const dupe = await conn.query('SELECT 1 FROM vehicles WHERE plate = ?', [data.plate]);
-    if (dupe.length) throw conflict('That plate is already registered');
+const vehicles = {
+  async check(conn, data, id) {
+    if (!('plate' in data)) return;
+    if (!filled(data.plate)) throw bad('The plate number is required');
+    await unique(conn, 'vehicles', 'plate', data.plate, id, 'There is already a vehicle with this plate');
   },
-  async beforeUpdate(conn, req, data, cur) { /* validate changed fields */ },
-  async afterDelete(conn, req, cur) { /* clean up links */ }
-},
+  async beforeCreate(conn, req, data) { await this.check(conn, { plate: '', ...data }, ''); },
+  async beforeUpdate(conn, req, data, cur) { await this.check(conn, data, cur.id); }
+};
 ```
 
-Hooks run inside the same transaction as the write. Available: `deny`
-(columns clients may not set), `idKind`, `beforeCreate`, `afterCreate`,
-`beforeUpdate(data, cur)`, `afterUpdate(row, cur)`, `beforeDelete`, `afterDelete`.
-Also add search columns to `SEARCHABLE`, a default sort to `ORDER`, and a date
-column to `DATE_COLUMN` if the list should filter by `?from=&to=`.
-For import / export add the table to `IMPORTABLE` / it is exportable by default
-(`server/routes/admin.js`).
+Hooks run in the same transaction as the write: `beforeCreate`, `afterCreate`,
+`beforeUpdate`, `afterUpdate`, `beforeDelete`, `afterDelete`; `deny` names columns
+nobody can set from outside. In `server/routes/crud.js` add to `SEARCHABLE`:
+`vehicles: ['plate', 'model'],` and to `ORDER`: `vehicles: 'plate',`.
 
-**5. Types** — `src/types.ts`
+**5. Type and shared list:** in `src/types.ts`
 
 ```ts
-export interface Vehicle { id: string; plate: string; model?: string; driver_employee_id?: string | null; registration_expiry?: string | null; is_active?: boolean }
+export interface Vehicle { id: string; plate: string; model?: string | null; registered_until?: string | null }
 ```
 
-**6. Screen** — `src/components/VehicleList.tsx`. For a simple list reuse
-`GenericListView`; for a form use `Field`, `SubmitButton`, `inputCls` from
-`ui.tsx` and `useAsyncAction`. Data calls:
+and in `src/lib/store.tsx` add `vehicles: Vehicle[];` to `Data`, `vehicles: []` to
+`EMPTY`, and `vehicles: 'inv.view'` to `READ`.
+
+**6. Page:** `src/components/Vehicles.tsx`
+
+```tsx
+import React, { useState } from 'react';
+import { Vehicle } from '../types.ts';
+import { formatDate } from '../lib/dates.ts';
+import { can } from '../lib/permissions.ts';
+import { useOpened } from '../lib/route.ts';
+import { useLists, useRemove, useSave } from '../lib/store.tsx';
+import { matchesSearch } from '../lib/text.ts';
+import { FormField } from './FieldControl.tsx';
+import Modal from './Modal.tsx';
+import PageSkeleton from './Skeleton.tsx';
+import { Button, Card, EmptyRow, Menu, PageActions, SearchBox, SubmitButton, TableWrap, usePaged, useSorted } from './ui.tsx';
+
+const VehicleForm: React.FC<{ vehicle?: Vehicle; onClose: () => void }> = ({ vehicle, onClose }) => {
+  const [f, setF] = useState({ plate: vehicle?.plate || '', model: vehicle?.model || '', registered_until: vehicle?.registered_until || '' });
+  const [save, busy] = useSave('vehicles');
+  return (
+    <Modal title={vehicle ? 'Edit vehicle' : 'New vehicle'} onClose={onClose}>
+      <form className="space-y-5" onSubmit={async e => { e.preventDefault(); if (await save(vehicle, f)) onClose(); }}>
+        <FormField def={{ key: 'plate', label: 'Plate', type: 'text', required: true, max: 30 }} value={f.plate} onChange={plate => setF({ ...f, plate })} />
+        <FormField def={{ key: 'model', label: 'Model', type: 'text', max: 100 }} value={f.model} onChange={model => setF({ ...f, model })} />
+        <FormField def={{ key: 'registered_until', label: 'Registered until', type: 'date' }} value={f.registered_until} onChange={registered_until => setF({ ...f, registered_until })} />
+        <SubmitButton busy={busy} icon="fa-check">Save</SubmitButton>
+      </form>
+    </Modal>
+  );
+};
+
+const Vehicles: React.FC<{ sub?: string }> = ({ sub }) => {
+  const { vehicles, ready } = useLists('vehicles'), remove = useRemove('vehicles'), manage = can('inv.manage');
+  const [search, setSearch] = useState(''), [form, setForm] = useState<{ vehicle?: Vehicle } | null>(null);
+  const { rows, th } = useSorted(vehicles.filter(v => matchesSearch(search, [v.plate, v.model])), (v, k) => v[k as keyof Vehicle], 'plate');
+  const paged = usePaged(rows);
+  useOpened(sub, s => { if (manage) setForm({ vehicle: vehicles.find(v => v.id === s) }); }, ready);      // #/vehicles/new, #/vehicles/VEH-000001
+  if (!ready) return <PageSkeleton />;
+  return (
+    <div className="space-y-5">
+      <PageActions>{manage && <Button icon="fa-plus" onClick={() => setForm({})}>New vehicle</Button>}</PageActions>
+      <SearchBox value={search} onChange={setSearch} label="Search vehicles" placeholder="Plate, model…" />
+      <Card flush>
+        <TableWrap label="Vehicles">
+          <table className="data-table">
+            <thead><tr>{th('plate', 'Plate')}{th('model', 'Model')}{th('registered_until', 'Registered until')}<th><span className="sr-only">Actions</span></th></tr></thead>
+            <tbody>
+              {paged.rows.map(v => (
+                <tr key={v.id}>
+                  <td className="font-semibold text-slate-800">{v.plate}</td><td>{v.model || '—'}</td><td>{formatDate(v.registered_until)}</td>
+                  <td className="text-right">{manage && <Menu label={`Actions for ${v.plate}`} items={[
+                    { label: 'Edit', icon: 'fa-pen', onClick: () => setForm({ vehicle: v }) },
+                    { label: 'Delete', icon: 'fa-trash', tone: 'danger', onClick: () => remove(v.id, v.plate) }
+                  ]} />}</td>
+                </tr>
+              ))}
+              {!rows.length && <EmptyRow span={4} icon="fa-car" title={vehicles.length ? 'Nothing found' : 'No vehicles yet'} />}
+            </tbody>
+          </table>
+        </TableWrap>
+        {paged.pager}
+      </Card>
+      {form && <VehicleForm vehicle={form.vehicle} onClose={() => setForm(null)} />}
+    </div>
+  );
+};
+export default Vehicles;
+```
+
+**7. Menu:** in `src/Workspace.tsx` add to `LOAD`:
+`vehicles: () => import('./components/Vehicles.tsx'),` and in `src/nav.ts` to a group:
 
 ```ts
-const rows = await apiService.get<Vehicle>('vehicles');
-await apiService.create('vehicles', { plate, model });          // server assigns the id
-await apiService.update('vehicles', id, { model });             // only these fields change
-await apiService.del('vehicles', id);
+      { id: 'vehicles', icon: 'fa-car', label: 'Vehicles', permission: 'inv.view', words: 'car truck plate' },
 ```
 
-**7. Menu and routing** — `src/nav.ts`, add to a group:
+**8. If wanted:** an entry in `TABLES` of `server/routes/search.js` (search at the top),
+of `src/components/AuditLogViewer.tsx` (name in the audit log), a report in
+`server/routes/reports.js`, a reminder in `server/services/reminders.js`, and
+`IMPORTABLE` in `server/routes/admin.js` with headings in `services/importer.js`.
 
-```ts
-{ id: 'vehicles', icon: 'fa-car', label: 'Vehicles', permission: 'inv.view' },
-```
+**9. Test** it in `tests/server/`: who may read and write, what is refused.
 
-and in `src/App.tsx`: a `lazy(() => import('./components/VehicleList.tsx'))`
-line and a `case 'vehicles':` in `renderModule()`. If several screens need the
-data, also add it to `COLLECTION_READ`, `setters` and a `useState` in `App.tsx`
-so `refresh(['vehicles'])` keeps it current.
-
-**8. Tests** — add a `describeDb` block to `tests/server/api.test.js`
-(permissions, validation, partial update) and run `npm run check`.
-
----
-
-## 7. Recipe: other common changes
+## 7. Recipes for smaller changes
 
 | I want to… | Change |
 | --- | --- |
-| Add a field to an existing form | migration (`addColumns`) → type in `src/types.ts` → input in the component. No server change unless it needs validation (`HOOKS`). |
-| Make a field read-only for clients | add it to the table's `deny` in `HOOKS` |
-| Add a business action (e.g. "lend asset") | function in a `services/*.js` file taking `(conn, user, id, body)` → route in `routes/inventory.js` or `routes/hr.js` wrapped in `withTx` + `requirePerm` + `logAudit` → method in `src/api.ts` → button |
-| Add a setting | column via migration → default in `server/settings.js` (`cache`) → add to `MEMBER` or `ADMIN_EXTRA` there → validator in `SettingsPatch` (`routes/settings.js`) → field in `SettingsModule.tsx` and its `EDITABLE` list → `SystemSettings` type |
-| Add a dropdown list admins can edit | new category string in `LOOKUP_CATEGORIES` (`src/types.ts`) → seed rows by migration → `apiService.getLookups('CATEGORY')` in the form |
-| Add a theme colour | `THEME_COLORS` in `src/types.ts` **and** `server/constants.js` → a `[data-theme="x"]` block and the colour in both `@source inline` lines of `src/styles/index.css` |
-| Add an attendance status | `STATUSES` in `services/attendance.js` and `AttendanceModule.tsx`; decide how `monthlySummary` counts it; colour in `ui.tsx` `STATUS_TONE` |
-| Add an asset status | `STATUS` in `services/inventory.js`, `ItemStatus` in `src/types.ts`, colour in `ui.tsx`; review `isActiveAsset` / `isInStock` in `src/lib/stock.ts` |
-| Send a notification | `notify(conn, recipientUserId, { sender, message, type })` from `services/notify.js` (also e-mails when SMTP is set) |
-| Add an importable table | `IMPORTABLE`, `REQUIRED`, optional `IMPORT_DENY` in `routes/admin.js`; pass `canImport` to `GenericListView` |
-| Change the password policy | `MIN_PASSWORD` / `validatePassword` in `routes/auth.js` and the `minLength` in the three password forms |
-| Change session length | `TOKEN_TTL` in `auth/tokens.js` and the refresh interval in `App.tsx` |
-| Change rate limits | `server/http.js` |
+| Add a setting | **One** entry in `server/settings-fields.js`. It is checked, stored and drawn from there. Read it with `settings.get().name`; in pages with `settingsNow().name` (only when `see` is `public` or `member`) |
+| Add a field to a form | Migration with `addColumns` → type in `src/types.ts` → `FormField` in the form. (An administrator can add own fields without code.) |
+| Make a column unchangeable from outside | `deny` in the hooks of the table |
+| Add a permission | An entry in `CATALOG`, use it on a route, in `MODULES` or `nav.ts`; if built-in roles should have it, a migration (see `006_version_3.js`) |
+| Add a part that can be switched off | An entry in `FEATURES` in `authz/features.js`, `feature:` in `MODULES` and `nav.ts` |
+| Add an action ("lend an asset") | Function in `services/`, taking the transaction → route with `requirePerm`, `withTx`, `audit` → method in `src/api.ts` → button |
+| Add a report | An entry in `REPORTS` in `routes/reports.js`: permission, columns, `rows()`. Screen, totals, print and CSV follow |
+| Tell somebody something | `notify(conn, userId, { type, event, message, link })`; the event gets a setting with `event(…)` in `settings-fields.js` |
+| Remind once | An entry in `services/reminders.js` |
+| Understand another heading in imports | `HEADINGS` in `services/importer.js`; the first name is the one in the template |
+| Add a word for letters | `values` in `services/letters.js` |
+| Add a page to "Lists and fields" | `LIST_PAGES` in `src/nav.ts` and its editor in `components/Lists.tsx` |
+| Add a main colour | `THEME_COLORS` in `src/types.ts` and `server/constants.js`, and its shades in `src/styles/index.css` |
+| Change limits for requests | `server/http.js` |
 
----
+## 8. Business rules
 
-## 8. Business rules and where to change them
+All in `server/services/`. They take the connection of the transaction, so an error
+undoes everything.
 
-All in `server/services/`. Each function receives a transaction connection, so
-a thrown error rolls everything back.
-
-### Leave — `leave.js`
-
-| Rule | Where |
+| Question | Where |
 | --- | --- |
-| Which days count (shift working days minus holidays) | `listWorkingDays`, `isWorkingDay` in `people.js` |
-| Balance check, pending days reserved | `assertBalance`, `pendingDays` |
-| Default allowance when no row exists | `defaultDays` (leave type, else `settings.default_leave_days`) |
-| Overlap rule | `assertNoOverlap` |
-| Allowed status changes | `TRANSITIONS` (`PENDING → APPROVED / REJECTED`, `APPROVED → CANCELLED`) |
-| Who may decide (not own leave unless admin, inside scope) | `decide` |
-| Leave type without a balance limit | constant `UNPAID` |
-| Which year is charged (split at New Year) | `chargesOf`, column `days_next_year` |
-| Who is notified | end of `create` and `decide` |
+| Which days does leave cost? Notice, overlap, year change | `leave.js`: `countedDays`, `assertInTime`, `assertNoOverlap`, `chargesOf` |
+| Allowance, share for new staff, days carried over | `leave.js`: `byRule`, `figures` |
+| Who decides, one or two approvals | `leave.js`: `TRANSITIONS`, `decide` |
+| Late, night shift, half a day, closing a forgotten day | `attendance.js`: `classify`, `closing`, `isHalfDay`, `closeForgotten` |
+| Corrections, months that are paid | `attendance.js`: `requestChange`, `decideChange`, `assertNotPaid` |
+| Present, absent, overtime, unpaid days | `timesheet.js`: `summaryFor`, `attendanceStart` |
+| Value of a day, joiners and leavers, rounding, net pay | `payroll.js`: `dayTerms`, `termsFor`, `workOut` |
+| Salary from month to month, raises, allowances | `salaries.js` |
+| Advances and instalments | `loans.js`: `dueIn`, `settle` |
+| What may happen to an asset, and when | `inventory.js`: `receive`, `assign`, `giveBack`, `dispose`, `restore` |
+| Repairs, gate passes, kits, budgets | `inventory.js`: `applyTicket`, `gatePassHooks`, `moveContents`, `checkBudget` |
+| What staff ask for | `requests.js`: `ACTIONS` |
+| Stock checks | `stockcheck.js` |
+| Accounts and staff records | `accounts.js` |
 
-### Attendance — `attendance.js`
+Sums always come from the server. Pages send who, which month and what was typed in,
+never a result.
 
-| Rule | Where |
-| --- | --- |
-| Server time vs device time (`timezone_confirmed`) | `stampNow` |
-| Late / present, night shifts | `classify` |
-| One record per day, check-out window, minimum hours | `checkIn`, `checkOut` |
-| Manual entries by managers | `prepareManual` (called from `HOOKS.attendance`) |
-| Removal requests | `requestDelete`, `decideDelete` |
-| Absences, unpaid days, day codes (P L D V U A H O) | `summaryFor` (any period), `monthlySummary` |
+## 9. Pages
 
-Unpaid days are added up in `summaryFor`: absent and unpaid-leave days, half days
-not covered by leave. `attendanceStart` decides from when a person can be absent. Payroll uses that number.
+- **Shared parts** are in `components/ui.tsx` (buttons, cards, tables, menus, badges,
+  `money`, `useSorted`, `usePaged`), `FieldControl.tsx` (every kind of input),
+  `Modal.tsx`, `Confirm.tsx` (questions; never `confirm()`), `Picker.tsx`, `Charts.tsx`.
+- **Data:** `useLists('items')` loads a shared list once; `useSave`, `useRemove` and
+  `changed('items')` refresh it and what depends on it. Other calls go through
+  `apiService`. Use `useLatest` when the answer to an earlier question may arrive
+  late, `useAsyncAction` so that a double click cannot send twice.
+- **Address:** `#/items/IBS-AST-000012`. `go('items', id)` opens it, `useOpened` reacts to it.
+- **Not saved yet:** dialogs ask by themselves; a page with inputs of its own calls
+  `useUnsaved(changed)`.
+- **Printing:** `lib/papers.ts` with the `html` tag from `lib/html.ts`, which escapes
+  every value.
+- **Colours:** `primary-…` follows the main colour; `slate`, `emerald`, `amber`, `rose`
+  have a dark version. For something that must stay white use `bg-[#fff]`. Class names
+  put together from parts must be in the list in `styles/index.css`.
+- **Tables** become cards on phones; the last column has the menu.
+- **Words:** plain ones. Say what happens, not how it is called inside.
+- Scripts, styles, fonts and pictures come from the program itself; the
+  Content-Security-Policy refuses everything else.
 
-### Payroll — `payroll.js`
+## 10. Before a release
 
-| Rule | Where |
-| --- | --- |
-| Employed in the month (joining / leaving date) | `employedIn` |
-| Pro-rata salary, probation, provident fund, increment due | `termsFor` |
-| Suggested deduction (salary ÷ working days × unpaid days) | `preview` |
-| Net pay formula, one payslip per month, no future months | `pay` |
-| Yearly increment (percent from settings, once per 12 months) | `increment` |
+1. `npm run check` with a test database, then the browser test on the built pages.
+2. New columns or tables: a **new** migration, tried on a copy of real data.
+3. `CHANGELOG.md`, `version` in `package.json` (`npm version --no-git-tag-version 3.1.0`).
+4. Push, and wait until GitHub has checked everything, the installers included.
+5. Update an installation with `./update.sh`. It makes a backup and goes back by itself
+   when the new version does not start.
 
-Amounts are always computed on the server; the client sends only
-`employee_id`, `month`, `bonus`, `deduction`.
-
-### Inventory — `inventory.js`
-
-| Rule | Where |
-| --- | --- |
-| Status flow: receive / assign / return / sell or scrap | `receive`, `assign`, `giveBack`, `dispose` |
-| Kits move with their contents | inside `assign` / `giveBack` |
-| Maintenance ticket ↔ asset status | `applyMaintenance`, `hasOpenTicket` |
-| Gate pass open / close | `gatePassHooks`, `closeGatePass`, `markReturned` |
-| Budget "spent" and over-limit warning | `recomputeBudget`, `budgetWarning` |
-| Ledger entry format | `addMovement` |
-| Validation on generic asset saves | `itemHooks` |
-
-### Accounts — `accounts.js`
-
-| Rule | Where |
-| --- | --- |
-| Columns shared by login and staff record | `SHARED`, `syncEmployee`, `syncAccount` |
-| Who may grant a role / control a login | `accessBeyond`, `assertMayAssignRole`, `assertMayControl` |
-| Last administrator stays | `assertNotLastAdmin` |
-| Staff-record edits that reach a login | `assertMayEditLinkedStaff` |
-
-Screens, the Staff Directory and imports all go through these functions. Never
-write to `users` from anywhere else.
-
-### Imports — `importer.js`
-
-To understand another heading, add it to `HEADINGS`; the first name of each column
-is the one used in the template.
-
-### Reports — `routes/reports.js`
-
-Add an entry to `REPORTS` (permission, columns, `rows()`); the screen, totals,
-print view and CSV follow from it. `rows()` must apply the data scope.
-
-### Concurrency
-
-`withTx` runs at READ COMMITTED and repeats the function after a deadlock, so
-queue side effects such as
-e-mails in `conn.afterCommit`. Before a "does it exist already?" check for a person,
-call `lockPerson`.
-
----
-
-## 9. Runtime configuration (no code change)
-
-Administrators change these in the app; do not hard-code them.
-
-| What | Where in the app | Stored in |
-| --- | --- | --- |
-| Name, logo icon, theme colour, currency, time zone, working hours | Settings | `settings` |
-| Default leave days, payroll rules (PF amount / percent, PF eligibility, probation, increment %) | Settings | `settings` |
-| Asset tag prefix, public URL, SMTP | Settings | `settings` |
-| Leave types, asset categories, issue types, document types, holiday types | Settings → lists | `lookup_options` |
-| Shifts (start, end, grace, working days) and holidays | Settings | `shifts`, `holidays` |
-| Roles, their permissions and data scope | Roles & Permissions | `roles` |
-| Departments, budgets, suppliers | their own screens | — |
-
-Read settings on the server with `settings.get()`; after writing use
-`settings.update(patch)` so the cache stays correct.
-
----
-
-## 10. Frontend conventions
-
-- **Data access** only through `apiService` (`src/api.ts`). Errors are
-  `ApiError` with the server's message; show them with `toast.error(err.message)`.
-- **Create vs update**: `create()` when there is no id, `update(id, patch)` with
-  only the changed fields. Never generate ids in the browser. Natural-key tables
-  use `genericSave(table, data, { isNew })`.
-- **Permissions**: `can('key')`; never compare role names.
-- **Forms**: `Field`, `inputCls`, `SubmitButton`, `StatusBadge`, `money` from
-  `components/ui.tsx`; wrap submit handlers in `useAsyncAction` so a double
-  click cannot submit twice. Use `Button` / `IconButton` for buttons.
-- **Tables**: `TableWrap` + `className="data-table"`; on phones each row becomes a
-  labelled card (`stack={false}` turns that off). `Pager` + `getPaginated` for
-  lists that grow without limit.
-- **Questions**: `await confirmDialog({...})` / `promptDialog({...})`, never the
-  browser's `confirm` / `prompt`.
-- **Accessibility**: the browser test runs axe on every screen; text is at least
-  12 px and `slate-500` or darker.
-- **Dates**: `src/lib/dates.ts` only (`formatDate`, `formatDateTime`,
-  `todayYmd`, `toYmd`, `daysBetween`, `monthKey`).
-- **Printing**: build markup with the `html` tag from `src/lib/html.ts` (it
-  escapes every value; wrap trusted fragments in `raw()`), then
-  `printDocument({ title, body })`. No inline scripts — the CSP blocks them.
-- **Theme**: use `primary-50 … primary-900` classes for the accent colour; they
-  follow the Settings theme through CSS variables. A colour class built at
-  runtime (`` `bg-${color}-500` ``) only works for the colours and shades listed
-  in the `@source inline` lines of `src/styles/index.css`.
-- **Stock numbers**: `isActiveAsset`, `stockByCategory`, `lowStock` in
-  `src/lib/stock.ts` are the single definition used by badge, dashboard and reorder.
-- **Screens are lazy-loaded** in `App.tsx`; after a change that affects shared
-  data call the `onUpdate` / `refresh([...])` passed by `App`. List the
-  collections a new screen needs in `TAB_DATA`.
-- **Content-Security-Policy**: no CDN scripts, fonts or images. Add packages
-  with npm and import them; external hosts must be added to the CSP in
-  `server/app.js` deliberately.
-- **Icons**: Font Awesome Free solid / regular (`fas fa-…`), bundled locally.
-
----
-
-## 11. Tests and CI
-
-| Suite | File | Needs |
-| --- | --- | --- |
-| Backend logic | `tests/server/unit.test.js` | nothing |
-| API regression (security, leave, attendance, payroll, assets, backup…) | `tests/server/api.test.js`, `audit21.test.js`, `field.test.js` | MariaDB via `TEST_DB_*` |
-| Frontend helpers | `tests/src/lib.test.ts` | nothing |
-| Browser smoke | `tests/e2e/smoke.mjs` | running server, fresh DB, Playwright |
-
-When you fix a bug, add the case to `api.test.js` first; the helper
-`api(method, url, who)` signs requests as `admin`, `hr`, `mgr`, `sara` (staff),
-`bob`, `aud` (custom role).
-
-`.github/workflows/ci.yml` runs on every push: typecheck, lint, tests with a
-MariaDB service, build and `npm audit` on Node 22 and 24; the browser test; and
-`docker compose up` with a health check. It also runs weekly, so new security
-advisories in dependencies are noticed.
-
----
-
-## 12. Release checklist
-
-1. `npm run check` with `TEST_DB_HOST` set — everything green.
-2. New schema? A **new** numbered migration, idempotent, tested against a copy
-   of a production database (start the server on the copy and read the log).
-3. New permission? In `ALL_PERMISSIONS`, `PERMISSION_GROUPS`, and a migration if
-   built-in roles need it.
-4. New setting? In `settings.js`, `SettingsPatch`, `SettingsModule.tsx`.
-5. Run the browser smoke test on the production build.
-6. Update `CHANGELOG.md`, bump `version` in `package.json`.
-7. Deploy: take a backup (Settings → Backup), then `./update.sh`
-   (`docker compose up -d --build`); check `/health` and the server log for
-   `[migrate] applying …` lines.
-8. Rollback: redeploy the previous commit. Migrations only add things, so the
-   older code keeps working; restore the backup only if data was changed wrongly.
+Going back by hand: install the older version again and restore the backup that was
+made before the update. A backup made after it is refused by the older version.

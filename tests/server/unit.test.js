@@ -1,5 +1,6 @@
 // Pure-logic tests for the backend (no database needed).
 import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
 
 process.env.NODE_ENV = 'test';
@@ -206,5 +207,29 @@ describe('files, search and settings', () => {
     expect(validate({ smtp_from: 'HR <hr@example.com>' }).success).toBe(true);
     expect(validate({ smtp_from: 'HR hr@example.com' }).success).toBe(false);
     expect(validate({ company_logo: '../../etc/passwd' }).data).toEqual({});
+  });
+});
+
+describe('docs/API.md', () => {
+  const page = fs.readFileSync('docs/API.md', 'utf8');
+  it('lists every address of the program, and none that is gone', () => {
+    const real = new Set();
+    const dig = (stack) => { for (const l of stack) { if (l.route) Object.keys(l.route.methods).forEach(m => real.add(`${m.toUpperCase()} ${l.route.path}`)); else if (l.handle?.stack) dig(l.handle.stack); } };
+    dig(require('../../server/app').buildApp().router.stack.find(l => l.name === 'router' && l.handle.stack.length > 5).handle.stack);
+    const said = new Set([...page.matchAll(/^\| (GET|POST|PUT|DELETE) \| `([^`]+)` \|/gm)].map(m => `${m[1]} ${m[2]}`));
+    for (const [name, m] of Object.entries(MODULES).filter(([k]) => k !== 'users')) {
+      said.add(`GET /${name}`);
+      if (m.write !== false) for (const a of [`POST /${name}`, `PUT /${name}/:id`, `DELETE /${name}/:id`]) said.add(a);
+    }
+    expect([...real].filter(a => !said.has(a)), 'missing in the page').toEqual([]);
+    expect([...said].filter(a => !real.has(a)), 'not in the program').toEqual([]);
+  });
+  it('names the right permissions for every plain list', () => {
+    const keys = (v) => [].concat(v || []).sort(), found = {};
+    for (const [, names, read, change] of page.matchAll(/^\| ((?:`\w+`(?:, )?)+) \| ([^|]+) \| ([^|]+) \| [^|]*\|$/gm)) {
+      const inside = (s) => [...s.matchAll(/`([^`]+)`/g)].map(m => m[1]).sort(), [write, remove = ''] = change.split('; delete');
+      for (const n of inside(names)) found[n] = { read: inside(read), write: inside(write), remove: inside(remove) };
+    }
+    expect(found).toEqual(Object.fromEntries(Object.entries(MODULES).filter(([k]) => k !== 'users').map(([k, m]) => [k, { read: keys(m.read), write: keys(m.write), remove: keys(m.remove) }])));
   });
 });

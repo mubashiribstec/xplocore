@@ -3,22 +3,13 @@
 import { beforeAll, afterAll, describe, it, expect } from 'vitest';
 import request from 'supertest';
 import { createRequire } from 'node:module';
-import { mondayFrom } from './helpers.js';
+import { makeDb, mondayFrom } from './helpers.js';               // also says which database to use
 
 // The suite needs a throw-away MariaDB database. It runs only when TEST_DB_HOST
 // is set (CI sets it; locally: TEST_DB_HOST=127.0.0.1 TEST_DB_PORT=3306 npm test).
 // WARNING: every table in TEST_DB_NAME is dropped first.
 const HAS_DB = !!process.env.TEST_DB_HOST;
 const describeDb = HAS_DB ? describe : describe.skip;
-
-process.env.NODE_ENV = 'test';
-process.env.DB_HOST = process.env.TEST_DB_HOST || '127.0.0.1';
-process.env.DB_PORT = process.env.TEST_DB_PORT || '3306';
-process.env.DB_NAME = process.env.TEST_DB_NAME || 'smartstock_test';
-process.env.DB_USER = process.env.TEST_DB_USER || 'inventory_user';
-process.env.DB_PASSWORD = process.env.TEST_DB_PASSWORD || 'inventory_password';
-process.env.UPLOAD_DIR = process.env.TEST_UPLOAD_DIR || '/tmp/smartstock-test-uploads';
-process.env.BACKUP_DIR = `${process.env.UPLOAD_DIR}-backups`;
 
 const require = createRequire(import.meta.url);
 const { pool, query } = require('../../server/db');
@@ -46,6 +37,7 @@ const nextMonday = () => mondayFrom('03-01');
 
 beforeAll(async () => {
   if (!HAS_DB) return;
+  await makeDb();
   const tables = await query("SELECT TABLE_NAME AS t FROM information_schema.tables WHERE table_schema = DATABASE()");
   for (const { t } of tables) await query(`DROP TABLE \`${t}\``);
   await init();

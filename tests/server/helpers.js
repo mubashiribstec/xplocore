@@ -35,14 +35,16 @@ export const mkUser = async (key, body) => {
   ids[key] = r.body.id; ids[`${key}Emp`] = r.body.employee_id;
   await login(key, body.username);
 };
+/** Makes the test database when it is not there yet (and the user may do that). */
+export const makeDb = async () => {
+  const { DB_HOST: host, DB_PORT: port, DB_USER: user, DB_PASSWORD: password, DB_NAME: name } = process.env;
+  const c = await require('mariadb').createConnection({ host, port: Number(port), user, password });
+  await c.query(`CREATE DATABASE IF NOT EXISTS \`${name}\``).catch(() => {});
+  await c.end();
+};
 /** Empty database -> migrated, licensed, administrator signed in with PW. */
 export const boot = async () => {
-  if (own) {
-    const { DB_HOST: host, DB_PORT: port, DB_USER: user, DB_PASSWORD: password, DB_NAME: name } = process.env;
-    const c = await require('mariadb').createConnection({ host, port: Number(port), user, password });
-    await c.query(`CREATE DATABASE IF NOT EXISTS \`${name}\``);
-    await c.end();
-  }
+  await makeDb();
   const { query } = require('../../server/db');
   const { generateLicense } = require('../../server/license');
   for (const { t } of await query('SELECT TABLE_NAME AS t FROM information_schema.tables WHERE table_schema = DATABASE()')) await query(`DROP TABLE \`${t}\``);

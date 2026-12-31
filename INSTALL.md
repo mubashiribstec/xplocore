@@ -1,90 +1,250 @@
-# Installing on Linux
+# Installing and looking after XploCore
 
-Tested on Ubuntu 22.04 / 24.04 and Debian 12. Two ways to run it:
-**Docker** (recommended) or **native** Node.js with your own MariaDB.
+- [Windows](#windows)
+- [Linux and Mac](#linux-and-mac)
+- [The first sign-in](#the-first-sign-in)
+- [Updating](#updating)
+- [Continuing an earlier installation](#continuing-an-earlier-installation)
+- [Opening it over the internet (https)](#opening-it-over-the-internet-https)
+- [Backups](#backups)
+- [Moving to another computer](#moving-to-another-computer)
+- [Help from the command line](#help-from-the-command-line)
+- [When something does not work](#when-something-does-not-work)
+- [The .env file](#the-env-file)
+- [Without Docker](#without-docker)
+- [Removing it](#removing-it)
 
-## A. Docker (recommended)
+It needs a computer that stays on, with 2 GB of memory and 5 GB of free disk
+space. The others open it in their browser, over the network.
 
-### 1. Install Docker
+The installer never deletes data. It first looks for an earlier installation; if
+there is one it makes a backup, brings it up to date and keeps the passwords. To
+see what is there without changing anything, use `--check` (Windows: `-Check`).
+
+## Windows
+
+1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and
+   start it once. (If it is missing, the installer offers to get it.) In its
+   settings switch on *Start Docker Desktop when you sign in*.
+2. On GitHub press *Code* → *Download ZIP* and unpack it, for example to
+   `C:\XploCore`. The program stays in this folder.
+3. Double click **`install.cmd`**.
+
+Or in one line, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/mubashiribstec/xplocore/main/install.ps1 | iex
+```
+
+## Linux and Mac
 
 ```bash
-sudo apt update && sudo apt install -y ca-certificates curl git
-curl -fsSL https://get.docker.com | sudo sh
-sudo usermod -aG docker $USER      # log out and in again
+curl -fsSL https://raw.githubusercontent.com/mubashiribstec/xplocore/main/install.sh | bash
 ```
 
-### 2. Get the code and configure it
+On Linux it installs Docker if you agree; on a Mac install Docker Desktop first.
+The program goes to `/opt/xplocore` when you are root, else to `~/xplocore`.
+In a folder you have already downloaded, run `./install.sh`.
+
+| Option | Windows | |
+| --- | --- | --- |
+| `--check` | `-Check` | only look: what is installed, and is it all right? |
+| `--update` | `-Update` | get the newest version first |
+| `--yes` | `-Yes` | ask nothing |
+| `--port 8080` | `-Port 8080` | port in the browser; without it 3000, or the next free one |
+| `--domain hr.example.com` | `-Domain` | open it over https, see below |
+| `--dir FOLDER` | `-Dir` | where to install |
+| `--from FOLDER` | `-From` | folder of the earlier installation, if it is not found |
+| `--project NAME` | `-Project` | which one to continue, if there are several |
+
+With the one line, options go behind `-s --`:
+`curl -fsSL … | bash -s -- --port 8080`
+
+## The first sign-in
+
+At the end the installer shows the address, the user name `admin` and a password
+that works once. You choose your own when you sign in. Then follow
+[First steps](./GUIDE.md#first-steps) in the handbook.
+
+Password lost? `docker compose exec app node server/cli.js password admin`, in the
+folder of the program, makes a new one.
+
+## Updating
+
+Windows: double click `update.cmd`. Linux and Mac: `./update.sh`.
+
+It gets the newest version, makes a backup, builds the program and starts it. The
+old version keeps running until the new one is built. If the new one does not
+start, the old version and its data are put back, and `failed-update.log` says why.
+
+## Continuing an earlier installation
+
+Versions 1 and 2 (also under the old name SmartStock) are found and brought up to
+date in one step. Database, files, passwords, port and licence stay as they are.
+
+- **It was started from another folder:** run the installer in the new folder. The
+  data is taken over, together with the backups; the old folder is not used any more.
+- **There are several:** you are asked which one to continue, or name it with
+  `--project`. The others are left alone.
+- **It is not found:** say where it is with `--from FOLDER`. The passwords are read
+  from the `.env` file there.
+
+After an update from version 1 or 2 everybody signs in again, and a weak password
+has to be changed. Roles keep what they could do; the new permissions are listed
+under **Roles**.
+
+## Opening it over the internet (https)
+
+Never open port 3000 to the internet: passwords would travel unprotected.
+
+**The simple way.** Point a name to your computer (an A record at your domain
+provider), let ports 80 and 443 through, and run
 
 ```bash
-git clone <your repository url> xplocore && cd xplocore
-cp .env.example .env
+./install.sh --domain hr.example.com
 ```
 
-Fill in `.env`. Generate each secret with `openssl rand -hex 32`:
+The certificate is fetched and renewed automatically. `--domain off` goes back to
+http.
+
+**With a web server you already have** (nginx, Apache, Caddy…): forward to
+`127.0.0.1:3000` and set in `.env`
 
 ```
-JWT_SECRET=<random>
-LICENSE_SECRET=<random — keep it; licence keys are generated with it>
-DB_ROOT_PASSWORD=<random>
-DB_PASSWORD=<random>
-PUBLIC_URL=https://hr.example.com        # the address users will type
-TRUST_PROXY=1                            # if you put nginx / Caddy in front
+APP_PORT=127.0.0.1:3000
+PUBLIC_URL=https://hr.example.com
+TRUST_PROXY=1
 ```
 
-### 3. Start
+then `docker compose up -d`. The web server must allow uploads as large as your
+backups (nginx: `client_max_body_size 0;`) and pass on `X-Forwarded-For`,
+`X-Forwarded-Proto` and `Host`.
+
+After that switch on **two-step sign-in** for administrators under Settings →
+Security.
+
+## Backups
+
+- Every day the program writes a full backup, with all records and all files, to the
+  folder `backups`. Time and number are under Settings → Backup and storage. There
+  you can also make one now, download it, or go back to one.
+- **Copy them to another place** (another disk, a cloud folder). A backup on the same
+  disk does not help when the disk breaks. They hold salaries and private details,
+  so keep them safe.
+- Before every update a copy of the database is also kept in `before-update` (the
+  last five).
+- Keep a copy of the file `.env`. The passwords and `LICENSE_SECRET` in it are not in
+  the backup.
+
+Going back to a backup replaces everything, asks for your password, and saves the
+present state first. If anything in the file is wrong, nothing is changed. From the
+command line:
 
 ```bash
-docker compose up -d --build
-docker compose ps            # both containers should become "healthy"
+docker compose exec app node server/cli.js backups
+docker compose exec app node server/cli.js restore xplocore-20261231-020000-daily.tar.gz --yes
 ```
 
-Open `http://<server>:3000`, sign in with `admin` / `admin`, choose a new
-password, then activate the licence:
+## Moving to another computer
+
+1. Make a backup and download it.
+2. Install XploCore on the new computer. Before the first start copy the old `.env`
+   there: this keeps the mail password and two-step sign-in working. Without it the
+   mail password must be typed in again, and two-step sign-in be set up again.
+3. Sign in, go to Settings → Backup and storage, and restore the backup.
+4. The licence belongs to an installation. If it was created by the installer,
+   the new one has its own; otherwise ask your vendor for a key for the new System ID.
+
+## Help from the command line
+
+In the folder of the program; it may go on running meanwhile. (Without Docker leave
+out `docker compose exec app`.)
 
 ```bash
-# the System ID is shown on the activation screen
-docker compose exec app node generate_license.js <SYSTEM_ID>
+docker compose exec app node server/cli.js status             # is everything all right?
+docker compose exec app node server/cli.js password anna      # new one-time password, also unblocks
+docker compose exec app node server/cli.js backup             # make a backup now
+docker compose exec app node server/cli.js licence            # System ID and licence
 ```
 
-### 4. HTTPS
+## When something does not work
 
-Put a reverse proxy in front and keep port 3000 private. Example with Caddy:
+Start with `./install.sh --check` (Windows: `install.cmd -Check`). It says what is
+installed, whether it runs, and what is wrong. The same is in the program under
+**System health**.
 
+| What you see | What to do |
+| --- | --- |
+| The page does not open | Is Docker running? Then `docker compose up -d` in the folder of the program, and look at `docker compose logs --tail 50 app` |
+| It opens here, but not on other computers | Allow the port (3000) in the firewall of this computer |
+| *Refusing to start with insecure defaults* | A password in `.env` is empty or too short. `./install.sh` fills it in |
+| *Access denied* in the log | The database has another password than `.env`, see below |
+| The build stops, or the computer hangs | Too little memory: add swap space, see below |
+| *No space left on device* | `docker builder prune` removes left-overs of earlier builds, no data |
+| E-mails do not arrive | Settings → E-mail → *Send a test e-mail* says why |
+| Check-in times are wrong | Settings → Region and format → Time zone |
+| Everybody is blocked at the same time | Behind a web server of your own, `TRUST_PROXY=1` is missing in `.env` |
+
+**Swap space** for a small Linux server (2 GB):
+
+```bash
+sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
 ```
-hr.example.com {
-    reverse_proxy 127.0.0.1:3000
-}
+
+**The password of the database** is fixed when the database is first started;
+changing `.env` later does not change it. To set another one:
+
+```bash
+docker compose exec db mariadb -uroot -p -e "ALTER USER 'inventory_user'@'%' IDENTIFIED BY 'the new password'"
 ```
 
-Set `TRUST_PROXY=1` and `PUBLIC_URL=https://hr.example.com` in `.env`, then
+(it asks for `DB_ROOT_PASSWORD`), put the same into `.env` as `DB_PASSWORD`, then
 `docker compose up -d`.
 
-### Updating
+To look into the database: `docker compose --profile tools up -d phpmyadmin`, then
+<http://127.0.0.1:8080> on the same computer. Switch it off afterwards with
+`docker compose --profile tools stop phpmyadmin`.
+
+## The .env file
+
+The installer writes it. Changes take effect with `docker compose up -d`.
+
+| Name | |
+| --- | --- |
+| `JWT_SECRET` | Protects signed-in devices. Another value signs everybody out |
+| `LICENSE_SECRET` | Licence keys, the mail password and two-step sign-in depend on it. Never change it |
+| `DB_PASSWORD`, `DB_ROOT_PASSWORD` | Passwords of the database |
+| `DB_NAME`, `DB_USER` | `smartstock` and `inventory_user`, the names from the first version |
+| `DB_HOST`, `DB_PORT` | Only without Docker |
+| `APP_PORT` | Port in the browser. `127.0.0.1:3000` = only from this computer. Without Docker the name is `PORT` |
+| `PUBLIC_URL` | The address people type, used in e-mails |
+| `TRUST_PROXY` | How many web servers stand in front of the program, usually 1 or empty |
+| `DOMAIN`, `COMPOSE_PROFILES` | Set by `--domain` |
+| `COMPOSE_PROJECT_NAME` | Name of the installation in Docker. Never change it: the data belongs to this name |
+| `CORS_ORIGIN` | Leave empty. Only for pages on another address that use the API |
+| `UPLOAD_DIR`, `BACKUP_DIR`, `DB_POOL_SIZE` | Only without Docker: folders for files and backups, connections to the database (10) |
+
+## Without Docker
+
+For servers where Docker cannot be used. You need Node.js 22 or newer, MariaDB
+10.11 or newer, and `git`.
 
 ```bash
-./update.sh        # git pull + rebuild + wait until healthy
-```
-
-## B. Native (without Docker)
-
-```bash
-# Node.js 22 or newer
-curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
-sudo apt install -y nodejs mariadb-server
-
-# database and user
 sudo mariadb -e "CREATE DATABASE smartstock CHARACTER SET utf8mb4;
-  CREATE USER 'inventory_user'@'localhost' IDENTIFIED BY '<DB_PASSWORD>';
-  GRANT ALL PRIVILEGES ON smartstock.* TO 'inventory_user'@'localhost';"
+  CREATE USER 'inventory_user'@'localhost' IDENTIFIED BY 'a password';
+  CREATE USER 'inventory_user'@'127.0.0.1' IDENTIFIED BY 'a password';
+  GRANT ALL ON smartstock.* TO 'inventory_user'@'localhost', 'inventory_user'@'127.0.0.1';"
 
-git clone <your repository url> xplocore && cd xplocore
-cp .env.example .env         # set DB_HOST=127.0.0.1, DB_PASSWORD, JWT_SECRET, LICENSE_SECRET
-npm ci
-npm run build
-NODE_ENV=production npm start
+sudo useradd --system --home /opt/xplocore --shell /usr/sbin/nologin xplocore
+sudo git clone https://github.com/mubashiribstec/xplocore.git /opt/xplocore
+cd /opt/xplocore
+sudo cp .env.example .env     # fill in DB_HOST=127.0.0.1, DB_PASSWORD, JWT_SECRET, LICENSE_SECRET
+sudo npm ci && sudo npm run build
+sudo mkdir -p uploads backups && sudo chown xplocore uploads backups .env && sudo chmod 600 .env
 ```
 
-Run it as a service (`/etc/systemd/system/xplocore.service`):
+`/etc/systemd/system/xplocore.service`:
 
 ```ini
 [Unit]
@@ -102,54 +262,16 @@ User=xplocore
 WantedBy=multi-user.target
 ```
 
-The server reads `.env` from its working directory.
-
-## Database credentials: where they are and how to check them
-
-The application connects with `DB_USER` / `DB_PASSWORD` from `.env`
-(defaults: user `inventory_user`, database `smartstock`).
-
 ```bash
-grep '^DB_' .env                                   # what the app is configured with
-
-# Docker: test them against the running database
-docker compose exec db mariadb -u"$(grep ^DB_USER .env | cut -d= -f2)" -p smartstock -e "SELECT 1"
-
-# Native
-mariadb -h 127.0.0.1 -u inventory_user -p smartstock -e "SELECT 1"
+sudo systemctl enable --now xplocore
+sudo NODE_ENV=production node server/cli.js password admin
+sudo NODE_ENV=production node server/cli.js licence --create
 ```
 
-If the password is wrong the server log shows `Access denied for user`. To set
-a new one:
+`sudo ./update.sh` finds the service and updates it, with a backup first.
 
-```bash
-# Docker (root password is DB_ROOT_PASSWORD)
-docker compose exec db mariadb -uroot -p -e "ALTER USER 'inventory_user'@'%' IDENTIFIED BY '<new password>'"
-# then put the same value in .env as DB_PASSWORD and run: docker compose up -d
-```
+## Removing it
 
-`MARIADB_*` passwords in `docker-compose.yml` are only applied the **first**
-time the database volume is created; changing `.env` later does not change the
-password inside an existing database — use `ALTER USER` as above.
-
-## Troubleshooting
-
-```bash
-./diagnose.sh                         # checks .env, containers, health, licence
-docker compose logs --tail=100 app    # server log
-curl -s http://127.0.0.1:3000/health  # {"status":"ok","db":true} when ready
-```
-
-| Symptom | Cause / fix |
-| ------- | ----------- |
-| Container exits with `Refusing to start with insecure defaults` | A secret in `.env` is empty or too short |
-| `/health` says `starting` for long | The database is unreachable: check `DB_*` and `docker compose ps` |
-| "License Required" after restoring / moving | Licence is bound to the System ID; generate a key for the new ID |
-| Password-reset e-mails are not sent | Set the public URL and SMTP in Settings and use "Send test e-mail" |
-| Check-in times are off by some hours | Confirm the organisation time zone in Settings |
-
-## Backups
-
-- In the app: Settings → Backup (JSON of all tables) — schedule a regular download.
-- On the server: back up the `mariadb_data` and `uploads_data` volumes, e.g.
-  `docker compose exec db mariadb-dump -uroot -p smartstock > backup.sql`.
+`docker compose down` in the folder of the program stops it and keeps all data.
+`docker compose down --volumes` **deletes all data**; only the folder `backups`
+stays.

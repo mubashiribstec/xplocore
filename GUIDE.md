@@ -1,169 +1,234 @@
-# Administrator handbook
+# Handbook
 
-How the modules fit together and what to set up first. For installation see
-[`INSTALL_LINUX.md`](./INSTALL_LINUX.md).
+For administrators, HR and the people who look after equipment. For installing,
+updating and backups see [INSTALL.md](./INSTALL.md).
 
-## First-time setup (in this order)
+- [First steps](#first-steps)
+- [Finding your way](#finding-your-way)
+- [Staff and accounts](#staff-and-accounts)
+- [Roles and permissions](#roles-and-permissions)
+- [Attendance](#attendance)
+- [Leave](#leave)
+- [Payroll](#payroll)
+- [Assets](#assets)
+- [Announcements, alerts and messages](#announcements-alerts-and-messages)
+- [Reports, import and export](#reports-import-and-export)
+- [Changing the program without code](#changing-the-program-without-code)
+- [Security](#security)
+- [Looking after the system](#looking-after-the-system)
 
-1. **Sign in** as `admin` / `admin`, set a new password, activate the licence.
-2. **Settings**
-   - Confirm the organisation **time zone** (check-in times are then stamped by
-     the server, not by each person's device).
-   - Company name, logo icon, theme colour, currency.
-   - Working hours, default leave days per type, payroll rules (provident fund,
-     probation, yearly increment), asset tag prefix.
-   - Public URL + SMTP if you want e-mail notifications and password resets.
-   Each section of Settings has its own **Save**.
-3. **Lists** (Settings → Lists & calendar): leave types, asset categories, issue
-   types, document types, holiday types. An `UNPAID` leave type is included.
-   Edit a leave type to set its **days per year** (sick 8, casual 10…).
-4. **Working days** (Settings → Working time & payroll) for everyone without
-   their own shift. **Shifts and holidays** (Settings, or Attendance for people
-   with *Manage attendance*): working days and start time per shift
-   decide "late" and which days count as absences; holidays are never absences. Tick *Every year* for
-   holidays on a fixed date.
-5. **Departments**, then **Roles & Permissions** (see below), then **Accounts**.
+## First steps
 
-## Home
+The **Home** page shows administrators which of these are still open.
 
-Everyone starts on **Home**: check in / out, own leave balance, announcements,
-equipment they hold and coming holidays. People who approve see waiting leave
-and attendance requests and can decide them there; asset staff see low stock,
-overdue gate passes and warranties that are ending. **My Payslips** shows every
-person their own payslips.
+1. **Company:** Settings → Company. Name, address and logo are printed on
+   payslips, letters and gate passes.
+2. **Time zone and currency:** Settings → Region and format. Check-in times and
+   "today" follow the time zone.
+3. **Departments**, then **Staff**: one by one, or all at once from your Excel list
+   (*More → Import*). The file is checked first; nothing is saved before you agree.
+4. **Holidays and shifts:** Lists and fields. Working days and hours of everybody
+   else are under Settings → Attendance.
+5. **Leave types** with their days per year: Lists and fields → Leave types.
+6. **E-mail:** Settings → E-mail. Without it people cannot reset a password
+   themselves; everything else works.
+7. **Accounts** for those who sign in, each with a role.
+8. Switch off what you do not use: Settings → Features. Nothing is deleted.
 
-## People: accounts and staff records
+You can start in the middle of a month. Days before a person's first entry never
+count as absence; Settings → Attendance → *Absences count from* sets a fixed date.
 
-- Every **account** (login) has a **staff record**. Creating an account creates
-  the record; name, department and reporting line stay in step between the two.
-- People who never log in (drivers, office assistants…) are added in the
-  **Staff Directory** only. HR can log their attendance and leave for them, and
-  they appear in payroll. You can give them a login later from Accounts
-  ("Existing staff record").
-- Deleting an account removes the login only: the staff record and all history
-  stay, marked **inactive** (out of payroll and absence counts). Reactivate or
-  delete it from the Staff Directory.
-- **Leaving**: edit the staff record and enter the *last working day*. The staff
-  details then list the assets to collect, the last salary covers the days up to
-  that date, and the login stops working after it.
-- The e-mail of a person with a login decides where password resets go, so
-  changing it also needs *Manage accounts*. Only an administrator can change an
-  administrator's details.
-- The staff record also holds phone, national ID, bank account, address and
-  emergency contact. Colleagues only see the phone number; people keep their own
-  contact details up to date under **My Profile**.
-- Salary and probation live on the staff record and are visible only to roles
-  with the *Payroll* permission.
+## Finding your way
 
-## Roles
+- **Search** at the top (Ctrl+K, or `/`) finds people, assets, requests, papers,
+  reports, single settings and pages, and starts things: *apply for leave*, *order
+  something*, *scan a label*. Everybody only finds what they may see. A scanned
+  asset tag followed by Enter opens the asset.
+- **Home** shows what is waiting for you: requests to decide, stock that runs low,
+  papers that expire.
+- Click the head of a column to sort. *More* at the top right of a page holds
+  import, export and printing.
+- On a phone choose *Add to home screen* in the browser: the program then opens like
+  an app.
+- **My account** (top right): own phone and address, password, two-step sign-in,
+  signed-in devices, light or dark background.
 
-A role = a list of permissions + a data scope.
+## Staff and accounts
 
-| Built-in role | Scope          | In short                                              |
-| ------------- | -------------- | ----------------------------------------------------- |
-| Administrator | Everyone       | Everything, always                                    |
-| HR            | Everyone       | Staff, attendance, leave approval, payroll, accounts  |
-| Manager       | Own department | Approves leave and records attendance for the department; manages assets |
-| Team Lead     | Own team       | Approves leave for people who report to them          |
-| Employee      | Self only      | Own check-in/out, leave requests, profile             |
+- Everybody has a **staff record**. Only those who sign in also have an **account**.
+  Creating an account creates the staff record as well, or connects an existing one.
+  Name, department, manager and e-mail stay the same in both.
+- People without a login (drivers, office assistants…) are added under **Staff**.
+  HR records their attendance and leave, and they are paid like everybody else.
+- The window of a person holds details, documents, assets, attendance, leave, pay and
+  letters. Who sees what is a matter of permissions: *Private details*, *Staff
+  documents* and *See salaries* are separate.
+- **Documents** can have an end date. You are reminded before a passport or contract
+  expires.
+- **Letters** (salary certificate, experience letter…) are filled from the staff
+  record. Change the texts, or add your own, under Lists and fields → Letters.
+- **Leaving:** *Leaves the company* in the window of the person. Enter the last
+  working day and the reason. You see which assets must come back, the last salary
+  covers the days up to then, and the login stops working afterwards.
+- *Delete login* only removes the account. Record and history stay.
 
-Create your own roles freely. A user who manages accounts can only hand out
-roles that contain no more permissions than they hold themselves, and can only
-change the sign-in details of accounts with no more access than their own. To let
-HR create managers, for example, open the Manager role as administrator and tick
-**HR may give this role to people**.
+## Roles and permissions
+
+A role says **what** somebody may do and **whose** data they see.
+
+- **What:** 40 permissions, each with an explanation, on the page **Roles**. "Open
+  the page" and "change things" are separate, for example *Leave* and *Approve
+  leave*. A permission brings along what it needs.
+- **Whose:** for staff data everyone, their department, their team (people whose
+  manager or team lead they are) or only themselves; for assets all, those of their
+  department, or only their own.
+
+| Role at the start | Sees | In short |
+| --- | --- | --- |
+| Administrator | everyone | everything, always |
+| Human Resources | everyone | staff, attendance, leave, payroll, accounts |
+| Manager | own department | approves leave, records attendance, looks after assets |
+| Team Lead | own team | approves leave of the team, hands out assets |
+| Employee | only themselves | checks in, asks for leave, own pay and equipment |
+
+- Change these roles, copy them, or make your own.
+- **Exceptions for one person:** in the account, give or take single permissions, or
+  let somebody look after several departments, without making a role for it.
+- Nobody can give a role or change an account that can do more than they can
+  themselves. To let HR appoint managers, open the role *Manager* as administrator
+  and tick *People who manage accounts may give this role*.
+- Nobody decides their own leave, or changes their own attendance or salary, except
+  an administrator.
 
 ## Attendance
 
-- Staff press **Check In / Check Out**. One record per day; "late" is measured
-  against their shift start plus the grace period. Night shifts are supported.
-- A forgotten check-out from an earlier day does not block today; people with
-  *Manage attendance* see it under "check-ins without a check-out" and fix it.
-- **Day** shows the whole team for one date: who is in, late, on leave or not
-  recorded. For people who do not check in themselves press **Mark the rest
-  present**, correct the exceptions and save once.
-- Days before a person's first record are never absences, so you can start in the
-  middle of a month. Settings → *Count absences from* sets a fixed date instead.
-- Staff cannot edit records. They can **request removal**; the request appears
-  in a review box for people who manage attendance.
-- Nobody but an administrator can record or change **their own** attendance.
-- The calendar is computed on the server: absences consider joining and leaving dates,
-  the shift's working days, holidays and approved leave.
+- Staff press **Check in** and **Check out**, on Home or under Attendance. Who comes
+  after the start of the shift plus the minutes under *Late after* is late. Night
+  shifts are supported.
+- For people who do not check in themselves use the view **Day**: *Mark the rest
+  present*, correct the exceptions, save once.
+- **Month** shows everybody on one page, with days, hours and absences. **List**
+  shows single entries.
+- Something wrong? Staff ask for a **correction** (change, add or remove a day);
+  whoever records attendance decides it.
+- Forgotten check-outs are listed, or closed by themselves at the end of the shift.
+- Under Settings → Attendance: working days, breaks, half days, how many times late
+  cost half a day, from which networks people can check in, or that they do not
+  check in themselves at all.
+- Days off, holidays and approved leave are never absence. Once a month is paid, its
+  attendance is locked (this can be switched off under Settings → Payroll).
 
 ## Leave
 
-- A request counts **working days only** and is checked against the balance for
-  that leave type and year (pending requests are reserved). Overlapping requests
-  are refused. `UNPAID` leave has no balance limit. Leave across New Year is
-  charged to each year for its own days.
-- **Half a day** can be taken when first and last day are the same.
-- When rejecting, write the reason; the employee sees it.
-- Approving deducts the days, cancelling an approved leave gives them back, and
-  repeating a click changes nothing. Allowances are set under
-  **Leave allowances** and never alter days already used.
-- The requester's team lead and manager are notified of a new request; the
-  requester is notified of the decision.
+- Before a request is sent it says how many days it takes and how many are left.
+  Only working days count, unless you change that. **Half a day** is possible when
+  first and last day are the same.
+- One approval is enough, or the manager first and then HR (Settings → Leave).
+- When you decline, write the reason; the person reads it.
+- **Calendar** shows who is away. How much staff see of each other is a setting.
+- **Days left** shows and changes the allowance of each person. Days per year, days
+  that may be taken into the next year, notice, and whether a type is paid are set
+  per leave type.
+- New staff can get a share of the year. A holiday that is added later gives the
+  day back.
 
 ## Payroll
 
-- Choose the month. For each active staff member the server shows base salary,
-  provident fund, attendance, **unpaid days** (absences + unpaid leave + half
-  days × 0.5) and a **suggested deduction** = salary ÷ working days × unpaid
-  days. Change or clear it, add a bonus, then **Pay**.
-- Someone who joined or left during the month is paid for the days employed:
-  salary ÷ working days of the month × working days employed.
-- "No attendance recorded" means there is not a single record for the month. No
-  deduction is suggested then; check whether attendance is kept for this person.
-- Only an administrator can change their own salary, increment or bonus.
-- One payslip per person per month. Staff without a base salary are flagged
-  "Not set" and cannot be paid until one is entered.
-- During probation no provident fund is deducted. "Increment due" appears 12
-  months after joining or the last increment and can be applied once a year.
+1. Open **Payroll** and choose the month. Everything is worked out from salary,
+   attendance, leave, allowances, deductions and running loans.
+2. *Needs attention* lists people without a salary or with more taken off than earned.
+3. Open a person to add a bonus, change a deduction or write a note. That is kept as a
+   draft until you pay.
+4. **Pay everyone**, or single people. *More → Bank list* gives the file for the bank.
+   Everybody finds the payslip under **My pay**.
+5. Wrong? *Undo the payslip*, correct it, pay again.
+
+- Who joined or left during the month is paid for the days employed.
+- No attendance at all in a month means "not recorded", not "absent": nothing is
+  taken off, and you are told.
+- If you pay before the month is over, unpaid absence of the remaining days is
+  settled with the next salary.
+- **Salary** and its history, allowances and deductions belong to the person (Staff →
+  person → Pay). A raise can begin in any month.
+- **Advances and loans:** staff ask, HR decides, the instalments are taken from the
+  salary by themselves.
+- Settings → Payroll: value of a day, rounding, overtime, provident fund, probation.
 
 ## Assets
 
-Life cycle: **On order** → *Receive* → **Available** → *Assign* → **Assigned**
-→ *Return* → **Available** … → *Sell / Scrap*.
+An asset is **on order**, **in stock**, **with somebody**, **out of order**, or gone
+(sold, scrapped, lost). It changes only through these actions, and every step is
+kept under **Movements**.
 
-- **Procurement**: record a purchase (optionally charged to a budget; the
-  budget's "spent" updates automatically and warns when it is exceeded). When
-  the goods arrive press **Receive**. *Procurement* alone covers orders only;
-  changing assets in stock needs *Manage assets*.
-- Identical items: enter the **quantity** (and serial numbers, one per line); each
-  becomes its own asset. An order can be received in one step.
-- After assigning, print the **handover form** for signature; gate passes can be
-  printed too.
-- **Asset Register**: add existing items directly, assign to a staff member,
-  return to stock, sell or scrap. Asset tags are numbered by the server
-  (`PREFIX-AST-000123`).
-- **Maintenance**: opening a ticket marks the asset *Faulty*; *Fixed* returns it
-  to stock once no other ticket is open; *Scrapped* retires it.
-- **Gate passes**: an OUT pass stays open until it is closed or an IN pass is
-  recorded for the same asset; overdue passes are highlighted.
-- **Kits** group assets; assigning or returning a kit moves its contents too.
-- Every step is written to **Movements** (the ledger) with who did it.
+- **New asset** for what is already there, **New order** for what is still coming. For
+  several identical things enter the quantity; each gets its own tag. When a part of
+  a delivery arrives, receive that part.
+- **Assign** and **Take back**, for one or for many ticked assets at once. Print the
+  handover form for the signature, or let people confirm it on their page. What comes
+  back damaged opens a repair by itself.
+- **Labels:** *Print label*, or *More → Print labels of this list*, makes sheets with a
+  code. Any phone camera opens the asset from it; **Scan** does the same inside the
+  program.
+- **My assets:** staff see what they have, ask for equipment, report a problem, give
+  something back or say that it is lost. This arrives under **Staff requests**.
+- **Maintenance:** repairs with cost and workshop. After the repair the asset goes back
+  to the person who had it. Regular services are planned per asset and remind you.
+- **Stock checks:** the program makes a list, for example of one room. Walk around, scan
+  or tick, finish. You see what is missing and what does not belong there.
+- **Purchases → To buy** lists categories that are running low (the number is set per
+  category). **Budgets** count per month, per year or once, and warn, or refuse, when a
+  purchase goes over them.
+- **Gate passes** for things that leave the building; late ones are marked.
+- **Kits** are handed out in one go, for example laptop, dock and bag.
+- **Software licences** with seats, names and end date. Keys stay hidden until you
+  press the eye.
 
-## Reports
+## Announcements, alerts and messages
 
-Attendance, leave, payroll, assets and asset movements for any period of up to a
-year and any department, on screen, printed or as CSV. Each person sees only the
-reports and the people their role allows.
+- **Announcements** go to everybody, a role or a department, with an end date if you
+  like. With *Ask for a confirmation* you see who has not read it yet.
+- **Alerts** open the page they are about. What is sent, and whether also by e-mail, is
+  set under Settings → Notifications.
+- *Send a message* in the window of a person sends an alert to one person.
 
-## Data tools
+## Reports, import and export
 
-- **Import** (for everyone who manages the list): your own Excel (`.xlsx`) or CSV.
-  Usual headings such as *Employee Name*, *Designation*, *Date of Joining*, *CNIC*
-  are recognised, dates may be `15/07/2022` or `15-Jul-2022`, amounts `145,000`.
-  The result lists every row that needs correction. People who are already in the
-  list are skipped. A template can be downloaded. Rows with an `id` (for
-  accounts also a known `username`) update the existing record under the same
-  rules as the screens, rows without one are created; unknown columns are ignored
-  and reported.
-- **Export**: CSV per list, limited to what the role may see.
-- **Audit Log**: who created, changed, approved, paid or deleted what.
-- **Backup / Restore / Delete all data**: Settings → Data. Backups of older
-  versions are upgraded while restoring. Uploaded files are not in the backup
-  file; copy the uploads folder as well. The same page sets how long the audit log
-  and read alerts are kept. Deleting all data asks for your
-  password and deletes all operational data but keeps settings, licence, roles
-  and lists.
+- **Reports** cover staff, attendance, leave, pay and assets for any period up to a year,
+  on the screen, printed or as CSV. Everybody sees only the people they may see.
+- **Import** (*More → Import from Excel or CSV*) for staff, assets, accounts,
+  departments, suppliers, budgets, licences and holidays. It takes your own list with
+  usual headings (*Employee Name*, *Designation*, *Date of Joining*, *CNIC*…), dates such
+  as `15/07/2022` and amounts such as `145,000`. First it shows what will happen, row by
+  row. Who is already there is skipped; rows with an ID change the existing record.
+- **Export** gives a CSV of what you see. It needs its own permission.
+
+## Changing the program without code
+
+- **Settings:** some 95 of them, each with an explanation; there is a search at the
+  top. *Discard* takes back what is not saved.
+- **Lists and fields:** leave types, holidays, shifts, job titles, kinds of document,
+  letters, allowances and deductions, ways to pay, asset categories, locations and
+  more. Renaming an entry also changes the records that use it.
+- **Own fields** for staff and assets (text, number, date, list, yes or no). They
+  appear in forms, search, import and export, and can be made private.
+- **Look:** name, logo, colour, light or dark background, message on the sign-in page.
+
+## Security
+
+- Settings → Security: length and kind of passwords, when they expire, how many wrong
+  ones block an account, when an unused device is signed out.
+- Switch on **two-step sign-in** at least for administrators, and keep the recovery
+  codes on paper.
+- **Accounts** marks who never signed in, is blocked, or has no second step. Whoever
+  leaves loses access by themselves after the last day.
+- Have two administrators, in case one is ill.
+
+## Looking after the system
+
+- **System health** says in plain words whether everything is all right.
+- **Backups** are made every day (Settings → Backup and storage). Copy them to another
+  place, see [Backups](./INSTALL.md#backups).
+- **Audit log:** who created, changed, approved, paid or deleted what, with old and new
+  values, and who signed in from where.
+- **Delete all data** (Settings → Backup and storage) empties the program for a fresh
+  start. It needs your password, makes a backup first, and keeps settings, roles, lists and licence.

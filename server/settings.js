@@ -83,10 +83,13 @@ const update = async (patch) => {
 /** Name to print on papers. */
 const companyName = () => get().company_name || get().software_name || 'XploCore';
 
-/** Is it active? The key can also come from the command line, so look again before saying no (at most once a second). */
-let looked = 0;
+/** Is it active? The key can also come from the command line, so look again before saying no (at most once a second; who asks meanwhile waits for the same look). */
+let looked = 0, looking = null;
 const licensed = async () => {
-  if (loaded && !licenseState().valid && Date.now() - looked > 1000) { looked = Date.now(); await load(); }
+  if (loaded && !licenseState().valid) {
+    if (Date.now() - looked > 1000) { looked = Date.now(); looking = load(); }
+    await looking;
+  }
   return licenseState().valid;
 };
 

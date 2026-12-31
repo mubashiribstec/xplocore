@@ -112,6 +112,7 @@ describeDb('first run: forced password change and licence', () => {
     await keep(null); await settings.load();
     expect((await api('get', '/start')).body.settings.license_valid).toBe(false);
     await keep(license_key); await new Promise(r => setTimeout(r, 1050));       // it looks again at most once a second
+    expect((await Promise.all([1, 2, 3].map(() => api('get', '/items', 'admin')))).map(r => r.status)).toEqual([200, 200, 200]);      // asked at the same moment
     expect((await api('get', '/start')).body.settings.license_valid).toBe(true);
   });
   it('settings are validated', async () => {

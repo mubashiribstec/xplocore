@@ -85,6 +85,7 @@ is 'the licence it made for itself does not count any more' "$(get /departments 
 is 'the installer says what to do' "$(grep -c 'Send the System ID to your vendor' "$T/out")" 1
 is 'it cannot make another one' "$(docker exec xplocore-app node server/cli.js licence --create > /dev/null 2>&1; echo $?)" 1
 docker exec xplocore-app node server/cli.js licence "$(owner "const d = 'XPC1.' + Buffer.from(JSON.stringify({ sid, expiry: '2099-12-31' })).toString('base64url'); console.log(d + '.' + c.sign(null, Buffer.from(d), fs.readFileSync(file)).toString('base64url'))" "$(sed -n 's/^ *System ID: *//p' "$T/out")")" > /dev/null
+sleep 1.1      # the server looks for a new key at most once a second
 is 'with a key from the owner everything is there again' "$(kitchen)" Kitchen
 
 say 'Over an early version'

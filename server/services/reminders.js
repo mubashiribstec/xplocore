@@ -44,6 +44,12 @@ const run = async (conn) => {
     const items = await conn.query("SELECT id, name, warranty FROM items WHERE warranty BETWEEN ? AND ? AND COALESCE(is_kit, 0) = 0 AND status NOT IN ('SOLD', 'SCRAPPED', 'LOST') ORDER BY warranty", [today, until]);
     await tellAll(conn, items.map(i => ({ key: `war:${i.id}:${i.warranty}`, open: i.id, text: `${i.name} (${i.id}): warranty ends ${longDate(i.warranty)}` })), 'inv.manage', { type: 'ASSET', event: 'warranty', page: 'items', title: n => few(n, 'A warranty ends soon.', 'warranties end soon.') });
   }
+  if (isOn('maintenance')) {
+    const due = await conn.query("SELECT id, name, next_maintenance AS day FROM items WHERE next_maintenance BETWEEN ? AND ? AND status NOT IN ('SOLD', 'SCRAPPED', 'LOST', 'PURCHASED') ORDER BY next_maintenance", [addDays(today, -60), until]);
+    await tellAll(conn, due.map(i => ({ key: `svc:${i.id}:${i.day}`, open: i.id, text: `${i.name} (${i.id}): ${i.day < today ? 'was due' : 'due'} ${longDate(i.day)}` })), 'inv.maintenance', { type: 'ASSET', event: 'warranty', page: 'items', title: n => few(n, 'An asset needs its regular service.', 'assets need their regular service.') });
+    const late = await conn.query("SELECT m.id, m.vendor, m.due_on, i.name FROM maintenance_logs m JOIN items i ON i.id = m.itemId WHERE m.status IN ('OPEN', 'PENDING') AND m.due_on BETWEEN ? AND ?", [addDays(today, -30), addDays(today, -1)]);
+    await tellAll(conn, late.map(m => ({ key: `fix:${m.id}:${m.due_on}`, open: m.id, text: `${m.name}${m.vendor ? ` at ${m.vendor}` : ''} was due ${longDate(m.due_on)}` })), 'inv.maintenance', { type: 'ASSET', event: 'warranty', page: 'maintenance', title: n => few(n, 'A repair is late.', 'repairs are late.') });
+  }
   if (isOn('gatepass')) {
     const passes = await conn.query("SELECT id, itemName, personName, expectedReturn FROM gate_passes WHERE type = 'OUT' AND status = 'OPEN' AND expectedReturn BETWEEN ? AND ?", [addDays(today, -30), addDays(today, -1)]);
     await tellAll(conn, passes.map(p => ({ key: `pass:${p.id}:${p.expectedReturn}`, text: `${p.itemName}, taken by ${p.personName || 'unknown'}, was due ${longDate(p.expectedReturn)}` })), 'inv.move', { type: 'ASSET', event: 'warranty', page: 'gate_pass', title: n => few(n, 'An asset has not come back.', 'assets have not come back.') });

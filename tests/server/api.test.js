@@ -223,7 +223,7 @@ describeDb('generic data rules', () => {
     expect(item.is_kit).toBe(false);
   });
   it('empty strings for dates and numbers become NULL instead of errors', async () => {
-    const r = await api('put', `/items/${ids.item}`, 'admin').send({ next_maintenance: '', low_stock_threshold: '' });
+    const r = await api('put', `/items/${ids.item}`, 'admin').send({ next_maintenance: '', service_months: '' });
     expect(r.status).toBe(200);
   });
   it('natural-key tables reject silent overwrites', async () => {
@@ -250,7 +250,9 @@ describeDb('inventory life cycle (H1)', () => {
     expect((await api('post', `/items/${ids.item}/assign`, 'admin').send({ employee_id: ids.saraEmp })).status).toBe(200);
     let it = await status();
     expect(it).toMatchObject({ status: 'ASSIGNED', assignedTo: 'Sara Staff', assigned_employee_id: ids.saraEmp, department: 'IT' });
-    expect((await api('post', `/items/${ids.item}/assign`, 'admin').send({ employee_id: ids.bobEmp })).status).toBe(400);    // already assigned
+    expect((await api('post', `/items/${ids.item}/assign`, 'admin').send({ employee_id: ids.saraEmp })).status).toBe(400);   // has it already
+    expect((await api('post', `/items/${ids.item}/assign`, 'admin').send({ employee_id: ids.bobEmp })).status).toBe(200);    // handed over directly
+    expect(await status()).toMatchObject({ assignedTo: 'Bob Sales', assigned_employee_id: ids.bobEmp });
     expect((await api('post', `/items/${ids.item}/return`, 'admin').send({})).status).toBe(200);
     it = await status();
     expect(it).toMatchObject({ status: 'AVAILABLE', assignedTo: null, assigned_employee_id: null });

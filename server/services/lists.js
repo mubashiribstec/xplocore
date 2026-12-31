@@ -33,7 +33,7 @@ const departments = {
   async afterUpdate(conn, req, row, cur) {
     // Other tables store the department by name; follow a rename.
     if (row.name === cur.name) return;
-    for (const t of ['users', 'employees', 'items', 'stock_checks']) await conn.query(`UPDATE \`${t}\` SET department = ? WHERE department = ?`, [row.name, cur.name]);
+    for (const t of ['users', 'employees', 'items', 'stock_checks', 'requests']) await conn.query(`UPDATE \`${t}\` SET department = ? WHERE department = ?`, [row.name, cur.name]);
     await conn.query("UPDATE announcements SET audience_value = ? WHERE audience = 'DEPT' AND audience_value = ?", [row.name, cur.name]);
     for (const u of await conn.query('SELECT id, scope_departments FROM users WHERE scope_departments IS NOT NULL')) {
       const list = jsonList(u.scope_departments);
@@ -79,7 +79,6 @@ const budgets = {
     if (!filled(data.person_name)) throw bad('Budget name is required');
     notNegative(data, { total_limit: 'Budget limit' });
   },
-  async afterCreate(conn, req, row) { await conn.query('UPDATE budgets SET spent_amount = 0 WHERE id = ?', [row.id]); },
   async beforeUpdate(conn, req, data) {
     if ('person_name' in data && !filled(data.person_name)) throw bad('Budget name is required');
     notNegative(data, { total_limit: 'Budget limit' });
@@ -95,8 +94,11 @@ const licenses = {
   async beforeCreate(conn, req, data) { if (!filled(data.softwareName)) throw bad('Software name is required'); this.check(data); },
   async beforeUpdate(conn, req, data, cur) {
     if ('softwareName' in data && !filled(data.softwareName)) throw bad('Software name is required');
+    // With names behind the seats, the number in use is counted and no longer typed.
+    if (await count(conn, 'SELECT COUNT(*) AS c FROM license_seats WHERE license_id = ?', [cur.id])) delete data.seatsUsed;
     this.check({ seatsTotal: cur.seatsTotal, seatsUsed: cur.seatsUsed, ...data });
-  }
+  },
+  async afterDelete(conn, req, cur) { await conn.query('DELETE FROM license_seats WHERE license_id = ?', [cur.id]); }
 };
 
 // ------------------------------------------------------------------ roles
@@ -200,6 +202,7 @@ const holidays = {
 const USED_IN = {
   LEAVE_TYPE: [['leave_requests', 'leave_type'], ['leave_balances', 'leave_type']],
   ASSET_CATEGORY: [['items', 'category'], ['stock_checks', 'category'], ['requests', 'category']],
+  BUDGET_CATEGORY: [['budgets', 'category']],
   ISSUE_TYPE: [['maintenance_logs', 'issueType']],
   DOC_TYPE: [['employee_documents', 'type']],
   HOLIDAY_TYPE: [['holidays', 'type']],
@@ -213,7 +216,8 @@ const lookup_options = {
     if ('label' in data && !filled(data.label)) throw bad('A name is required');
     if ('value' in data && !filled(data.value)) throw bad('A value is required');
     if ('color' in data && !colorOk(data.color)) throw bad('Unknown colour');
-    notNegative(data, { default_days: 'Days a year', carry_forward_max: 'Days carried over', notice_days: 'Notice' });
+    notNegative(data, { default_days: 'Days a year', carry_forward_max: 'Days carried over', notice_days: 'Notice', min_stock: 'Low stock', depreciation: 'Loss of value' });
+    if (Number(data.depreciation) > 100) throw bad('Loss of value cannot be more than 100 % a year');
   },
   async beforeCreate(conn, req, data) {
     if (!USED_IN[data.category]) throw bad('Invalid category');

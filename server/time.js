@@ -28,6 +28,11 @@ const fmtYmd = (d) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d
 const addDays = (s, n) => { const d = parseYmd(s); d.setUTCDate(d.getUTCDate() + n); return fmtYmd(d); };
 const dayOfWeek = (s) => parseYmd(s).getUTCDay();            // 0 = Sunday
 const eachDay = (from, to) => { const out = []; for (let d = from; d <= to; d = addDays(d, 1)) out.push(d); return out; };
+/** The same day some months later; the 31st becomes the last day of a shorter month. */
+const addMonths = (s, n) => {
+  const [y, m, d] = String(s).slice(0, 10).split('-').map(Number), last = new Date(Date.UTC(y, m + n, 0)).getUTCDate();
+  return fmtYmd(new Date(Date.UTC(y, m - 1 + n, Math.min(d, last))));
+};
 const monthsBetween = (from, to) => {
   const a = parseYmd(from), b = parseYmd(to);
   let m = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + (b.getUTCMonth() - a.getUTCMonth());
@@ -51,6 +56,6 @@ const monthRange = (ym) => {
 };
 
 module.exports = {
-  isValidZone, orgNow, orgToday, utcNow, parseYmd, fmtYmd, addDays, dayOfWeek, eachDay,
+  isValidZone, orgNow, orgToday, utcNow, parseYmd, fmtYmd, addDays, addMonths, dayOfWeek, eachDay,
   monthsBetween, naiveMinutes, monthLabel, monthRange
 };

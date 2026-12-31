@@ -50,6 +50,9 @@ const a11y = async (page, where) => {
   // evaluate() runs through the debugger, so the page's strict CSP stays in force.
   const found = await page.evaluate(async (src) => {
     if (!window.axe) (0, eval)(src);
+    // A button that is still fading in has not reached its real colours yet.
+    const running = document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}));
+    await Promise.race([Promise.all(running), new Promise(r => setTimeout(r, 1000))]);
     const r = await window.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa'], resultTypes: ['violations'] });
     return r.violations.map(v => `${v.id} x${v.nodes.length}: ${v.nodes[0].target.join(' ')} | ${v.nodes[0].html.slice(0, 160)}`);
   }, AXE);

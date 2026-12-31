@@ -340,7 +340,7 @@ router.post('/restore', writeLimiter, onlyAdmin('Only an administrator can resto
 const WIPE = ['attendance', 'attendance_delete_requests', 'leave_requests', 'leave_balances', 'salary_history',
   'employee_documents', 'employees', 'notifications', 'announcements', 'movements', 'maintenance_logs',
   'gate_passes', 'items', 'budgets', 'suppliers', 'licenses', 'departments', 'audit_logs', 'id_sequences', 'loans', 'loan_payments',
-  'payroll_adjustments', 'employee_components', 'requests', 'stock_checks', 'stock_check_lines', 'announcement_acks', 'login_attempts'];
+  'payroll_adjustments', 'employee_components', 'salary_rates', 'requests', 'stock_checks', 'stock_check_lines', 'item_documents', 'license_seats', 'announcement_acks', 'login_attempts', 'reminders'];
 
 router.post('/admin/factory-reset', writeLimiter, h(async (req, res) => {
   if (!req.user.isAdmin) throw forbidden('Only an administrator can reset the system');
@@ -355,7 +355,7 @@ router.post('/admin/factory-reset', writeLimiter, h(async (req, res) => {
     const u = (await conn.query('SELECT full_name, email, joining_date, is_active FROM users WHERE id = ?', [req.user.id]))[0];
     await accounts.syncEmployee(conn, req.user.id, u, { create: true });
   });
-  for (const d of ['employee-docs', 'item-images']) {
+  for (const d of ['employee-docs', 'item-images', 'item-docs']) {
     const dir = path.join(config.UPLOAD_DIR, d);
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(dir, { recursive: true });

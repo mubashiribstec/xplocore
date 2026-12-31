@@ -114,7 +114,9 @@ const MODULES = {
   custom_fields: { read: null, write: 'system.lists' },
   letter_templates: { read: ['hr.letters', 'system.lists'], write: 'system.lists' },
   salary_components: { read: 'hr.salaries.view', write: 'hr.salaries.edit' },
-  announcements: { read: null, write: 'hr.announce', feature: 'announcements' }
+  announcements: { read: null, write: 'hr.announce', feature: 'announcements' },
+  requests:      { read: 'inv.requests', write: false, scoped: 'assetRequest', feature: 'requests' },
+  stock_checks:  { read: 'inv.stockcheck', write: false, scoped: 'stockCheck', feature: 'stockcheck' }
 };
 
 // Tables whose id is a meaningful key chosen by the admin (create-or-update allowed).

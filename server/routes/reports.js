@@ -146,6 +146,46 @@ const REPORTS = {
       }));
     }
   },
+  holders: {
+    title: 'Who has what', group: 'Assets', feature: 'assets', perm: 'inv.view', hint: 'Assets that are with somebody today', now: true,
+    columns: [text('assignedTo', 'Person'), text('department', 'Department'), text('id', 'Asset tag'), text('name', 'Asset'), text('category', 'Category'), text('serial', 'Serial number'), date('since', 'Since'),
+      { key: 'confirmed_at', label: 'Confirmed', type: 'datetime' }, { ...money('cost', 'Cost'), perm: 'inv.costs' }],
+    async rows({ user, department }) {
+      const s = and(itemScope(user));
+      return rowsOut('items', await query(
+        `SELECT assignedTo, department, id, name, category, serial, assignmentDate AS since, confirmed_at, COALESCE(cost, 0) AS cost FROM items
+          WHERE status IN ('ASSIGNED', 'IN-USE')${department ? ' AND department = ?' : ''}${s.sql} ORDER BY assignedTo, name`, [...(department ? [department] : []), ...s.params]));
+    }
+  },
+  repairs: {
+    title: 'Repairs', group: 'Assets', feature: 'maintenance', perm: ['inv.maintenance', 'inv.view'], hint: 'Tickets opened in the period and what they cost',
+    columns: [text('id', 'Ticket'), text('item', 'Asset'), text('itemId', 'Asset tag'), text('issueType', 'Problem'), text('vendor', 'Repaired by'), date('startDate', 'Opened'), date('closed', 'Closed'), num('days', 'Days', false), text('status', 'Status'), { ...money('cost', 'Cost'), perm: 'inv.costs' }],
+    rows({ user, from, to, department }) {
+      const s = and(itemScope(user, 'i'));
+      return query(
+        `SELECT m.id, i.name AS item, m.itemId, m.issueType, m.vendor, m.startDate, DATE(m.resolved_at) AS closed, DATEDIFF(COALESCE(DATE(m.resolved_at), ?), m.startDate) AS days, m.status, COALESCE(m.cost, 0) AS cost
+           FROM maintenance_logs m JOIN items i ON i.id = m.itemId WHERE m.startDate BETWEEN ? AND ?${department ? ' AND COALESCE(m.holder_department, i.department) = ?' : ''}${s.sql} ORDER BY m.startDate, m.id`, [orgToday(), from, to, ...(department ? [department] : []), ...s.params]);
+    }
+  },
+  disposed: {
+    title: 'Sold, scrapped and lost', group: 'Assets', feature: 'assets', perm: 'inv.view', hint: 'Assets that left the register in the period',
+    columns: [date('saleDate', 'Date'), text('id', 'Asset tag'), text('name', 'Name'), text('category', 'Category'), text('department', 'Department'), text('status', 'What happened'), text('buyerName', 'Buyer'), { ...money('cost', 'Cost'), perm: 'inv.costs' }, { ...money('salePrice', 'Sold for'), perm: 'inv.costs' }],
+    rows({ user, from, to, department }) {
+      const s = and(itemScope(user));
+      return query(
+        `SELECT saleDate, id, name, category, department, status, buyerName, COALESCE(cost, 0) AS cost, COALESCE(salePrice, 0) AS salePrice FROM items
+          WHERE status IN ('SOLD', 'SCRAPPED', 'LOST') AND saleDate BETWEEN ? AND ?${department ? ' AND department = ?' : ''}${s.sql} ORDER BY saleDate, id`, [from, to, ...(department ? [department] : []), ...s.params]);
+    }
+  },
+  asset_dates: {
+    title: 'Warranties and services', group: 'Assets', feature: 'assets', perm: 'inv.view', hint: 'What ends or is due in the period', ahead: true,
+    columns: [date('date', 'Date'), text('what', 'What'), text('id', 'Asset tag'), text('name', 'Name'), text('category', 'Category'), text('department', 'Department'), text('supplier', 'Supplier')],
+    rows({ user, from, to, department }) {
+      const s = and(itemScope(user)), dep = department ? ' AND department = ?' : '', p = [from, to, ...(department ? [department] : []), ...s.params];
+      const part = (column, what) => `SELECT ${column} AS date, '${what}' AS what, id, name, category, department, supplier FROM items WHERE ${column} BETWEEN ? AND ? AND status NOT IN ('SOLD', 'SCRAPPED', 'LOST')${dep}${s.sql}`;
+      return query(`${part('warranty', 'Warranty ends')} UNION ALL ${part('next_maintenance', 'Service due')} ORDER BY date, id`, [...p, ...p]);
+    }
+  },
   movements: {
     title: 'Asset movements', group: 'Assets', feature: 'assets', perm: ['inv.view', 'inv.move'], hint: 'Everything that happened to assets in the period',
     columns: [{ key: 'date', label: 'When', type: 'datetime' }, text('item', 'Asset'), text('from', 'From'), text('to', 'To'), text('status', 'What happened'), text('by_name', 'Recorded by'), text('note', 'Note')],
@@ -162,7 +202,7 @@ const REPORTS = {
 const named = (x, fallback) => (x.setting && settings.get()[x.setting]) || fallback;
 router.use('/reports', requirePerm('reports.view'));
 router.get('/reports', (req, res) => res.json(Object.entries(REPORTS)
-  .filter(([, r]) => can(req.user, r.perm) && (!r.feature || isOn(r.feature))).map(([id, r]) => ({ id, title: named(r, r.title), hint: r.hint, group: r.group, ahead: !!r.ahead }))));
+  .filter(([, r]) => can(req.user, r.perm) && (!r.feature || isOn(r.feature))).map(([id, r]) => ({ id, title: named(r, r.title), hint: r.hint, group: r.group, ahead: !!r.ahead, now: !!r.now }))));
 
 router.get('/reports/:id', h(async (req, res) => {
   const report = Object.hasOwn(REPORTS, req.params.id) ? REPORTS[req.params.id] : null;

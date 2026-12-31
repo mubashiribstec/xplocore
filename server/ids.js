@@ -8,7 +8,7 @@ const CODES = {
   leave_requests: 'LV', salary_history: 'PAY', announcements: 'ANN', attendance: 'ATT',
   attendance_delete_requests: 'ADR', holidays: 'HOL', shifts: 'SHF', lookup_options: 'LK',
   roles: 'ROLE', employee_documents: 'DOC', custom_fields: 'CF', letter_templates: 'LET', salary_components: 'SC',
-  loans: 'LOAN', loan_payments: 'LP', requests: 'REQ', stock_checks: 'CHK'
+  loans: 'LOAN', loan_payments: 'LP', requests: 'REQ', stock_checks: 'CHK', license_seats: 'SEAT'
 };
 
 /**

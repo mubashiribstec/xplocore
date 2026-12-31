@@ -2,13 +2,11 @@
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
-const multer = require('multer');
 const config = require('../config');
 const { query, pool } = require('../db');
 const { rowsOut } = require('../schema');
 const { audit, changesOf } = require('../audit');
-const filetype = require('../filetype');
+const { safeName, fileUpload, keepUpload, sendFile, newFileId, inFolder } = require('../uploads');
 const { h, bad, forbidden, notFound, writeLimiter } = require('../http');
 const { can, requirePerm } = require('../authz/permissions');
 const { isSelf, assertPersonInScope } = require('../authz/scope');
@@ -29,21 +27,7 @@ router.get('/employees/:empId/letters/:templateId', requirePerm('hr.letters'), h
 }));
 
 // ------------------------------------------------------------------ files
-const EMP_DOC_DIR = path.join(config.UPLOAD_DIR, 'employee-docs');
-const safeDir = (empId) => path.join(EMP_DOC_DIR, String(empId).replace(/[^A-Za-z0-9_-]/g, '_'));
-
-const uploadDoc = multer({
-  storage: multer.diskStorage({
-    destination: (req, _file, cb) => { const dir = safeDir(req.params.empId); fs.mkdirSync(dir, { recursive: true }); cb(null, dir); },
-    filename: (_req, file, cb) => cb(null, `${Date.now()}-${crypto.randomBytes(4).toString('hex')}-${file.originalname.replace(/[^A-Za-z0-9._-]/g, '_').slice(-100)}`)
-  }),
-  limits: { fileSize: 10 * 1024 * 1024, files: 1 },
-  fileFilter: (_req, file, cb) => {
-    const mime = String(file.mimetype || '').toLowerCase();
-    const ok = filetype.isAllowed(mime);
-    cb(ok ? null : bad('This kind of file is not accepted. Use PDF, Word, Excel, text or a picture.'), ok);
-  }
-});
+const docDir = (empId) => path.join(config.UPLOAD_DIR, 'employee-docs', safeName(empId));
 
 /** The staff record in the address, when the caller holds the permission for that person (or it is their own, where that is enough). */
 const personFor = async (req, empId, perm, { own = false } = {}) => {
@@ -82,19 +66,14 @@ router.get('/employees/:empId/documents', h(async (req, res) => {
 
 router.post('/employees/:empId/documents', writeLimiter,
   h(async (req, _res, next) => { await personFor(req, req.params.empId, 'hr.documents'); next(); }),   // permission BEFORE the file is stored
-  uploadDoc.single('file'),
+  fileUpload(req => docDir(req.params.empId)),
   h(async (req, res) => {
-    if (!req.file) throw bad('No file uploaded');
-    const id = `DOC-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
-    try {
-      if (!filetype.matches(req.file.mimetype, req.file.path)) throw bad('The content of this file does not fit its type. Please check the file.');
-      const expires = dateOrNull(req.body.expires_on, 'The expiry date');
-      await query(
-        `INSERT INTO employee_documents (id, employee_id, type, title, expires_on, original_filename, stored_filename, size, mime_type, uploaded_by, uploaded_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())`,
-        [id, req.params.empId, String(req.body.type || 'OTHER').slice(0, 50), String(req.body.title || '').trim().slice(0, 150) || null, expires, req.file.originalname.slice(0, 255), req.file.filename, req.file.size, req.file.mimetype, req.user.id]
-      );
-    } catch (e) { fs.unlink(req.file.path, () => {}); throw e; }
+    const id = newFileId('DOC');
+    await keepUpload(req.file, () => query(
+      `INSERT INTO employee_documents (id, employee_id, type, title, expires_on, original_filename, stored_filename, size, mime_type, uploaded_by, uploaded_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())`,
+      [id, req.params.empId, String(req.body.type || 'OTHER').slice(0, 50), String(req.body.title || '').trim().slice(0, 150) || null, dateOrNull(req.body.expires_on, 'The expiry date'),
+        req.file.originalname.slice(0, 255), req.file.filename, req.file.size, req.file.mimetype, req.user.id]));
     await audit(req, 'CREATE', 'employee_documents', id, `${req.params.empId}: ${req.body.title || req.file.originalname}`);
     res.status(201).json({ success: true, id });
   }));
@@ -117,11 +96,7 @@ router.get('/employee-documents/:docId', h(async (req, res) => {
   const d = (await query('SELECT employee_id, original_filename, stored_filename, mime_type FROM employee_documents WHERE id = ?', [req.params.docId]))[0];
   if (!d) throw notFound();
   await personFor(req, d.employee_id, 'hr.documents', { own: true });
-  const filePath = path.join(safeDir(d.employee_id), path.basename(d.stored_filename));
-  if (!fs.existsSync(filePath)) return res.status(410).json({ error: 'File missing on disk' });
-  res.setHeader('Content-Type', d.mime_type || 'application/octet-stream');
-  res.setHeader('Content-Disposition', `attachment; filename="${String(d.original_filename || 'document').replace(/[^A-Za-z0-9._ -]/g, '_')}"`);
-  fs.createReadStream(filePath).pipe(res);
+  sendFile(res, inFolder(docDir(d.employee_id), d.stored_filename), d);
 }));
 
 router.delete('/employee-documents/:docId', writeLimiter, h(async (req, res) => {
@@ -129,7 +104,7 @@ router.delete('/employee-documents/:docId', writeLimiter, h(async (req, res) => 
   if (!d) throw notFound();
   await personFor(req, d.employee_id, 'hr.documents');
   await query('DELETE FROM employee_documents WHERE id = ?', [req.params.docId]);
-  fs.unlink(path.join(safeDir(d.employee_id), path.basename(d.stored_filename)), () => {});
+  fs.unlink(inFolder(docDir(d.employee_id), d.stored_filename), () => {});
   await audit(req, 'DELETE', 'employee_documents', req.params.docId, `${d.employee_id}: ${d.title || d.original_filename}`);
   res.json({ success: true });
 }));

@@ -31,7 +31,9 @@ const own = (user, today) => withConn(async (conn) => {
     requests: leaves ? rowsOut('leave_requests', await conn.query(
       `SELECT * FROM leave_requests WHERE ${w.sql} AND (status = 'PENDING' OR (status = 'APPROVED' AND end_date >= ?)) ORDER BY start_date LIMIT 5`, [...w.params, today])) : null,
     assets: staff && isOn('assets') ? rowsOut('items', await conn.query(
-      "SELECT id, name, serial, category, assignmentDate, is_kit FROM items WHERE assigned_employee_id = ? AND status IN ('ASSIGNED', 'IN-USE') ORDER BY name", [staff])) : [],
+      "SELECT id, name, serial, category, assignmentDate, confirmed_at, is_kit, kit_parent_id FROM items WHERE assigned_employee_id = ? AND status IN ('ASSIGNED', 'IN-USE') ORDER BY name", [staff])) : [],
+    asked: isOn('requests') ? rowsOut('requests', await conn.query(
+      "SELECT id, kind, category, item_name, details, status, created_at FROM requests WHERE user_id = ? AND status IN ('PENDING', 'ACCEPTED') ORDER BY created_at DESC LIMIT 5", [user.id])) : [],
     loans: staff && isOn('loans') ? rowsOut('loans', await conn.query(
       "SELECT id, kind, amount, instalment, balance, status, created_at FROM loans WHERE employee_id = ? AND status IN ('PENDING', 'ACTIVE') ORDER BY created_at", [staff])) : []
   };
@@ -64,12 +66,13 @@ const approvals = async (user) => {
   const notOwn = user.isAdmin ? '' : ' AND (user_id IS NULL OR user_id <> ?)', me = user.isAdmin ? [] : [user.id];
   // With two approvals, a manager is done with a request after the first one.
   const first = settings.get().leave_approval === 'TWO' && !seesAll(user) ? ' AND first_approved_by IS NULL' : '';
-  const [leaves, corrections, loans] = await Promise.all([
+  const [leaves, corrections, loans, requests] = await Promise.all([
     can(user, 'hr.leaves.approve') ? visible('leave_requests', user, `status = 'PENDING'${first}${notOwn}`, me, 'ORDER BY start_date LIMIT 20') : null,
     can(user, 'hr.attendance.manage') ? visible('attendance_delete_requests', user, `status = 'PENDING'${notOwn}`, me, 'ORDER BY timestamp LIMIT 20') : null,
-    can(user, 'hr.loans') ? visible('loans', user, "status = 'PENDING' AND COALESCE(employee_id, '') <> ?", [user.isAdmin ? '' : user.employee_id || ''], 'ORDER BY created_at LIMIT 20') : null
+    can(user, 'hr.loans') ? visible('loans', user, "status = 'PENDING' AND COALESCE(employee_id, '') <> ?", [user.isAdmin ? '' : user.employee_id || ''], 'ORDER BY created_at LIMIT 20') : null,
+    can(user, 'inv.requests') && isOn('requests') ? visible('requests', user, "status = 'PENDING'", [], "ORDER BY urgency = 'HIGH' DESC, created_at LIMIT 20") : null
   ]);
-  return leaves || corrections || loans ? { leave: leaves, corrections, loans } : null;
+  return leaves || corrections || loans || requests ? { leave: leaves, corrections, loans, requests } : null;
 };
 
 const away = async (user, today) => {
@@ -103,18 +106,22 @@ const people = async (user, today) => {
 };
 
 const inventory = async (user, today) => {
-  const until = addDays(today, Number(settings.get().warranty_notice_days ?? 30)), mine = and(itemScope(user)), sees = can(user, 'inv.view');
-  const [low_stock, overdue_passes, warranties, licences] = await Promise.all([
-    sees ? query(`SELECT COALESCE(NULLIF(category, ''), 'Uncategorised') AS category, SUM(status IN ('AVAILABLE', 'BACKUP')) AS available, MAX(COALESCE(low_stock_threshold, 0)) AS threshold
-                    FROM items WHERE COALESCE(is_kit, 0) = 0 AND status NOT IN ('SOLD', 'SCRAPPED', 'LOST')${mine.sql} GROUP BY 1 HAVING threshold > 0 AND available <= threshold ORDER BY 1`, mine.params)
-      .then(r => list(r).map(x => ({ category: x.category, available: Number(x.available), threshold: Number(x.threshold) }))) : null,
+  const until = addDays(today, Number(settings.get().warranty_notice_days ?? 30)), mine = and(itemScope(user)), joined = and(itemScope(user, 'i')), sees = can(user, 'inv.view');
+  const [low_stock, overdue_passes, warranties, services, repairs, licences] = await Promise.all([
+    sees ? query(`SELECT o.value AS category, o.label, o.min_stock AS threshold, SUM(i.id IS NOT NULL) AS available
+                    FROM lookup_options o LEFT JOIN items i ON i.category = o.value AND COALESCE(i.is_kit, 0) = 0 AND i.status IN ('AVAILABLE', 'BACKUP')${joined.sql}
+                   WHERE o.category = 'ASSET_CATEGORY' AND o.active = 1 AND o.min_stock IS NOT NULL GROUP BY o.id HAVING available <= threshold ORDER BY o.sort_order, o.label`, joined.params)
+      .then(r => list(r).map(x => ({ category: x.category, label: x.label, available: Number(x.available), threshold: Number(x.threshold) }))) : null,
     can(user, ['inv.view', 'inv.move']) && isOn('gatepass')
       ? visible('gate_passes', user, "type = 'OUT' AND status = 'OPEN' AND expectedReturn < ?", [today], 'ORDER BY expectedReturn LIMIT 20')
         .then(r => r.map(({ id, itemId, itemName, personName, expectedReturn }) => ({ id, itemId, itemName, personName, expectedReturn }))) : null,
     sees ? query(`SELECT id, name, warranty FROM items WHERE warranty BETWEEN ? AND ? AND COALESCE(is_kit, 0) = 0 AND status NOT IN ('SOLD', 'SCRAPPED', 'LOST')${mine.sql} ORDER BY warranty LIMIT 20`, [today, until, ...mine.params]).then(list) : null,
+    sees && isOn('maintenance') ? query(`SELECT id, name, next_maintenance AS date FROM items WHERE next_maintenance <= ? AND status NOT IN ('SOLD', 'SCRAPPED', 'LOST', 'PURCHASED')${mine.sql} ORDER BY next_maintenance LIMIT 20`, [until, ...mine.params]).then(list) : null,
+    can(user, 'inv.maintenance') ? visible('maintenance_logs', user, "status IN ('OPEN', 'PENDING') AND due_on < ?", [today], 'ORDER BY due_on LIMIT 20')
+      .then(async (r) => { const names = r.length ? Object.fromEntries((await query(`SELECT id, name FROM items WHERE id IN (${r.map(() => '?').join(',')})`, r.map(x => x.itemId))).map(x => [x.id, x.name])) : {}; return r.map(x => ({ id: x.id, itemId: x.itemId, name: names[x.itemId] || x.itemId, vendor: x.vendor, date: x.due_on })); }) : null,
     can(user, 'sys.licenses') ? query('SELECT id, softwareName AS name, expiryDate AS date FROM licenses WHERE expiryDate BETWEEN ? AND ? ORDER BY expiryDate LIMIT 20', [today, until]).then(list) : null
   ]);
-  return low_stock || overdue_passes || licences ? { low_stock, overdue_passes, warranties, licences } : null;
+  return low_stock || overdue_passes || repairs || licences ? { low_stock, overdue_passes, warranties, services, repairs, licences } : null;
 };
 
 /** First steps for whoever sets up a new installation, until all are done or the list is hidden. */

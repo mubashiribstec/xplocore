@@ -83,7 +83,9 @@ module.exports = {
     // Empty = follow the rules (allowance of the type, days carried over); a number was set by hand.
     await addColumns(conn, 'leave_balances', [['carried_days', 'DECIMAL(5,1)']]);
     await conn.query('ALTER TABLE leave_balances MODIFY total_days DECIMAL(6,1) NULL DEFAULT NULL');
-    await addColumns(conn, 'lookup_options', [['carry_forward_max', 'DECIMAL(5,1)'], ['notice_days', 'INT']]);
+    await addColumns(conn, 'lookup_options', [
+      ['carry_forward_max', 'DECIMAL(5,1)'], ['notice_days', 'INT'], ['min_stock', 'INT'], ['depreciation', 'DECIMAL(5,2)']
+    ]);
     await addColumns(conn, 'leave_requests', [['first_approved_by', V(50)], ['first_approved_at', 'DATETIME']]);
 
     // --- Payroll --------------------------------------------------------------------
@@ -142,8 +144,21 @@ module.exports = {
     // --- Assets ----------------------------------------------------------------------------
     // Who had the asset when it broke, so it can go back to them after the repair.
     await addColumns(conn, 'maintenance_logs', [
-      ['holder_name', V(100)], ['holder_employee_id', V(50)], ['holder_department', V(100)], ['resolution', V(255)], ['reported_by', V(50)], ['request_id', V(50)]
+      ['holder_name', V(100)], ['holder_employee_id', V(50)], ['holder_department', V(100)], ['holder_since', 'DATE'], ['still_used', 'BOOLEAN DEFAULT FALSE'],
+      ['vendor', V(255)], ['due_on', 'DATE'], ['resolution', V(255)], ['reported_by', V(50)], ['request_id', V(50)]
     ]);
+    // Confirmed by the holder; regular service every so many months (next_maintenance = the next one).
+    await addColumns(conn, 'items', [['confirmed_at', 'DATETIME'], ['service_months', 'INT']]);
+    await ensureTable(conn, 'item_documents', [
+      ['id', `${V(50)} PRIMARY KEY`], ['item_id', `${V(50)} NOT NULL`], ['title', V(150)], ['original_filename', V(255)], ['stored_filename', V(255)],
+      ['size', 'INT'], ['mime_type', V(100)], ['uploaded_by', V(50)], ['uploaded_at', 'DATETIME']
+    ]);
+    await ensureIndex(conn, 'item_documents', 'idx_item_docs_item', 'item_id');
+    await ensureTable(conn, 'license_seats', [
+      ['id', `${V(50)} PRIMARY KEY`], ['license_id', `${V(50)} NOT NULL`], ['employee_id', V(50)], ['person_name', V(100)], ['note', V(255)], ['assigned_by', V(50)], ['assigned_at', 'DATETIME']
+    ]);
+    await ensureIndex(conn, 'license_seats', 'idx_seats_license', 'license_id');
+    await ensureIndex(conn, 'license_seats', 'idx_seats_employee', 'employee_id');
     await ensureTable(conn, 'requests', [
       ['id', `${V(50)} PRIMARY KEY`], ['user_id', V(50)], ['employee_id', V(50)], ['person_name', V(100)], ['department', V(100)],
       ['kind', `${V(20)} NOT NULL`], ['category', V(100)], ['item_id', V(50)], ['item_name', V(255)], ['details', 'TEXT'], ['urgency', `${V(10)} DEFAULT 'NORMAL'`],
@@ -166,6 +181,10 @@ module.exports = {
         "INSERT IGNORE INTO lookup_options (id, category, value, label, sort_order, active, color) VALUES (?, 'PAYMENT_METHOD', ?, ?, ?, 1, 'slate')",
         [`PAYMENT_METHOD-${value}`, value, label, ord]
       );
+    }
+    // Kinds of budget used to be fixed in the program.
+    for (const [i, label] of ['Operational Expense', 'Capital Expenditure', 'Marketing Budget', 'Petty Cash Fund', 'Tech Procurement'].entries()) {
+      await conn.query("INSERT IGNORE INTO lookup_options (id, category, value, label, sort_order, active, color) VALUES (?, 'BUDGET_CATEGORY', ?, ?, ?, 1, 'slate')", [`BUDGET_CATEGORY-${i + 1}`, label, label, i + 1]);
     }
     await this.backfill(conn);
   },
@@ -190,6 +209,12 @@ module.exports = {
     for (const t of ['attendance', 'leave_requests']) {
       await conn.query(`UPDATE \`${t}\` x JOIN employees e ON e.id = x.employee_id SET x.username = e.name WHERE x.username <> e.name AND e.name IS NOT NULL`);
     }
+    // How much must stay in stock is a matter of the category, not of a single asset.
+    for (const r of await conn.query("SELECT category, MAX(low_stock_threshold) AS n FROM items WHERE low_stock_threshold > 0 AND COALESCE(category, '') <> '' GROUP BY category")) {
+      await conn.query("INSERT IGNORE INTO lookup_options (id, category, value, label, sort_order, active, color) VALUES (?, 'ASSET_CATEGORY', ?, ?, 50, 1, 'slate')", [`ASSET_CATEGORY-${r.category}`.slice(0, 80), r.category, r.category]);
+      await conn.query("UPDATE lookup_options SET min_stock = GREATEST(COALESCE(min_stock, 0), ?) WHERE category = 'ASSET_CATEGORY' AND value = ?", [r.n, r.category]);
+    }
+    await conn.query('UPDATE items SET low_stock_threshold = 0 WHERE low_stock_threshold > 0');
     // "Expires on the 30th" means the 30th is still included.
     await conn.query('UPDATE announcements SET expires_at = DATE_ADD(expires_at, INTERVAL 86399 SECOND) WHERE TIME(expires_at) = 0');
   }

@@ -76,6 +76,7 @@ const buildApp = () => {
   api.use(require('./routes/payroll').router);
   api.use(require('./routes/documents').router);
   api.use(require('./routes/inventory').router);
+  api.use(require('./routes/requests').router);
   api.use(require('./routes/notifications').router);
   api.use(require('./routes/admin').router);
   api.use(require('./routes/crud').router);

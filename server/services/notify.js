@@ -57,7 +57,7 @@ const holders = async (conn, perm, person = null) => {
       (SELECT e.id FROM employees e WHERE e.user_id = u.id LIMIT 1) AS employee_id FROM users u WHERE u.is_active = TRUE`)) {
     const role = await fetchRole(u.role), isAdmin = u.role === 'ADMIN';
     if (!effectivePerms(role, u).has(perm)) continue;
-    const who = { id: u.id, employee_id: u.employee_id, isAdmin, scope: role.scope, departments: departmentsOf(u) };
+    const who = { id: u.id, employee_id: u.employee_id, isAdmin, scope: role.scope, assetScope: isAdmin ? 'ALL' : role.assetScope, departments: departmentsOf(u) };
     if (person && !(await personInScope(conn, who, person))) continue;
     out.push(who);
   }

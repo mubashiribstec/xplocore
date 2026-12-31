@@ -29,6 +29,7 @@ const GROUPS = [
 ];
 
 const NOTIFY = [['BOTH', 'Alert and e-mail'], ['APP', 'Alert only'], ['OFF', 'Off']];
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'].map((m, i) => [String(i + 1), m]);
 const event = (label, def = 'BOTH', hint) => ({ group: 'notify', type: 'choice', options: NOTIFY, default: def, see: 'admin', label, hint });
 
 const FIELDS = {
@@ -106,9 +107,12 @@ const FIELDS = {
 
   // --- Assets
   id_prefix: { group: 'assets', type: 'text', max: 10, required: true, pattern: /^[A-Za-z0-9]{1,10}$/, message: 'Letters and digits only, up to 10', default: 'IBS', see: 'member', column: true, label: 'Asset tags start with', hint: 'For example IBS-AST-000012' },
-  warranty_notice_days: { group: 'assets', type: 'number', int: true, min: 0, max: 365, default: 30, unit: 'days before', see: 'member', label: 'Remind about ending warranties and licences' },
-  default_depreciation: { group: 'assets', type: 'number', min: 0, max: 100, step: 0.5, default: 0, unit: '% a year', see: 'member', label: 'Loss of value of new assets' },
+  warranty_notice_days: { group: 'assets', type: 'number', int: true, min: 0, max: 365, default: 30, unit: 'days before', see: 'member', label: 'Remind about ending warranties and licences, and services that are due' },
+  default_depreciation: { group: 'assets', type: 'number', min: 0, max: 100, step: 0.5, default: 0, unit: '% a year', see: 'member', label: 'Loss of value of new assets', hint: 'A category can have its own rate under Lists and fields' },
   repair_to_holder: { group: 'assets', type: 'bool', default: true, see: 'member', label: 'After a repair, give the asset back to the person who had it' },
+  confirm_receipt: { group: 'assets', type: 'bool', default: false, see: 'member', label: 'Staff confirm that they received an asset', hint: 'They are asked on their Home page after an asset was handed to them' },
+  budget_over: { group: 'assets', type: 'choice', options: [['WARN', 'Warn'], ['BLOCK', 'Refuse']], default: 'WARN', see: 'member', label: 'When a purchase goes over its budget' },
+  budget_year_start: { group: 'assets', type: 'choice', options: MONTHS, default: '1', see: 'member', label: 'The budget year starts in', hint: 'Yearly budgets start again from zero in this month, monthly ones every month' },
 
   // --- Notifications
   notify_leave_request: event('Someone asks for leave', 'BOTH', 'To their managers, or to HR when they have none'),
@@ -120,7 +124,8 @@ const FIELDS = {
   notify_announcement: event('A new announcement', 'APP', 'To everyone it is meant for'),
   notify_document: event('A staff document expires soon', 'BOTH', 'To HR'),
   notify_probation: event('A probation period ends soon', 'APP', 'To HR and the manager'),
-  notify_warranty: event('A warranty or licence ends, or an asset is overdue', 'APP', 'To asset staff'),
+  notify_asset: event('An asset is handed to someone or comes back', 'APP', 'To the person'),
+  notify_warranty: event('A warranty or licence ends, a service is due, or an asset is overdue', 'APP', 'To asset staff'),
   document_notice_days: { group: 'notify', type: 'number', int: true, min: 1, max: 365, default: 30, unit: 'days before', see: 'member', label: 'Remind about expiring documents' },
 
   // --- Security

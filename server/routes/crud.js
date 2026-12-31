@@ -17,6 +17,8 @@ const accounts = require('../services/accounts');
 const attendance = require('../services/attendance');
 const custom = require('../services/custom');
 const inventory = require('../services/inventory');
+const { requestScope } = require('../services/requests');
+const { checkScope } = require('../services/stockcheck');
 const lists = require('../services/lists');
 const salaries = require('../services/salaries');
 const { slipsOut } = require('../services/payroll');
@@ -28,7 +30,8 @@ const SEARCHABLE = {
   departments: ['name', 'manager', 'head'],
   attendance: ['username', 'status', 'location'],
   movements: ['item', 'item_id', 'from', 'to', 'employee', 'department', 'status', 'note'],
-  maintenance_logs: ['itemId', 'issueType', 'description', 'status', 'holder_name'],
+  maintenance_logs: ['id', 'itemId', 'issueType', 'description', 'status', 'holder_name', 'vendor'],
+  requests: ['id', 'person_name', 'department', 'category', 'item_name', 'item_id', 'details'], stock_checks: ['id', 'title', 'department', 'location', 'category'],
   leave_requests: ['username', 'leave_type', 'status', 'reason'],
   gate_passes: ['id', 'itemName', 'itemId', 'personName', 'status', 'reason'],
   budgets: ['person_name', 'category'],
@@ -45,9 +48,10 @@ const ORDER = {
   announcements: 'pinned DESC, posted_at DESC', salary_history: 'payment_date DESC, id DESC', holidays: 'date',
   lookup_options: 'category, sort_order, label', attendance_delete_requests: 'timestamp DESC', loans: 'created_at DESC, id DESC',
   maintenance_logs: 'startDate DESC, id DESC', gate_passes: 'date DESC, id DESC', employees: 'name', departments: 'name',
+  requests: "FIELD(status, 'PENDING', 'ACCEPTED') = 0, FIELD(status, 'PENDING', 'ACCEPTED'), urgency = 'HIGH' DESC, created_at DESC", stock_checks: 'started_at DESC',
   custom_fields: 'entity, sort_order, label', letter_templates: 'sort_order, name', salary_components: 'sort_order, label'
 };
-const DATE_COLUMN = { attendance: 'date', movements: 'date', leave_requests: 'start_date', salary_history: 'payment_date', loans: 'created_at', gate_passes: 'date', maintenance_logs: 'startDate' };
+const DATE_COLUMN = { attendance: 'date', movements: 'date', leave_requests: 'start_date', salary_history: 'payment_date', loans: 'created_at', gate_passes: 'date', maintenance_logs: 'startDate', requests: 'created_at' };
 const EQUALS = ['user_id', 'employee_id', 'itemId', 'category', 'department', 'assigned_employee_id', 'month', 'entity'];
 const MAX_ROWS = 20000;
 const SALARY_FIELDS = ['base_salary', 'probation_months', 'last_increment_date'];
@@ -156,7 +160,9 @@ const readFilter = (m, mod, user) => {
   else if (mod.scoped === 'itemRef' || mod.scoped === 'movement') {
     const i = itemScope(user);
     if (i) add({ sql: `${mod.scoped === 'movement' ? 'item_id' : 'itemId'} IN (SELECT id FROM items WHERE ${i.sql})`, params: i.params });
-  } else if (mod.scoped === 'request') {
+  } else if (mod.scoped === 'assetRequest') add(requestScope(user));
+  else if (mod.scoped === 'stockCheck') add(checkScope(user));
+  else if (mod.scoped === 'request') {
     const p = personScope(user);
     if (!can(user, 'hr.attendance.manage')) add({ sql: 'user_id = ?', params: [user.id] });
     else if (p) add({ sql: `(user_id = ? OR ${p.sql} OR attendance_id IN (SELECT id FROM attendance WHERE ${p.sql}))`, params: [user.id, ...p.params, ...p.params] });
@@ -186,6 +192,17 @@ const shapeRows = async (m, rows, user) => {
     for (const r of out) r.people = used[r.id] || 0;
   }
   if (custom.ENTITIES.includes(m)) await custom.shape(m, out, user);
+  if (m === 'budgets') await inventory.shapeBudgets(out);
+  if (m === 'stock_checks' && out.length) {
+    const n = Object.fromEntries((await query(
+      `SELECT check_id AS id, SUM(COALESCE(result, '') <> 'EXTRA') AS expected, SUM(result = 'FOUND') AS found, SUM(result = 'MISSING') AS missing, SUM(result = 'EXTRA') AS extra
+         FROM stock_check_lines WHERE check_id IN (${out.map(() => '?').join(',')}) GROUP BY check_id`, out.map(r => r.id))).map(({ id, ...c }) => [id, c]));
+    for (const r of out) for (const k of ['expected', 'found', 'missing', 'extra']) r[k] = Number(n[r.id]?.[k] || 0);
+  }
+  if (m === 'licenses') {
+    const n = Object.fromEntries((await query('SELECT s.license_id AS id, COUNT(*) AS named, SUM(e.is_active = 0) AS gone FROM license_seats s LEFT JOIN employees e ON e.id = s.employee_id GROUP BY s.license_id')).map(r => [r.id, r]));
+    for (const r of out) Object.assign(r, { seats_named: Number(n[r.id]?.named || 0), seats_left: Number(n[r.id]?.gone || 0) });
+  }
   if (m === 'announcements') {
     const done = new Set((await query('SELECT announcement_id FROM announcement_acks WHERE user_id = ?', [user.id])).map(r => r.announcement_id));
     for (const r of out) r.acked = done.has(r.id);

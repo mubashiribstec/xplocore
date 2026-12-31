@@ -99,8 +99,9 @@ key from you too.
 If the key file is lost or stolen, make a new one and add its line. As long as both
 lines are there, both count; remove the old line when all customers have new keys.
 
-What this cannot do: the program runs on the customer's own computer and its code can
-be read, so somebody who can program could remove the check. A signature stops
-self-made keys, not a changed program, and earlier versions still activate themselves.
-Put the terms of use into your contract. A private repository helps too, but the
-one-line install and the updates need a public one.
+What this cannot do: the program runs on the customer's own computer and its files can
+be read and changed, so somebody with technical knowledge can switch the check off,
+for example by removing your key from their copy. The owner key stops self-made keys,
+not a changed program, and earlier versions still activate themselves. Put the terms
+of use into your contract. A private repository helps too, but the one-line install
+and the updates need a public one.

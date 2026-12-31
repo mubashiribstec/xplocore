@@ -5,6 +5,7 @@ import { apiService } from './api.ts';
 import { Session, can } from './lib/permissions.ts';
 import { lowStock } from './lib/stock.ts';
 import { StoreProvider, useStore } from './lib/store.tsx';
+import { onDemand } from './lib/onDemand.ts';
 import { Route, go, readRoute } from './lib/route.ts';
 import { MOVED, TAB_BY_ID, mayOpen } from './nav.ts';
 import { Button, EmptyState, Notice } from './components/ui.tsx';
@@ -18,40 +19,46 @@ import ErrorBoundary from './components/ErrorBoundary.tsx';
 // Screens are loaded on demand so the first paint only ships the frame. Each one
 // loads what it needs and has its own dialogs; `sub` is the part of the address
 // after the screen: a record, or a section of the page.
-const Account = lazy(() => import('./components/Account.tsx'));
-const AttendanceModule = lazy(() => import('./components/AttendanceModule.tsx'));
-const Home = lazy(() => import('./components/Home.tsx'));
-const LeaveModule = lazy(() => import('./components/LeaveModule.tsx'));
-const Settings = lazy(() => import('./components/Settings.tsx'));
-const UserManagement = lazy(() => import('./components/UserManagement.tsx'));
-const SCREENS: Record<string, React.ComponentType<{ sub?: string }>> = {
-  announcements: lazy(() => import('./components/AnnouncementsBoard.tsx')),
-  notifications: lazy(() => import('./components/NotificationCenter.tsx')),
-  'my-assets': lazy(() => import('./components/MyAssets.tsx')),
-  'my-payslips': lazy(() => import('./components/MyPayslips.tsx')),
-  employees: lazy(() => import('./components/Staff.tsx')),
-  'org-chart': lazy(() => import('./components/OrgChart.tsx')),
-  salaries: lazy(() => import('./components/SalaryModule.tsx')),
-  dashboard: lazy(() => import('./components/Dashboard.tsx')),
-  items: lazy(() => import('./components/Assets.tsx')),
-  requests: lazy(() => import('./components/Requests.tsx')),
-  maintenance: lazy(() => import('./components/Maintenance.tsx')),
-  purchases: lazy(() => import('./components/Purchases.tsx')),
-  budgets: lazy(() => import('./components/Budgets.tsx')),
-  kits: lazy(() => import('./components/Kits.tsx')),
-  gate_pass: lazy(() => import('./components/GatePasses.tsx')),
-  'stock-checks': lazy(() => import('./components/StockChecks.tsx')),
-  movements: lazy(() => import('./components/LedgerList.tsx')),
-  sales: lazy(() => import('./components/GoneAssets.tsx')),
-  departments: lazy(() => import('./components/Departments.tsx')),
-  suppliers: lazy(() => import('./components/Suppliers.tsx')),
-  licenses: lazy(() => import('./components/Licences.tsx')),
-  reports: lazy(() => import('./components/Reports.tsx')),
-  roles: lazy(() => import('./components/RoleManagement.tsx')),
-  lists: lazy(() => import('./components/Lists.tsx')),
-  'audit-logs': lazy(() => import('./components/AuditLogViewer.tsx')),
-  'system-health': lazy(() => import('./components/SystemHealthDashboard.tsx'))
+const LOAD = {
+  home: () => import('./components/Home.tsx'),
+  account: () => import('./components/Account.tsx'),
+  attendance: () => import('./components/AttendanceModule.tsx'),
+  leaves: () => import('./components/LeaveModule.tsx'),
+  settings: () => import('./components/Settings.tsx'),
+  'user-mgmt': () => import('./components/UserManagement.tsx'),
+  announcements: () => import('./components/AnnouncementsBoard.tsx'),
+  notifications: () => import('./components/NotificationCenter.tsx'),
+  'my-assets': () => import('./components/MyAssets.tsx'),
+  'my-payslips': () => import('./components/MyPayslips.tsx'),
+  employees: () => import('./components/Staff.tsx'),
+  'org-chart': () => import('./components/OrgChart.tsx'),
+  salaries: () => import('./components/SalaryModule.tsx'),
+  dashboard: () => import('./components/Dashboard.tsx'),
+  items: () => import('./components/Assets.tsx'),
+  requests: () => import('./components/Requests.tsx'),
+  maintenance: () => import('./components/Maintenance.tsx'),
+  purchases: () => import('./components/Purchases.tsx'),
+  budgets: () => import('./components/Budgets.tsx'),
+  kits: () => import('./components/Kits.tsx'),
+  gate_pass: () => import('./components/GatePasses.tsx'),
+  'stock-checks': () => import('./components/StockChecks.tsx'),
+  movements: () => import('./components/LedgerList.tsx'),
+  sales: () => import('./components/GoneAssets.tsx'),
+  departments: () => import('./components/Departments.tsx'),
+  suppliers: () => import('./components/Suppliers.tsx'),
+  licenses: () => import('./components/Licences.tsx'),
+  reports: () => import('./components/Reports.tsx'),
+  roles: () => import('./components/RoleManagement.tsx'),
+  lists: () => import('./components/Lists.tsx'),
+  'audit-logs': () => import('./components/AuditLogViewer.tsx'),
+  'system-health': () => import('./components/SystemHealthDashboard.tsx')
 };
+const Home = lazy(onDemand(LOAD.home)), Account = lazy(onDemand(LOAD.account)), AttendanceModule = lazy(onDemand(LOAD.attendance)), LeaveModule = lazy(onDemand(LOAD.leaves)), Settings = lazy(onDemand(LOAD.settings)), UserManagement = lazy(onDemand(LOAD['user-mgmt']));
+type Plain = React.ComponentType<{ sub?: string }>;
+/** The screens that need nothing but the address. */
+const SCREENS = Object.fromEntries(Object.entries(LOAD).map(([id, load]) => [id, lazy(onDemand(load as () => Promise<{ default: Plain }>))])) as Record<string, Plain>;
+/** Fetch the code of a screen as soon as the pointer rests on its menu entry. */
+const prepare = (tab: string) => { LOAD[tab as keyof typeof LOAD]?.().catch(() => {}); };
 
 const NoAccess: React.FC<{ tab: string }> = ({ tab }) => (
   <EmptyState icon="fa-lock" title="You do not have access to this page" hint={`Ask your administrator if you need "${TAB_BY_ID[tab]?.label || tab}".`} action={<Button onClick={() => go('home')}>Go to Home</Button>} />
@@ -122,7 +129,7 @@ const Frame: React.FC<WorkspaceProps> = ({ session, settings, onSettings, onSess
   return (
     <div className="min-h-dvh bg-slate-50">
       <a href="#main" onClick={e => { e.preventDefault(); document.getElementById('main')?.focus(); }} className="sr-only focus:not-sr-only focus:fixed focus:z-50 focus:top-3 focus:left-3 focus:px-4 focus:py-2 focus:rounded-xl focus:bg-primary-600 focus:text-white">Skip to the page</a>
-      <Sidebar settings={settings} tab={tab} onOpen={go} badges={{ notifications: unread, purchases: low, requests: asked }} open={menuOpen} onClose={closeMenu} onWidth={setNarrow} />
+      <Sidebar settings={settings} tab={tab} onPoint={prepare} badges={{ notifications: unread, purchases: low, requests: asked }} open={menuOpen} onClose={closeMenu} onWidth={setNarrow} />
       <div className={`transition-[padding] duration-200 ${narrow ? 'lg:pl-[4.5rem]' : 'lg:pl-64'}`}>
         <Topbar session={session} unread={unread} onMenu={() => setMenuOpen(true)} onOpen={go} onSignOut={onSignOut}><Search /></Topbar>
         <main id="main" tabIndex={-1} className="outline-none p-4 sm:p-6 lg:p-8 max-w-[1500px] mx-auto">

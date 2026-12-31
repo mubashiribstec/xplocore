@@ -39,7 +39,10 @@ router.post('/payroll/:month/pay', writeLimiter, requirePerm('hr.salaries'), h(a
   const paid = [], errors = [];
   for (const employee_id of ids) {
     try { paid.push(await payOne(req, { month: req.params.month, employee_id, payment_date, payment_method, payment_ref })); }
-    catch (e) { if (!e.expose) throw e; errors.push({ employee_id, error: e.message }); }
+    catch (e) {
+      if (!e.expose) console.error(`[payroll] ${employee_id}:`, e.message);
+      errors.push({ employee_id, error: e.expose ? e.message : 'Could not be saved. Please try again.' });
+    }
   }
   res.json({ success: true, paid: paid.length, total: salaries.money(paid.reduce((t, p) => t + p.amount_paid, 0)), errors });
 }));

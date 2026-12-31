@@ -125,7 +125,7 @@ const AssetWindow: React.FC<{ id: string; onClose: () => void }> = ({ id, onClos
           <Picture item={item} onChanged={load} />
           <div className="flex-1 min-w-44">
             <p className="text-xl font-bold text-slate-800 poppins">{item.name}</p>
-            <button type="button" title="Copy the asset tag" onClick={async () => { try { await navigator.clipboard.writeText(item.id); toast.success('Copied'); } catch { toast.error('Could not copy'); } }} className="text-sm text-slate-600 hover:text-primary-700">{item.id} <i className="far fa-copy text-xs" aria-hidden="true"></i></button>
+            <button type="button" title="Copy the asset tag" onClick={async () => { try { await navigator.clipboard.writeText(item.id); toast.success('Copied'); } catch { toast.error('Could not copy'); } }} className="text-sm text-slate-600 hover:text-primary-700">{item.id} <i className="fas fa-copy text-xs" aria-hidden="true"></i></button>
             <p className="mt-1.5"><StatusBadge status={item.status} /></p>
           </div>
           <div className="flex items-center gap-2">

@@ -40,6 +40,8 @@ const errorHandler = (err, req, res, _next) => {
   if (err && err.type === 'entity.too.large') return res.status(413).json({ error: 'Request is too large' });
   if (err && err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON body' });
   if (err && err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'File is too large' });
+  // A file that is not there, for example asked for by a page that was open during an update.
+  if (err && err.statusCode === 404) return res.status(404).json({ error: 'Not found' });
   if (err && err.expose && err.status) {
     return res.status(err.status).json({ error: err.message, ...(err.extra || {}) });
   }

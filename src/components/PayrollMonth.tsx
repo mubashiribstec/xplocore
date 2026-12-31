@@ -15,7 +15,7 @@ import { confirmDialog } from './Confirm.tsx';
 import { loanName } from './Loans.tsx';
 import Modal from './Modal.tsx';
 import { IncrementForm, SalaryForm } from './SalaryForm.tsx';
-import { Button, Card, EmptyRow, Field, Menu, MonthPicker, Notice, PageActions, SearchBox, Stat, SubmitButton, TableWrap, inputCls, money } from './ui.tsx';
+import { Button, Card, EmptyRow, Field, Menu, MonthPicker, Notice, PageActions, SearchBox, Stat, SubmitButton, TableWrap, inputCls, money, usePaged } from './ui.tsx';
 
 type Key = 'bonus' | 'overtime' | 'deduction' | 'loan';
 const KEYS: Key[] = ['overtime', 'bonus', 'deduction', 'loan'];
@@ -54,7 +54,7 @@ const PayrollMonth: React.FC<{ onRefresh: () => void }> = ({ onRefresh }) => {
   const depts = Array.from(new Set(rows.map(r => r.department).filter(Boolean))).sort() as string[];
   const shown = rows.filter(r => (!show || stateOf(r) === show) && (!dept || r.department === dept) && matchesSearch(search, [r.name, r.department]));
   const payable = shown.filter(r => stateOf(r) === 'OPEN'), allOn = payable.length > 0 && payable.every(r => picked.has(r.employee_id));
-  const chosen = toPay.filter(r => picked.has(r.employee_id));
+  const chosen = toPay.filter(r => picked.has(r.employee_id)), paged = usePaged(shown);
 
   const pay = async (list: PayrollRow[]) => { await flush.current?.(); setPaying(list); };
   const undo = async (r: PayrollRow) => {
@@ -100,7 +100,7 @@ const PayrollMonth: React.FC<{ onRefresh: () => void }> = ({ onRefresh }) => {
               <th>Name</th><th>Attendance</th><th className="num">Salary</th><th className="num">Added</th><th className="num">Taken off</th><th className="num">Net pay</th><th><span className="sr-only">Actions</span></th>
             </tr></thead>
             <tbody>
-              {shown.map(r => {
+              {paged.rows.map(r => {
                 const st = stateOf(r), f = r.paid ? slipLines(r.paid) : null, a = r.attendance, on = open === r.employee_id;
                 const plus = f ? f.added - f.earned : total(r.allowances) + r.overtime + r.bonus, minus = f ? f.taken : r.pf_deduction + total(r.other_deductions) + r.deduction + r.loan;
                 const days = [a.absent && `${a.absent} absent`, a.unpaid_leave && `${a.unpaid_leave} unpaid leave`, a.late && `${a.late} late`].filter(Boolean).join(', ');
@@ -141,6 +141,7 @@ const PayrollMonth: React.FC<{ onRefresh: () => void }> = ({ onRefresh }) => {
             {shown.length > 1 && <tfoot><tr className="font-semibold text-slate-800"><td colSpan={mayPay ? 6 : 5} data-full>Total of {plural(shown.length, 'person', 'people')}</td><td className="num whitespace-nowrap">{money(sum(shown.filter(r => stateOf(r) !== 'STUCK')))}</td><td></td></tr></tfoot>}
           </table>
         </TableWrap>
+        {paged.pager}
       </Card>
 
       {paying && <PayDialog rows={paying} month={month} today={today} onClose={() => { setPaying(null); load(); }} />}

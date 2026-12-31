@@ -10,7 +10,8 @@ const readLook = (): Look => { try { return { narrow: false, closed: [], ...JSON
 interface SidebarProps {
   settings: SystemSettings;
   tab: string;
-  onOpen: (tab: string) => void;
+  /** The pointer or the keyboard has reached a menu entry. */
+  onPoint: (tab: string) => void;
   /** Small numbers next to an entry. */
   badges: Record<string, number>;
   /** Phones: the menu slides in. */
@@ -19,7 +20,7 @@ interface SidebarProps {
   onWidth: (narrow: boolean) => void;
 }
 
-const Sidebar: React.FC<SidebarProps> = ({ settings, tab, onOpen, badges, open, onClose, onWidth }) => {
+const Sidebar: React.FC<SidebarProps> = ({ settings, tab, onPoint, badges, open, onClose, onWidth }) => {
   const [look, setLook] = useState(readLook);
   useEffect(() => { localStorage.setItem(KEY, JSON.stringify(look)); onWidth(look.narrow); }, [look, onWidth]);
   useEffect(() => {
@@ -59,12 +60,12 @@ const Sidebar: React.FC<SidebarProps> = ({ settings, tab, onOpen, badges, open, 
                       const here = tab === i.id, n = badges[i.id];
                       return (
                         <li key={i.id}>
-                          <button type="button" title={narrow ? i.label : undefined} aria-label={narrow ? i.label : undefined} aria-current={here ? 'page' : undefined} onClick={() => { onOpen(i.id); onClose(); }}
+                          <a href={`#/${i.id}`} title={narrow ? i.label : undefined} aria-label={narrow ? i.label : undefined} aria-current={here ? 'page' : undefined} onClick={onClose} onPointerEnter={() => onPoint(i.id)} onFocus={() => onPoint(i.id)}
                             className={`relative w-full flex items-center gap-3 rounded-xl text-sm font-medium transition ${narrow ? 'justify-center h-11' : 'px-3 py-2.5'} ${here ? 'bg-primary-600 text-white font-semibold' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}>
                             <i className={`fas ${i.icon} w-5 text-center ${here ? '' : 'text-slate-500'}`} aria-hidden="true"></i>
                             {!narrow && <span className="flex-1 text-left truncate">{i.label}</span>}
                             {!!n && <span className={`${narrow ? 'absolute top-1 right-1 px-1.5 text-[10px]' : 'px-2 py-0.5 text-xs'} rounded-full font-bold ${here ? 'bg-[#fff] text-primary-700' : 'bg-amber-100 text-amber-800'}`}>{n > 99 ? '99+' : n}</span>}
-                          </button>
+                          </a>
                         </li>
                       );
                     })}

@@ -151,7 +151,8 @@ export const usePaged = <T,>(all: T[], pageSize = 50) => {
 };
 
 const empty = (v: unknown) => v === null || v === undefined || v === '';
-const compare = (a: unknown, b: unknown) => (typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' }));
+const byText = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare;      // made once: far faster than localeCompare in long lists
+const compare = (a: unknown, b: unknown) => (typeof a === 'number' && typeof b === 'number' ? a - b : byText(String(a), String(b)));
 /**
  * Sort a table by pressing a column title. `value` gives what a column is sorted
  * by; `th` draws the title. Empty values always come last.

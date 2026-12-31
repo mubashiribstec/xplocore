@@ -5,11 +5,18 @@ import { apiService } from '../api.ts';
 import { addDaysYmd, formatDate } from '../lib/dates.ts';
 import { labelOf } from '../lib/lists.ts';
 import { matchesSearch } from '../lib/text.ts';
-import { Button, Card, EmptyRow, IconButton, Notice, SearchBox, TableWrap, inputCls } from './ui.tsx';
+import { Button, Card, EmptyRow, IconButton, Notice, SearchBox, TableWrap, inputCls, usePaged } from './ui.tsx';
 
 type Line = { status: string; check_in: string; check_out: string };
 const CHOICES: [string, string][] = [['PRESENT', 'Present'], ['LATE', 'Late'], ['HALF-DAY', 'Half day'], ['ABSENT', 'Absent'], ['ON-LEAVE', 'On leave']];
 const timed = (s: string) => s === 'PRESENT' || s === 'LATE' || s === 'HALF-DAY';
+
+type Person = DaySheetData['rows'][number];
+/** The numbers above the list, which also filter it. */
+const GROUPS: Record<'In' | 'Late' | 'On leave' | 'Absent' | 'Not recorded', (status: string, r: Person) => boolean> = {
+  In: s => timed(s), Late: s => s === 'LATE', 'On leave': (s, r) => s === 'ON-LEAVE' || (!s && !!r.leave && !r.leave.half_day),
+  Absent: s => s === 'ABSENT', 'Not recorded': (s, r) => !s && r.working && !(r.leave && !r.leave.half_day)
+};
 
 /** One day for the whole team: see who is in, and fill in people who do not check in themselves. */
 const DaySheet: React.FC<{ today: string; /** Changes when entries were changed outside this sheet. */ stamp?: string; onSaved: () => void }> = ({ today, stamp, onSaved }) => {
@@ -18,7 +25,7 @@ const DaySheet: React.FC<{ today: string; /** Changes when entries were changed 
   const [data, setData] = useState<DaySheetData | null>(null);
   const [lines, setLines] = useState<Record<string, Line>>({});
   const [busy, setBusy] = useState(false);
-  const [dept, setDept] = useState('');
+  const [dept, setDept] = useState(''), [show, setShow] = useState<keyof typeof GROUPS | ''>('');
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const load = useCallback(async (d: string) => {
@@ -27,13 +34,16 @@ const DaySheet: React.FC<{ today: string; /** Changes when entries were changed 
       setData(r); setLines({});
     } catch (e: any) { toast.error(e.message || 'Could not load the day'); }
   }, []);
-  useEffect(() => { setErrors({}); load(date); }, [date, stamp, load]);
+  useEffect(() => { setErrors({}); setShow(''); load(date); }, [date, stamp, load]);
 
-  const rows = useMemo(() => (data?.rows || []).filter(r => (!dept || r.department === dept) && matchesSearch(search, [r.name, r.department])), [data, dept, search]);
   const depts = useMemo(() => Array.from(new Set((data?.rows || []).map(r => r.department).filter(Boolean))) as string[], [data]);
-  const saved = (r: DaySheetData['rows'][number]): Line => ({ status: r.record?.status || '', check_in: r.record?.check_in || '', check_out: r.record?.check_out || '' });
-  const lineOf = (r: DaySheetData['rows'][number]) => lines[r.employee_id] || saved(r);
-  const set = (r: DaySheetData['rows'][number], patch: Partial<Line>) => setLines(prev => {
+  const saved = (r: Person): Line => ({ status: r.record?.status || '', check_in: r.record?.check_in || '', check_out: r.record?.check_out || '' });
+  const lineOf = (r: Person) => lines[r.employee_id] || saved(r);
+  // A filter goes by what is saved, so nobody disappears while their line is being filled in. Problems come first.
+  const rows = (data?.rows || []).filter(r => (!dept || r.department === dept) && (!show || GROUPS[show](saved(r).status, r)) && matchesSearch(search, [r.name, r.department]))
+    .sort((a, b) => Number(!!errors[b.employee_id]) - Number(!!errors[a.employee_id]));
+  const paged = usePaged(rows);
+  const set = (r: Person, patch: Partial<Line>) => setLines(prev => {
     const next = { ...lineOf(r), ...patch };
     // Fill the shift times when someone is marked present, and drop them for absences.
     if (patch.status && timed(patch.status) && !next.check_in) { next.check_in = r.shift_start; if (date !== today) next.check_out = r.shift_end; }
@@ -57,11 +67,6 @@ const DaySheet: React.FC<{ today: string; /** Changes when entries were changed 
     finally { setBusy(false); }
   };
 
-  const count = (f: (s: string, r: DaySheetData['rows'][number]) => boolean) => (data?.rows || []).filter(r => f(lineOf(r).status, r)).length;
-  const summary: [string, number][] = [
-    ['In', count(s => timed(s))], ['Late', count(s => s === 'LATE')], ['On leave', count((s, r) => s === 'ON-LEAVE' || (!s && !!r.leave && !r.leave.half_day))],
-    ['Absent', count(s => s === 'ABSENT')], ['Not recorded', count((s, r) => !s && r.working && !(r.leave && !r.leave.half_day))]
-  ];
 
   return (
     <Card flush>
@@ -80,16 +85,20 @@ const DaySheet: React.FC<{ today: string; /** Changes when entries were changed 
           <Button icon="fa-save" busy={busy} disabled={!changed.length} onClick={save}>Save{changed.length ? ` (${changed.length})` : ''}</Button>
         </div>
       </div>
-      <div className="px-5 py-3 border-b border-slate-100 flex flex-wrap gap-x-6 gap-y-1 text-sm text-slate-600">
-        {summary.map(([label, n]) => <span key={label}><b className="text-slate-800">{n}</b> {label.toLowerCase()}</span>)}
-        {data?.holiday && <span className="font-semibold text-cyan-800">Holiday</span>}
+      <div className="px-4 py-2 border-b border-slate-100 flex flex-wrap items-center gap-1 text-sm text-slate-600">
+        {(Object.keys(GROUPS) as (keyof typeof GROUPS)[]).map(g => (
+          <button key={g} type="button" aria-pressed={show === g} onClick={() => setShow(show === g ? '' : g)} className={`px-2.5 py-1.5 rounded-lg ${show === g ? 'bg-primary-50 text-primary-800 ring-1 ring-primary-200' : 'hover:bg-slate-100'}`}>
+            <b className="text-slate-800">{(data?.rows || []).filter(r => GROUPS[g](lineOf(r).status, r)).length}</b> {g.toLowerCase()}
+          </button>
+        ))}
+        {data?.holiday && <span className="px-2.5 font-semibold text-cyan-800">Holiday</span>}
       </div>
       {locked > 0 && <div className="p-4 border-b border-slate-100"><Notice>{locked === rows.length ? `${formatDate(date)} is already paid` : `For ${locked} ${locked === 1 ? 'person' : 'people'} this day is already paid`}, so the attendance is locked. To change it, undo the payslip under Payroll first.</Notice></div>}
       <TableWrap label="Attendance of the day">
         <table className="data-table">
           <thead><tr><th>Name</th><th>Department</th><th>Attendance</th><th>In</th><th>Out</th></tr></thead>
           <tbody>
-            {rows.map(r => {
+            {paged.rows.map(r => {
               const l = lineOf(r);
               return (
                 <tr key={r.employee_id} className={lines[r.employee_id] ? 'bg-primary-50/40' : ''}>
@@ -107,10 +116,11 @@ const DaySheet: React.FC<{ today: string; /** Changes when entries were changed 
                 </tr>
               );
             })}
-            {data && !rows.length && <EmptyRow span={5} icon="fa-users" title="No staff for this day" />}
+            {data && !rows.length && <EmptyRow span={5} icon="fa-users" title={show || dept || search ? 'Nobody found' : 'No staff for this day'} />}
           </tbody>
         </table>
       </TableWrap>
+      {paged.pager}
     </Card>
   );
 };

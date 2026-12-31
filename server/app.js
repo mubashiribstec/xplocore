@@ -11,6 +11,20 @@ const settings = require('./settings');
 const { requestId, errorHandler, h } = require('./http');
 const { authenticate, optionalAuth, requireSafeAccount, licenseGuard } = require('./auth/middleware');
 
+/** Sends the copy that was packed at build time (vite.config.ts) when the browser can read it. */
+const packed = (dir) => {
+  const files = new Set(fs.existsSync(dir) ? fs.readdirSync(dir) : []);
+  return (req, res, next) => {
+    const name = req.path.slice(1);
+    if (files.has(`${name}.gz`)) {
+      res.vary('Accept-Encoding');
+      const [ext, encoding] = [['br', 'br'], ['gz', 'gzip']].find(([, e]) => req.acceptsEncodings(e)) || [];
+      if (ext) { res.set('Content-Encoding', encoding).type(path.extname(name)); req.url = `/${name}.${ext}`; }
+    }
+    next();
+  };
+};
+
 const buildApp = () => {
   const app = express();
   app.disable('x-powered-by');
@@ -87,7 +101,7 @@ const buildApp = () => {
 
   // Built frontend: hashed assets can be cached forever, index.html never.
   if (fs.existsSync(config.STATIC_DIR)) {
-    app.use('/assets', express.static(path.join(config.STATIC_DIR, 'assets'), { immutable: true, maxAge: '1y', fallthrough: false }));
+    app.use('/assets', packed(path.join(config.STATIC_DIR, 'assets')), express.static(path.join(config.STATIC_DIR, 'assets'), { immutable: true, maxAge: '1y', fallthrough: false }));
     app.use(express.static(config.STATIC_DIR, { index: false, maxAge: '1h' }));
     // Express 5 needs a named wildcard; the braces make it match "/" too.
     app.get('/{*splat}', (_req, res) => {

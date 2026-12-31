@@ -58,6 +58,8 @@ const validateUsername = async (conn, username, exceptId = '') => {
 };
 
 // ------------------------------------------------------------------ access rules
+/** With the data scope "own things only" these show nobody but the person, so they give nothing away. */
+const OWN_THINGS = new Set(['hr.view', 'hr.attendance', 'hr.leaves']);
 /** What an account allows beyond the actor's own access, or null when nothing. */
 const accessBeyond = async (actor, account) => {
   if (actor.isAdmin) return null;
@@ -66,7 +68,7 @@ const accessBeyond = async (actor, account) => {
   // The administrator can allow others to hand out a role that carries more than they have.
   const trusted = role.delegable && !role.perms.has('system.settings') && !role.perms.has('system.roles');
   const extra = trusted ? overridesOf(account).add : [...effectivePerms(role, account)];
-  for (const p of extra) if (!actor.perms.has(p) && !off.has(p)) return `"${LABELS[p] || p}"`;
+  for (const p of extra) if (!actor.perms.has(p) && !off.has(p) && !(role.scope === 'SELF' && OWN_THINGS.has(p))) return `"${LABELS[p] || p}"`;
   if (trusted) return null;
   if ((SCOPE_RANK[role.scope] ?? 0) > (SCOPE_RANK[actor.scope] ?? 0)) return 'a wider data scope';
   if (extra.some(p => p.startsWith('inv.')) && (SCOPE_RANK[role.assetScope] ?? 0) > (SCOPE_RANK[actor.assetScope] ?? 0)) return 'assets of other departments';
@@ -256,9 +258,10 @@ const updateAccount = async (conn, actor, id, body) => {
 
 const deleteAccount = async (conn, actor, id) => {
   if (id === actor.id) throw bad('You cannot delete your own account');
-  const cur = (await conn.query('SELECT id, role, is_active FROM users WHERE id = ? FOR UPDATE', [id]))[0];
+  const cur = (await conn.query('SELECT id, role, is_active, permission_overrides, scope_departments FROM users WHERE id = ? FOR UPDATE', [id]))[0];
   if (!cur) throw notFound('User not found');
   if (cur.role === 'ADMIN' && !actor.isAdmin) throw forbidden('Only an administrator can delete an administrator account');
+  await assertMayControl(actor, cur);
   await assertNotLastAdmin(conn, actor, cur);
   await conn.query('DELETE FROM users WHERE id = ?', [id]);
   await sessions.endAll(conn, id);
@@ -273,6 +276,6 @@ const deleteAccount = async (conn, actor, id) => {
 };
 
 module.exports = {
-  validatePassword, assertMayControl, followName, syncEmployee, syncLeavingDate, assertMayEditLinkedStaff, syncAccount,
+  validatePassword, accessBeyond, assertMayControl, followName, syncEmployee, syncLeavingDate, assertMayEditLinkedStaff, syncAccount,
   createAccount, updateAccount, deleteAccount
 };

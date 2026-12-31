@@ -10,6 +10,7 @@ import { go, useOpened } from '../lib/route.ts';
 import { failed, useLists, useStore } from '../lib/store.tsx';
 import { matchesSearch, plural, statusText } from '../lib/text.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
+import { useLatest } from '../lib/useLatest.ts';
 import { LocationInput } from './AssetForm.tsx';
 import { confirmDialog, promptDialog } from './Confirm.tsx';
 import { FormField } from './FieldControl.tsx';
@@ -69,9 +70,10 @@ type Show = 'open' | 'FOUND' | 'MISSING' | 'EXTRA';
 const Check: React.FC<{ id: string }> = ({ id }) => {
   const [c, setC] = useState<StockCheck | null>(null), [lines, setLines] = useState<StockCheckLine[] | null>(null), [show, setShow] = useState<Show>('open'), [search, setSearch] = useState('');
   const [last, setLast] = useState<{ text: string; tone: 'success' | 'warning' | 'danger' } | null>(null), [code, setCode] = useState(''), [dialog, setDialog] = useState<'camera' | 'finish' | null>(null), field = useRef<HTMLInputElement>(null);
+  const latest = useLatest();
   const load = useCallback(async () => {
-    try { const [check, list] = await Promise.all([apiService.getById<StockCheck>('stock_checks', id), apiService.getStockCheckLines(id)]); setC(check); setLines(list); if (check.status === 'CLOSED') setShow(s => (s === 'open' ? 'MISSING' : s)); } catch (e) { failed(e); go('stock-checks'); }
-  }, [id]);
+    try { const all = await latest(Promise.all([apiService.getById<StockCheck>('stock_checks', id), apiService.getStockCheckLines(id)])); if (!all) return; const [check, list] = all; setC(check); setLines(list); if (check.status === 'CLOSED') setShow(s => (s === 'open' ? 'MISSING' : s)); } catch (e) { failed(e); go('stock-checks'); }
+  }, [id, latest]);
   useEffect(() => { load(); }, [load]);
   const scan = useCallback(async (text: string) => {
     try {

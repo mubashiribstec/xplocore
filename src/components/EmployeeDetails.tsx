@@ -9,7 +9,7 @@ import { can, feature, getSession, isAdmin } from '../lib/permissions.ts';
 import { go } from '../lib/route.ts';
 import { plural } from '../lib/text.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
-import { confirmDialog } from './Confirm.tsx';
+import { confirmDialog, promptDialog } from './Confirm.tsx';
 import EmployeeDocumentsPanel from './EmployeeDocumentsPanel.tsx';
 import { LeaveBalances } from './LeaveModule.tsx';
 import { loanName } from './Loans.tsx';
@@ -63,6 +63,12 @@ const EmployeeDetails: React.FC<{ employee: Employee; linkedUser?: User; allUser
   }, [e, linkedUser]); // eslint-disable-line react-hooks/exhaustive-deps -- names come from the same directory
 
   const openLetter = async (t: LetterTemplate) => { try { setLetter(await apiService.getLetter(e.id, t.id)); } catch (err: any) { toast.error(err.message || 'Could not open the letter', { duration: 7000 }); } };
+  const write = async () => {
+    const text = await promptDialog({ title: `Message to ${e.name}`, confirmLabel: 'Send', input: { label: 'Message', long: true } });
+    if (text === null) return;
+    try { await apiService.sendMessage(linkedUser!.id, text); toast.success(`Sent to ${e.name}`); } catch (err: any) { toast.error(err.message || 'Could not send the message', { duration: 7000 }); }
+  };
+  const mayWrite = !own && !!linkedUser && linkedUser.is_active !== false && can(['hr.leaves.approve', 'hr.attendance.manage', 'hr.employees.manage', 'hr.announce']);
   const stay = async () => {
     if (!await confirmDialog({ title: `${e.name} stays?`, body: 'The last working day is removed. If the login was switched off, switch it on again under Accounts.', confirmLabel: 'Stays' })) return;
     try { await apiService.update('employees', e.id, { leaving_date: null, leaving_reason: null, is_active: true }); toast.success('Saved'); onChanged(); } catch (err: any) { toast.error(err.message, { duration: 7000 }); }
@@ -79,7 +85,8 @@ const EmployeeDetails: React.FC<{ employee: Employee; linkedUser?: User; allUser
         <div className="flex items-center gap-2">
           {onEdit && <Button size="sm" tone="secondary" icon="fa-pen" onClick={onEdit}>Edit</Button>}
           <Menu label="More" items={[
-            ...templates.map((t, i) => ({ label: t.name, icon: 'fa-envelope-open-text', onClick: () => openLetter(t), divider: i === 0 && false })),
+            { label: 'Send a message', icon: 'fa-paper-plane', onClick: write, hidden: !mayWrite },
+            ...templates.map((t, i) => ({ label: t.name, icon: 'fa-envelope-open-text', onClick: () => openLetter(t), divider: i === 0 && mayWrite })),
             { label: 'Edit the letters', icon: 'fa-gear', onClick: () => go('lists', 'letters'), hidden: !can('system.lists') },
             { label: 'Leaves the company', icon: 'fa-door-open', divider: true, onClick: () => setLeavingForm(true), hidden: !manage || left || !!leaves },
             { label: 'Stays after all', icon: 'fa-rotate-left', divider: true, onClick: stay, hidden: !manage || !(left || leaves) }

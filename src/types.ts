@@ -24,6 +24,8 @@ export interface User {
   /** Further departments whose records the person sees. */
   scope_departments?: string[];
   locked?: boolean;
+  /** What this account may do and the reader may not: an administrator looks after its sign-in. */
+  beyond?: string;
   totp_enabled?: boolean;
   last_login_at?: string | null;
   online_at?: string | null;
@@ -533,6 +535,8 @@ export interface SettingsForm {
 export interface PermissionCatalog {
   groups: { group: string; items: { key: string; label: string; hint: string; off: boolean; mine: boolean }[] }[];
   implies: Record<string, string[]>;
+  /** The roles the reader may give to others. */
+  may_give: string[];
   features: { key: string; label: string }[];
 }
 export interface DeviceSession { id: string; created_at: string; last_seen_at: string; ip: string; user_agent: string; remember: boolean; current: boolean }

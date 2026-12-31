@@ -11,6 +11,7 @@ import { go } from '../lib/route.ts';
 import { settingsNow } from '../lib/settings.ts';
 import { matchesSearch, plural } from '../lib/text.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
+import { useLatest } from '../lib/useLatest.ts';
 import { confirmDialog } from './Confirm.tsx';
 import { loanName } from './Loans.tsx';
 import Modal from './Modal.tsx';
@@ -47,10 +48,11 @@ const PayrollMonth: React.FC<{ onRefresh: () => void }> = ({ onRefresh }) => {
   const [raise, setRaise] = useState<PayrollRow | null>(null);
   const flush = useRef<(() => Promise<void>) | null>(null);           // saves what is still being typed
 
+  const latest = useLatest();
   const load = useCallback(async () => {
-    try { setData(await apiService.getPayrollPreview(month)); }
+    try { const r = await latest(apiService.getPayrollPreview(month)); if (r) setData(r); }
     catch (e: any) { toast.error(e.message || 'Could not load the payroll'); }
-  }, [month]);
+  }, [month, latest]);
   useEffect(() => { setData(null); setPicked(new Set()); setOpen(null); load(); }, [load]);
   const patch = useCallback((id: string, p: Partial<PayrollRow>) => setData(d => (d ? { ...d, rows: d.rows.map(r => (r.employee_id === id ? { ...r, ...p } : r)) } : d)), []);
 

@@ -27,8 +27,14 @@ const step = (msg) => console.log(`  • ${msg}`);
 const check = (cond, msg) => { if (!cond) { problems.push(msg); console.log(`  ✗ ${msg}`); } else console.log(`  ✓ ${msg}`); };
 const ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
 
+// Refused on purpose: a wrong password. Questions the test itself asks carry their own header.
+const PROVOKED = /^(400 POST \/users\/change-password|401 POST \/login)$/;
 const watch = (page, who) => {
   track(page);
+  page.on('response', r => {
+    const path = r.url().split('/api')[1]?.split('?')[0], said = `${r.status()} ${r.request().method()} ${path}`;
+    if (path !== undefined && r.status() >= 400 && !PROVOKED.test(said) && !r.request().headers()['x-test']) problems.push(`[${who}] refused: ${said}`);
+  });
   page.on('pageerror', e => problems.push(`[${who}] page error: ${e.message}`));
   page.on('console', m => {
     const t = m.text();
@@ -39,7 +45,7 @@ const watch = (page, who) => {
 const shot = (page, name) => page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: false });
 const api = (page, method, url, body) => page.evaluate(async ([method, url, body]) => {
   const r = await fetch(`/api${url}`, {
-    method, headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XploCore' },
+    method, headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XploCore', 'X-Test': '1' },
     body: body ? JSON.stringify(body) : undefined
   });
   return { status: r.status, body: await r.json().catch(() => null) };
@@ -376,6 +382,16 @@ try {
   await a11y(page, 'letter'); await shot(page, 'x-letter');
   await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
 
+  step('a message to one person');
+  await openTab(page, `employees/${(await api(page, 'GET', '/employees?search=Sara')).body[0].id}`);
+  await page.getByRole('dialog').getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Send a message' }).click();
+  await page.getByRole('textbox', { name: 'Message' }).fill('Please bring your badge tomorrow.');
+  await a11y(page, 'message');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await toast(page, 'Sent to Sara');
+  await page.keyboard.press('Escape');
+
   step('a raise is recorded with its first month');
   await page.getByRole('button', { name: /Actions for Sara/ }).click();
   await page.getByRole('menuitem', { name: 'Edit' }).click();
@@ -402,6 +418,9 @@ try {
 
   await openTab(page, 'dashboard');
   await shot(page, 'x-dashboard');
+  await page.locator('main').getByRole('button', { name: /^Computers/ }).first().click();
+  await page.getByLabel('Category').waitFor();
+  check(await page.getByLabel('Category').inputValue() === 'Computers', 'a bar in the overview opens the list behind it');
   await ctx.close();
   };
 

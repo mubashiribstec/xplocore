@@ -4,13 +4,13 @@ import { getSession } from '../lib/permissions.ts';
 import { Field, inputCls } from './ui.tsx';
 
 /** Password field that can be shown. */
-export const PasswordInput: React.FC<{ label: string; value: string; onChange: (v: string) => void; hint?: React.ReactNode; autoComplete?: string; required?: boolean; autoFocus?: boolean; name?: string; /** Offer to make one up. */ suggest?: boolean }> = ({ label, value, onChange, hint, autoComplete = 'current-password', required = true, autoFocus, name, suggest }) => {
+export const PasswordInput: React.FC<{ label: string; value: string; onChange: (v: string) => void; hint?: React.ReactNode; autoComplete?: string; required?: boolean; disabled?: boolean; autoFocus?: boolean; name?: string; /** Offer to make one up. */ suggest?: boolean }> = ({ label, value, onChange, hint, autoComplete = 'current-password', required = true, disabled, autoFocus, name, suggest }) => {
   const [shown, setShown] = useState(false);
   return (
     <div className="relative">
-      <Field label={label} hint={hint}><input name={name} type={shown ? 'text' : 'password'} required={required} autoFocus={autoFocus} autoComplete={autoComplete} className={`${inputCls} pr-12`} value={value} onChange={e => onChange(e.target.value)} /></Field>
+      <Field label={label} hint={hint}><input name={name} type={shown ? 'text' : 'password'} required={required} disabled={disabled} autoFocus={autoFocus} autoComplete={autoComplete} className={`${inputCls} pr-12`} value={value} onChange={e => onChange(e.target.value)} /></Field>
       <button type="button" aria-label={shown ? 'Hide password' : 'Show password'} aria-pressed={shown} onClick={() => setShown(v => !v)} className="absolute right-1 top-[1.65rem] w-10 h-10 text-slate-500 hover:text-slate-800"><i className={`fas ${shown ? 'fa-eye-slash' : 'fa-eye'}`} aria-hidden="true"></i></button>
-      {suggest && <button type="button" onClick={() => { onChange(makePassword()); setShown(true); }} className="text-xs font-semibold text-primary-700 hover:underline mt-1.5">Suggest one</button>}
+      {suggest && !disabled && <button type="button" onClick={() => { onChange(makePassword()); setShown(true); }} className="text-xs font-semibold text-primary-700 hover:underline mt-1.5">Suggest one</button>}
     </div>
   );
 };

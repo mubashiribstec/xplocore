@@ -302,6 +302,7 @@ export const Menu: React.FC<{ label: string; items: MenuItem[]; children?: React
     if (e.key === 'Escape') { e.stopPropagation(); close(); } else if (e.key === 'Tab') close(false);
     else if (e.key === 'ArrowDown') { e.preventDefault(); els[(i + 1) % els.length]?.focus(); } else if (e.key === 'ArrowUp') { e.preventDefault(); els[(i - 1 + els.length) % els.length]?.focus(); }
   };
+  if (!shown.length) return null;
   return (
     <>
       <button ref={button} type="button" aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={toggle}

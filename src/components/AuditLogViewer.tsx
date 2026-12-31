@@ -7,13 +7,14 @@ import { formatDate, formatDateTime } from '../lib/dates.ts';
 import { statusText } from '../lib/text.ts';
 import { TAB_BY_ID, mayOpen } from '../nav.ts';
 import { go } from '../lib/route.ts';
+import { useLatest } from '../lib/useLatest.ts';
 import { Button, Card, EmptyRow, Field, Pager, PageActions, SearchBox, TableWrap, inputCls } from './ui.tsx';
 
 /** What a table holds, and the screen that shows it. */
 const TABLES: Record<string, [string, string?]> = {
   users: ['Account', 'user-mgmt'], roles: ['Role', 'roles'], employees: ['Staff', 'employees'], departments: ['Department', 'departments'], attendance: ['Attendance', 'attendance'], attendance_delete_requests: ['Attendance request', 'attendance'],
-  leave_requests: ['Leave', 'leaves'], leave_balances: ['Leave days', 'leaves'], salary_history: ['Payslip', 'salaries'], salary_increments: ['Salary change', 'salaries'], loans: ['Advance or loan', 'salaries'], employee_documents: ['Document', 'employees'],
-  items: ['Asset', 'items'], kits: ['Kit', 'kits'], movements: ['Movement', 'movements'], maintenance_logs: ['Maintenance', 'maintenance'], gate_passes: ['Gate pass', 'gate_pass'], budgets: ['Budget', 'budgets'], suppliers: ['Supplier', 'suppliers'],
+  leave_requests: ['Leave', 'leaves'], leave_balances: ['Leave days', 'leaves'], salary_history: ['Payslip', 'salaries'], salary_increments: ['Salary change', 'salaries'], loans: ['Advance or loan', 'salaries'], employee_documents: ['Document', 'employees'], notifications: ['Message', 'employees'],
+  items: ['Asset', 'items'], item_documents: ['Asset paper', 'items'], kits: ['Kit', 'kits'], movements: ['Movement', 'movements'], maintenance_logs: ['Maintenance', 'maintenance'], gate_passes: ['Gate pass', 'gate_pass'], budgets: ['Budget', 'budgets'], suppliers: ['Supplier', 'suppliers'],
   licenses: ['Software licence', 'licenses'], requests: ['Request', 'home'], stock_checks: ['Stock check', 'items'], announcements: ['Announcement', 'announcements'], holidays: ['Holiday', 'lists'], shifts: ['Shift', 'lists'], lookup_options: ['List entry', 'lists'],
   custom_fields: ['Own field', 'lists'], letter_templates: ['Letter', 'lists'], salary_components: ['Allowance or deduction', 'lists'], settings: ['Settings', 'settings'], backup: ['Backup', 'settings'], system: ['System', 'system-health']
 };
@@ -58,10 +59,11 @@ const AuditLogViewer: React.FC = () => {
   const [data, setData] = useState<{ data: AuditLogEntry[]; total: number } | null>(null);
   const [people, setPeople] = useState<User[]>([]);
   useEffect(() => { apiService.getDirectory().then(setPeople).catch(() => {}); }, []);
+  const latest = useLatest();
   const load = useCallback(async () => {
-    try { setData(await apiService.getAuditLogs({ ...f, page, limit: SIZE })); }
+    try { const r = await latest(apiService.getAuditLogs({ ...f, page, limit: SIZE })); if (r) setData(r); }
     catch (e: any) { toast.error(e.message || 'Could not load the audit log', { id: 'audit' }); }
-  }, [f, page]);
+  }, [f, page, latest]);
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);     // wait until typing stops
   const set = (patch: Partial<typeof NONE>) => { setF(p => ({ ...p, ...patch })); setPage(1); };
   const filtered = Object.values(f).some(Boolean);

@@ -426,7 +426,9 @@ describeDb('notifications, documents and admin tools', () => {
     const sent = await api('post', '/notifications', 'hr').send({ recipient_id: ids.bob, message: '<b>hello</b>', sender_name: 'CEO' });
     expect(sent.status).toBe(201);
     const n = (await api('get', '/notifications', 'bob')).body[0];
-    expect(n.sender_name).toBe('Hira HR');
+    expect(n).toMatchObject({ sender_name: 'Hira HR', type: 'INFO' });
+    expect((await api('post', '/notifications', 'hr').send({ recipient_id: ids.bob, message: '  ' })).body.error).toMatch(/Write a message/);
+    expect((await api('post', '/notifications', 'hr').send({ recipient_id: 'U-999999', message: 'hi' })).body.error).toMatch(/no active login/);
     await api('post', '/notifications/read', 'sara').send({ ids: [n.id] });
     expect((await api('get', '/notifications', 'bob')).body[0].is_read).toBe(false);
   });

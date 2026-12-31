@@ -18,24 +18,28 @@ const { SAFE_USER_COLUMNS, publicBaseUrl } = require('./auth');
 const router = express.Router();
 
 /** What the role editor and the account form need to draw every permission. */
-router.get('/permissions', requirePerm(['system.roles', 'hr.users']), (req, res) => {
-  const off = switchedOff();
+router.get('/permissions', requirePerm(['system.roles', 'hr.users']), h(async (req, res) => {
+  const off = switchedOff(), roles = (await query('SELECT id FROM roles')).map(r => r.id);
+  const beyond = await Promise.all(roles.map(role => accounts.accessBeyond(req.user, { role })));
   res.json({
+    may_give: roles.filter((_, i) => !beyond[i]),
     groups: CATALOG.map(g => ({ group: g.group, items: g.items.map(([key, label, hint]) => ({ key, label, hint, off: off.has(key), mine: req.user.perms.has(key) })) })),
     implies: IMPLIES, features: Object.entries(FEATURES).map(([key, f]) => ({ key, label: f.label }))
   });
-});
+}));
 
-router.get('/users', requirePerm('hr.users'), h(async (_req, res) => {
+router.get('/users', requirePerm('hr.users'), h(async (req, res) => {
   const [rows, blocked] = await Promise.all([
     query(`SELECT ${SAFE_USER_COLUMNS}, permission_overrides, scope_departments, (SELECT MAX(last_seen_at) FROM sessions s WHERE s.user_id = users.id AND s.expires_at > UTC_TIMESTAMP()) AS online_at FROM users ORDER BY full_name`),
     query('SELECT username FROM login_attempts WHERE locked_until > UTC_TIMESTAMP()')
   ]);
   const locked = new Set(blocked.map(b => b.username));
   const iso = (v) => (v ? `${String(v).slice(0, 19).replace(' ', 'T')}Z` : null);
-  res.json(rowsOut('users', rows).map(u => ({
+  // `beyond`: what this account has and the reader has not. Its sign-in is then out of the reader's hands.
+  const beyond = await Promise.all(rows.map(u => (u.id === req.user.id ? null : accounts.accessBeyond(req.user, u))));
+  res.json(rowsOut('users', rows).map((u, i) => ({
     ...u, permission_overrides: overridesOf(u), scope_departments: jsonList(u.scope_departments), locked: locked.has(attemptKey(u.username)),
-    last_login_at: iso(u.last_login_at), online_at: iso(u.online_at)
+    last_login_at: iso(u.last_login_at), online_at: iso(u.online_at), ...(beyond[i] ? { beyond: beyond[i] } : {})
   })));
 }));
 

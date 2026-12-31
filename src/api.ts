@@ -1,4 +1,4 @@
-import { Announcement, AssetAbout, AssetRequest, AttendanceCorrection, AttendanceRecord, AttendanceSummary, AuditLogEntry, Backup, ContactDetails, CustomField, DaySheetData, Department, DeviceSession, EmployeeDocument, Holiday, AssetOverviewData, HomeData, ImportResult, InventoryItem, LeaveBalance, LeaveCalendar, LeaveRequest, Letter, LetterTemplate, LicenseSeat, Loan, LoanPayment, LookupOption, Notification, OwnAsset, PayrollPreview, PermissionCatalog, PersonBalances, ReportInfo, ReportResult, Role, SalaryHistory, SalaryOverview, SettingsForm, Shift, StockCheckLine, StaffOverviewData, SystemInfo, SystemSettings, User, SearchGroup } from './types.ts';
+import { Announcement, AssetAbout, AssetRequest, AttendanceCorrection, AttendanceRecord, AttendanceSummary, AuditLogEntry, Backup, ContactDetails, CustomField, DaySheetData, Department, DeviceSession, EmployeeDocument, AssetOverviewData, HomeData, ImportResult, InventoryItem, LeaveBalance, LeaveCalendar, LeaveRequest, Letter, LetterTemplate, LicenseSeat, Loan, LoanPayment, LookupOption, Notification, OwnAsset, PayrollPreview, PermissionCatalog, PersonBalances, ReportInfo, ReportResult, Role, SalaryHistory, SalaryOverview, SettingsForm, Shift, StockCheckLine, StaffOverviewData, SystemInfo, SystemSettings, User, SearchGroup } from './types.ts';
 import type { Session } from './lib/permissions.ts';
 import { datetimeLocal } from './lib/dates.ts';
 
@@ -199,11 +199,8 @@ export const apiService = {
   },
   getRoles(): Promise<Role[]> { return this.get('roles'); },
   getDepartments(): Promise<Department[]> { return this.get('departments'); },
-  getHolidays(): Promise<Holiday[]> { return this.get('holidays'); },
   getShifts(): Promise<Shift[]> { return this.get('shifts'); },
   getAnnouncements(): Promise<Announcement[]> { return this.get('announcements'); },
-  acknowledge(id: string) { return request('POST', `announcements/${enc(id)}/ack`, { body: {} }); },
-  getAcknowledgements(id: string): Promise<{ id: string; full_name: string; department?: string; acked_at: string | null }[]> { return this.get(`announcements/${enc(id)}/acks`); },
 
   // ------------------------------------------------------------------ home, payslips, reports
   getHome(): Promise<HomeData> { return request('GET', 'home'); },
@@ -358,7 +355,8 @@ export const apiService = {
   // ------------------------------------------------------------------ notifications / audit
   getNotifications(): Promise<Notification[]> { return this.get('notifications'); },
   async getUnreadCount(): Promise<number> { return (await request('GET', 'notifications/unread-count', { background: true })).count; },
-  createNotification(n: { recipient_id: string; message: string; type?: string }) { return request('POST', 'notifications', { body: n }); },
+  /** A message to one person; it arrives as an alert, and as e-mail when that is set up. */
+  sendMessage(recipient_id: string, message: string) { return request('POST', 'notifications', { body: { recipient_id, message } }); },
   markNotificationsAsRead(ids: number[]) { return request('POST', 'notifications/read', { body: { ids } }); },
   clearReadNotifications() { return request('POST', 'notifications/clear-read', { body: {} }); },
   getAuditLogs(filters: Record<string, unknown>): Promise<{ data: AuditLogEntry[]; total: number }> { return request('GET', `audit-logs${qs(filters)}`); }

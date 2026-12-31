@@ -56,11 +56,11 @@ const AccountForm: React.FC<{ user: User | null; lists: Lists; onSaved: () => vo
   const [password, setPassword] = useState('');
   const [salary, setSalary] = useState('');
   const [staffId, setStaffId] = useState('');
+  const closed = !!user?.beyond;
   const exceptions = f.permission_overrides.add.length + f.permission_overrides.remove.length + f.scope_departments.length;
   const [more, setMore] = useState(exceptions > 0);
 
-  /** Same rule as the server: only access I have myself, unless an administrator opened the role for others. */
-  const mayGive = (r: Role) => isAdmin() || (r.id !== 'ADMIN' && (!!r.delegable || keysOf(r).every(p => can(p))));
+  const mayGive = (r: Role) => catalog.may_give.includes(r.id);
   const role = roles.find(r => r.id === f.role), roleKeys = keysOf(role);
   const permissions = catalog.groups.flatMap(g => g.items.filter(i => isAdmin() || i.mine).map(i => ({ key: i.key, name: `${g.group}: ${i.label}` })));
   const others = users.filter(u => u.is_active !== false && u.id !== user?.id);
@@ -92,6 +92,7 @@ const AccountForm: React.FC<{ user: User | null; lists: Lists; onSaved: () => vo
   return (
     <Modal title={user ? user.full_name : 'New account'} onClose={onClose}>
       <form onSubmit={save} className="space-y-6" autoComplete="off">
+        {closed && <Notice>This account has {user!.beyond}, which you do not have. An administrator looks after its sign-in and permissions; you can change the other details.</Notice>}
         {!user && free.length > 0 && (
           <Field label="Is this person already in the staff list?" hint="Their record and history are then connected to the login">
             <select className={inputCls} value={staffId} onChange={e => linkStaff(e.target.value)}><option value="">No, add a new staff record</option>{free.map(e => <option key={e.id} value={e.id}>{e.name}{e.department ? `, ${e.department}` : ''}</option>)}</select>
@@ -99,11 +100,11 @@ const AccountForm: React.FC<{ user: User | null; lists: Lists; onSaved: () => vo
         )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
           <Field label="Full name"><input required maxLength={100} {...bind('full_name')} /></Field>
-          <Field label="E-mail"><input type="email" maxLength={150} {...bind('email')} /></Field>
-          <Field label="Username"><input required pattern="[A-Za-z0-9._\-]{3,50}" title="3 to 50 letters, digits, dot, dash or underscore" autoComplete="off" autoCapitalize="none" spellCheck={false} {...bind('username')} /></Field>
-          <PasswordInput label={user ? 'New password (empty = keep)' : 'First password'} required={!user} autoComplete="new-password" suggest value={password} onChange={setPassword} />
+          <Field label="E-mail"><input type="email" maxLength={150} disabled={closed} {...bind('email')} /></Field>
+          <Field label="Username"><input required disabled={closed} pattern="[A-Za-z0-9._\-]{3,50}" title="3 to 50 letters, digits, dot, dash or underscore" autoComplete="off" autoCapitalize="none" spellCheck={false} {...bind('username')} /></Field>
+          <PasswordInput label={user ? 'New password (empty = keep)' : 'First password'} required={!user} disabled={closed} autoComplete="new-password" suggest value={password} onChange={setPassword} />
           <Field label="Role" hint={role?.description}>
-            <select required {...bind('role')}>
+            <select required disabled={closed} {...bind('role')}>
               {!role && <option value={f.role}>{f.role}</option>}
               {roles.map(r => <option key={r.id} value={r.id} disabled={!mayGive(r) && r.id !== user?.role}>{r.label}{mayGive(r) ? '' : ' (only an administrator)'}</option>)}
             </select>
@@ -122,7 +123,7 @@ const AccountForm: React.FC<{ user: User | null; lists: Lists; onSaved: () => vo
             <div key={k} className="flex items-start gap-3"><Switch id={`acc-${k}`} checked={!!f[k]} onChange={v => setF({ ...f, [k]: v })} /><div><label htmlFor={`acc-${k}`} className="text-sm font-semibold text-slate-700">{label}</label>{hint && <p className="text-xs text-slate-500">{hint}</p>}</div></div>
           ))}
         </div>
-        {f.role !== 'ADMIN' && (
+        {f.role !== 'ADMIN' && !closed && (
           <section className="border border-slate-200 rounded-xl">
             <button type="button" aria-expanded={more} onClick={() => setMore(m => !m)} className="w-full px-4 py-3 flex items-center justify-between text-sm font-semibold text-slate-800">
               <span>Exceptions for this person{exceptions > 0 && ` (${exceptions})`}</span><i className={`fas fa-chevron-down text-xs transition-transform ${more ? 'rotate-180' : ''}`} aria-hidden="true"></i>
@@ -214,12 +215,12 @@ const UserManagement: React.FC<{ currentUser: User; sub?: string }> = ({ current
                       {u.totp_enabled && <span title="Two-step sign-in is on" className="text-emerald-700"><i className="fas fa-shield-halved" role="img" aria-label="Two-step sign-in is on"></i></span>}
                     </div></td>
                     <td className="text-right"><Menu label={`Actions for ${u.full_name}`} items={[
-                      { label: 'Edit', icon: 'fa-pen', onClick: () => setOpen({ user: u }) },
-                      { label: 'Password link', icon: 'fa-key', hidden: u.is_active === false, onClick: async () => { try { setLink(await apiService.adminResetUserPassword(u.id) as any); } catch (e: any) { toast.error(e.message); } } },
-                      { label: 'Unblock', icon: 'fa-lock-open', hidden: !u.locked, onClick: () => run(() => apiService.accountAction(u.id, 'unlock'), 'The account can sign in again') },
-                      { label: me ? 'Sign out my other devices' : 'Sign out everywhere', icon: 'fa-right-from-bracket', onClick: () => ask(u, 'sign-out', me ? 'Sign out your other devices?' : `Sign out ${u.full_name} on all devices?`, 'They can sign in again with the same password.', 'Sign out', 'Signed out') },
-                      { label: 'Turn off two-step sign-in', icon: 'fa-mobile-screen-button', hidden: !u.totp_enabled, onClick: () => ask(u, 'reset-two-factor', `Turn off two-step sign-in for ${u.full_name}?`, 'For someone who lost the phone and the recovery codes. Make sure it is really them who asks.', 'Turn off', 'Two-step sign-in is off for this account') },
-                      { label: 'Delete login', icon: 'fa-trash-alt', tone: 'danger', divider: true, hidden: me, onClick: async () => { if (await confirmDialog({ title: `Delete the login of ${u.full_name}?`, body: `${u.username} can no longer sign in. The staff record and its history are kept and marked as left.`, tone: 'danger', confirmLabel: 'Delete' })) run(() => apiService.deleteUser(u.id), 'Login deleted'); } }
+                      { label: 'Edit', icon: 'fa-pen', onClick: () => setOpen({ user: u }), hidden: u.role === 'ADMIN' && !isAdmin() },
+                      { label: 'Password link', icon: 'fa-key', hidden: u.is_active === false || !!u.beyond, onClick: async () => { try { setLink(await apiService.adminResetUserPassword(u.id) as any); } catch (e: any) { toast.error(e.message); } } },
+                      { label: 'Unblock', icon: 'fa-lock-open', hidden: !u.locked || !!u.beyond, onClick: () => run(() => apiService.accountAction(u.id, 'unlock'), 'The account can sign in again') },
+                      { label: me ? 'Sign out my other devices' : 'Sign out everywhere', icon: 'fa-right-from-bracket', hidden: !!u.beyond, onClick: () => ask(u, 'sign-out', me ? 'Sign out your other devices?' : `Sign out ${u.full_name} on all devices?`, 'They can sign in again with the same password.', 'Sign out', 'Signed out') },
+                      { label: 'Turn off two-step sign-in', icon: 'fa-mobile-screen-button', hidden: !u.totp_enabled || !!u.beyond, onClick: () => ask(u, 'reset-two-factor', `Turn off two-step sign-in for ${u.full_name}?`, 'For someone who lost the phone and the recovery codes. Make sure it is really them who asks.', 'Turn off', 'Two-step sign-in is off for this account') },
+                      { label: 'Delete login', icon: 'fa-trash-alt', tone: 'danger', divider: true, hidden: me || !!u.beyond, onClick: async () => { if (await confirmDialog({ title: `Delete the login of ${u.full_name}?`, body: `${u.username} can no longer sign in. The staff record and its history are kept and marked as left.`, tone: 'danger', confirmLabel: 'Delete' })) run(() => apiService.deleteUser(u.id), 'Login deleted'); } }
                     ]} /></td>
                   </tr>
                 );

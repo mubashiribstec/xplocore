@@ -6,6 +6,7 @@ import { addDaysYmd, formatDate } from '../lib/dates.ts';
 import { labelOf } from '../lib/lists.ts';
 import { matchesSearch } from '../lib/text.ts';
 import { mayLeave, useUnsaved } from '../lib/unsaved.ts';
+import { useLatest } from '../lib/useLatest.ts';
 import { Button, Card, EmptyRow, IconButton, Notice, SearchBox, TableWrap, inputCls, usePaged } from './ui.tsx';
 
 type Line = { status: string; check_in: string; check_out: string };
@@ -29,12 +30,13 @@ const DaySheet: React.FC<{ today: string; /** Changes when entries were changed 
   const [dept, setDept] = useState(''), [show, setShow] = useState<keyof typeof GROUPS | ''>('');
   const [errors, setErrors] = useState<Record<string, string>>({});
 
+  const latest = useLatest();
   const load = useCallback(async (d: string) => {
     try {
-      const r = await apiService.getDaySheet(d);
-      setData(r); setLines({});
+      const r = await latest(apiService.getDaySheet(d));
+      if (r) { setData(r); setLines({}); }
     } catch (e: any) { toast.error(e.message || 'Could not load the day'); }
-  }, []);
+  }, [latest]);
   useEffect(() => { setErrors({}); setShow(''); load(date); }, [date, stamp, load]);
 
   const depts = useMemo(() => Array.from(new Set((data?.rows || []).map(r => r.department).filter(Boolean))) as string[], [data]);

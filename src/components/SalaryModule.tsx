@@ -8,6 +8,7 @@ import { slipLines } from '../lib/papers.ts';
 import { can, feature, isAdmin, getSession } from '../lib/permissions.ts';
 import { go } from '../lib/route.ts';
 import { useStore } from '../lib/store.tsx';
+import { useLatest } from '../lib/useLatest.ts';
 import { confirmDialog } from './Confirm.tsx';
 import { LoansPanel } from './Loans.tsx';
 import PayrollMonth, { printSlip } from './PayrollMonth.tsx';
@@ -38,8 +39,9 @@ const PAGE = 50;
 const Payslips: React.FC = () => {
   const [list, setList] = useState<{ rows: SalaryHistory[]; total: number; page: number } | null>(null);
   const [search, setSearch] = useState('');
-  const load = useCallback((page: number) => apiService.getPaginated<SalaryHistory>('salary_history', page, PAGE, { search: search.trim() })
-    .then(r => setList({ rows: r.data, total: r.total, page })).catch(e => { toast.error(e.message || 'Could not load the payslips'); }), [search]);
+  const latest = useLatest();
+  const load = useCallback((page: number) => latest(apiService.getPaginated<SalaryHistory>('salary_history', page, PAGE, { search: search.trim() }))
+    .then(r => { if (r) setList({ rows: r.data, total: r.total, page }); }).catch(e => { toast.error(e.message || 'Could not load the payslips'); }), [search, latest]);
   useEffect(() => { const t = setTimeout(() => load(1), search ? 300 : 0); return () => clearTimeout(t); }, [load, search]);
   const own = (h: SalaryHistory) => !isAdmin() && !!h.employee_id && h.employee_id === getSession()?.user.employee_id;
   const undo = async (h: SalaryHistory) => {

@@ -320,6 +320,31 @@ d('what the last audit found', () => {
     expect((await api('get', '/me', 'mgr')).body.departments).toEqual(['IT', 'Store']);
     await send('put', `/users/${ids.mgr}`, 'admin', { scope_departments: [] }, 200);
   });
+  it('says which logins are out of reach, and keeps to it', async () => {
+    const beyond = async (who) => Object.fromEntries((await api('get', '/users', who)).body.map(u => [u.id, u.beyond]));
+    const seen = await beyond('acc');
+    expect([seen[ids.acc], seen[ids.sara]]).toEqual([undefined, undefined]);
+    expect(seen[ids.mgr]).toMatch(/^"/);                                 // the name of the first permission that is missing
+    expect(Object.values(await beyond('admin')).filter(Boolean)).toEqual([]);
+    // Attendance and leave of one's own are nothing to be careful about; those of a department are.
+    const give = async (who) => (await api('get', '/permissions', who)).body.may_give;
+    expect(await give('acc')).toEqual(expect.arrayContaining(['STAFF', 'ACCMGR']));
+    expect(await give('acc')).not.toEqual(expect.arrayContaining(['MANAGER']));
+    expect(await give('admin')).toContain('ADMIN');
+    await send('post', `/users/${ids.sara}/unlock`, 'acc', {}, 200);
+    for (const [method, url] of [['post', '/reset-link'], ['post', '/sign-out'], ['delete', '']]) expect((await api(method, `/users/${ids.mgr}${url}`, 'acc').send({})).status, method + url).toBe(403);
+    expect((await api('get', '/me', 'mgr')).status).toBe(200);
+  });
+  it('a message reaches only people the sender looks after, and its text is not logged', async () => {
+    await send('post', '/roles', 'admin', { id: 'DEPTHR', label: 'Dept HR', permissions: 'hr.view,hr.announce', scope: 'DEPARTMENT' }, 201);
+    await mkUser('lena', { username: 'lena', full_name: 'Lena Lead', role: 'DEPTHR', department: (await one('SELECT department FROM users WHERE id = ?', [ids.omar])).department });
+    await send('post', '/notifications', 'lena', { recipient_id: ids.omar, message: 'Please bring your badge' }, 201);
+    await send('post', '/notifications', 'lena', { recipient_id: ids.sara, message: 'Please bring your badge' }, 403);
+    expect((await api('get', '/notifications', 'omar')).body[0]).toMatchObject({ sender_name: 'Lena Lead', message: 'Please bring your badge' });
+    const log = (await api('get', '/audit-logs?table=notifications', 'admin')).body;
+    expect(log.map(l => l.record_id)).toEqual([ids.omar]);
+    expect(JSON.stringify(log)).not.toMatch(/badge/);
+  });
   it('answers malformed requests instead of failing', async () => {
     expect((await api('get', '/items/%E0%A4%A/about', 'admin')).status).toBe(400);
     expect((await request(app).get('/api/me').set('Cookie', 'xplocore_session=%E0%A4%A')).status).toBe(401);

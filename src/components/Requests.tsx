@@ -9,6 +9,7 @@ import { go } from '../lib/route.ts';
 import { isInStock } from '../lib/stock.ts';
 import { failed, useLists, useStore } from '../lib/store.tsx';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
+import { useLatest } from '../lib/useLatest.ts';
 import { ReturnFields, blankReturn } from './AssetActions.tsx';
 import { FormField } from './FieldControl.tsx';
 import Modal from './Modal.tsx';
@@ -69,13 +70,16 @@ const PAGE = 50;
 /** What staff asked for. `sub` is a request number from an alert. */
 const Requests: React.FC<{ sub?: string }> = ({ sub }) => {
   const [q, setQ] = useState<{ status: Show; search: string; page: number }>({ status: 'PENDING', search: '', page: 1 }), [res, setRes] = useState<{ data: AssetRequest[]; total: number } | null>(null), [counts, setCounts] = useState({ PENDING: 0, ACCEPTED: 0 }), [one, setOne] = useState<AssetRequest | null>(null);
+  const latest = useLatest();
   const load = useCallback(async () => {
     try {
-      const [list, a, b] = await Promise.all([apiService.getPaginated<AssetRequest>('requests', q.page, PAGE, { status: q.status, search: q.search }), apiService.getPaginated('requests', 1, 1, { status: 'PENDING' }), apiService.getPaginated('requests', 1, 1, { status: 'ACCEPTED' })]);
+      const all = await latest(Promise.all([apiService.getPaginated<AssetRequest>('requests', q.page, PAGE, { status: q.status, search: q.search }), apiService.getPaginated('requests', 1, 1, { status: 'PENDING' }), apiService.getPaginated('requests', 1, 1, { status: 'ACCEPTED' })]));
+      if (!all) return;
+      const [list, a, b] = all;
       setRes(list); setCounts({ PENDING: a.total, ACCEPTED: b.total });
       window.dispatchEvent(new CustomEvent('xplocore:requests-loaded', { detail: { open: a.total } }));
     } catch (e) { setRes({ data: [], total: 0 }); failed(e); }
-  }, [q]);
+  }, [q, latest]);
   useEffect(() => { const t = setTimeout(load, q.search ? 250 : 0); return () => clearTimeout(t); }, [load]); // eslint-disable-line react-hooks/exhaustive-deps -- load changes with q
   useEffect(() => {
     if (!sub) { setOne(null); return; }

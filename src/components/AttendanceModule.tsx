@@ -11,6 +11,7 @@ import { addDaysYmd, formatDate, formatTime, monthKey, monthLabel, parseDate, to
 import { matchesSearch, plural, statusText } from '../lib/text.ts';
 import { mayLeave } from '../lib/unsaved.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
+import { useLatest } from '../lib/useLatest.ts';
 import { confirmDialog } from './Confirm.tsx';
 import { CorrectionForm, CorrectionList, mayAskCorrection } from './Corrections.tsx';
 import { PersonMonth, TeamMonth } from './AttendanceMonth.tsx';
@@ -41,16 +42,19 @@ const AttendanceModule: React.FC<{ currentUser: User; settings: SystemSettings }
   const [correct, setCorrect] = useState<{ record?: AttendanceRecord } | null>(null);
   const [person, setPerson] = useState<string | null>(null);
 
+  const latest = useLatest();
   const load = useCallback(async () => {
     try {
       const [y, m] = month.split('-').map(Number);
-      const [rec, sum, req, me] = await Promise.all([
+      const all = await latest(Promise.all([
         apiService.getAttendance({ from: `${month}-01`, to: `${month}-${new Date(y, m, 0).getDate()}` }), apiService.getAttendanceSummary(month),
         apiService.getCorrections('PENDING').catch(() => []), apiService.getOwnDay().catch(() => null)
-      ]);
+      ]));
+      if (!all) return;
+      const [rec, sum, req, me] = all;
       setRecords(rec); setSummary(sum); setRequests(req); setOwn(me);
     } catch (e: any) { toast.error(e.message || 'Could not load attendance'); }
-  }, [month]);
+  }, [month, latest]);
   useEffect(() => { load(); }, [load]);
 
   const isMine = useCallback((r: { user_id?: string | null; employee_id?: string | null }) => r.user_id === currentUser.id || (!!currentUser.employee_id && r.employee_id === currentUser.employee_id), [currentUser.id, currentUser.employee_id]);

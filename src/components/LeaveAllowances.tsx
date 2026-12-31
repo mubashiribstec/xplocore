@@ -8,6 +8,7 @@ import { can, getSession, isAdmin } from '../lib/permissions.ts';
 import { go } from '../lib/route.ts';
 import { matchesSearch } from '../lib/text.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
+import { useLatest } from '../lib/useLatest.ts';
 import Modal from './Modal.tsx';
 import { Button, Card, EmptyRow, Notice, SearchBox, SubmitButton, TableWrap, inputCls, usePaged, useSorted } from './ui.tsx';
 
@@ -20,9 +21,10 @@ const LeaveAllowances: React.FC<{ onChanged: () => void }> = ({ onChanged }) => 
   const [rows, setRows] = useState<PersonBalances[] | null>(null);
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<PersonBalances | null>(null);
+  const latest = useLatest();
   const load = useCallback(async () => {
-    try { setRows(await apiService.getAllBalances(year)); } catch (e: any) { toast.error(e.message || 'Could not load the allowances'); }
-  }, [year]);
+    try { const r = await latest(apiService.getAllBalances(year)); if (r) setRows(r); } catch (e: any) { toast.error(e.message || 'Could not load the allowances'); }
+  }, [year, latest]);
   useEffect(() => { load(); }, [load]);
 
   const types = useMemo(() => Array.from(new Set((rows || []).flatMap(r => r.balances.map(b => b.leave_type)))), [rows]);

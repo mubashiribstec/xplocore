@@ -22,6 +22,8 @@ import { Button, Card, EmptyRow, Menu, PageActions, SearchBox, Stat, StatusBadge
 type Show = '' | 'stock' | 'people' | 'broken' | 'order';
 const GROUPS: Record<Show, (i: InventoryItem) => boolean> = { '': () => true, stock: i => isInStock(i), people: i => isWithPerson(i), broken: i => i.status === ItemStatus.FAULTY, order: i => i.status === ItemStatus.PURCHASED };
 const where = (i: InventoryItem) => i.assignedTo || i.location || '';
+/** Addresses the list itself answers; every other one names an asset. */
+const OF_THE_LIST = /^(new|scan|(show|category|department|location)\/.+)$/;
 const unique = (items: InventoryItem[], key: 'category' | 'department' | 'location') => Array.from(new Set(items.map(i => i[key]).filter(Boolean))).sort((a, b) => a.localeCompare(b));
 
 /** The asset register. `sub` is an asset tag from the address (an alert or a scanned label). */
@@ -107,7 +109,7 @@ const Assets: React.FC<{ sub?: string }> = ({ sub }) => {
         <p className="px-5 py-3 border-t border-slate-100 text-xs text-slate-500">{plural(rows.length, 'asset')}{prices && rows.length > 0 && `, bought for ${money(rows.reduce((s, i) => s + (Number(i.cost) || 0), 0))}`}</p>
       </Card>
 
-      {sub && !['new', 'scan'].includes(sub) && <AssetWindow key={sub} id={sub} onClose={() => go('items')} />}
+      {sub && !OF_THE_LIST.test(sub) && <AssetWindow key={sub} id={sub} onClose={() => go('items')} />}
       {dialog === 'new' && <AssetForm onClose={() => setDialog(null)} />}
       {dialog === 'scan' && <ScanDialog title="Find an asset by its label" onCode={found} onClose={() => setDialog(null)} />}
       {dialog === 'import' && <ImportDialog module="items" title="Import assets" onClose={() => setDialog(null)} onDone={() => { changed('items'); }} />}

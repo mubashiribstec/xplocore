@@ -260,15 +260,15 @@ param([switch]$Check, [switch]$Update, [switch]$Yes, [int]$Port, [string]$Domain
     Quit "The database of the earlier installation does not start. See:  docker logs $Db"
   }
   function Save-Db {
-    New-Item -ItemType Directory -Force -Path 'backups' | Out-Null
-    $file = Join-Path 'backups' "before-update-$(Get-Date -Format yyyyMMdd-HHmmss).sql.gz"
+    New-Item -ItemType Directory -Force -Path 'before-update' | Out-Null
+    $file = Join-Path 'before-update' "database-$(Get-Date -Format yyyyMMdd-HHmmss).sql.gz"
     $said = In-Db mariadb-dump --single-transaction "-u$(Val 'DB_USER')" --result-file=/tmp/xplocore.sql --databases (Val 'DB_NAME')
     if (-not (Worked)) { Say "$said"; Quit 'The backup of the database did not work, so nothing was changed.' }
     In-Db gzip -f /tmp/xplocore.sql | Out-Null
     Dock cp "${Db}:/tmp/xplocore.sql.gz" $file | Out-Null
     if (-not (Worked) -or (Get-Item $file).Length -lt 100) { Quit 'The backup of the database could not be saved, so nothing was changed.' }
     In-Db rm -f /tmp/xplocore.sql.gz | Out-Null
-    Get-ChildItem 'backups' -Filter 'before-update-*.sql.gz' | Sort-Object Name -Descending | Select-Object -Skip 5 | Remove-Item
+    Get-ChildItem 'before-update' -Filter 'database-*.sql.gz' | Sort-Object Name -Descending | Select-Object -Skip 5 | Remove-Item
     $script:Saved = Join-Path (Get-Location).ProviderPath $file
   }
 
@@ -430,8 +430,10 @@ param([switch]$Check, [switch]$Update, [switch]$Yes, [int]$Port, [string]$Domain
       }
       # When the folder changes: the backups of the old one, together with the one the program has just made there.
       if ($OldDir -and -not (Test-Same $OldDir (Get-Location).ProviderPath) -and (Test-Path -LiteralPath (Join-Path $OldDir 'backups'))) {
+        # A container copies them: where the files belong to the program's own user, nobody else may read them.
         New-Item -ItemType Directory -Force -Path 'backups' | Out-Null
-        Get-ChildItem -LiteralPath (Join-Path $OldDir 'backups') -Filter *.gz | Copy-Item -Destination 'backups'
+        Dock run --rm --network none --entrypoint sh -v "$(Join-Path $OldDir 'backups'):/from" -v "$(Join-Path (Get-Location).ProviderPath 'backups'):/to" xplocore:latest -c 'for f in /from/*.gz; do [ ! -e $f ] || cp -p $f /to/ || exit 1; done' | Out-Null
+        if (-not (Worked)) { Say "  The earlier backups stay in $(Join-Path $OldDir 'backups')" }
       }
       Save-Db
       Say "  $Saved"

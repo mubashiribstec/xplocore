@@ -3,7 +3,7 @@
 # with a new version that does not start, and over an early version.
 #   tests/install/docker.sh            install.sh, over version 1.1
 #   tests/install/docker.sh windows    install.ps1 in PowerShell 7, over the very first version
-# Needs Docker, git (with all commits) and Node. It leaves nothing behind.
+# Needs Docker, git (with all commits) and Node, no special rights. It leaves nothing behind.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 kind=${1:-linux}
@@ -16,8 +16,12 @@ clean() {
   docker volume ls -q | grep '^xplotest' | xargs -r docker volume rm > /dev/null
   docker network ls -q --filter name=xplotest | xargs -r docker network rm > /dev/null || true
 }
-leave() { local code=$?; [ $code = 0 ] || { echo "FAILED"; tail -n 60 "$T/out" 2>/dev/null; docker logs --tail 40 xplocore-app 2>&1 || true; }; clean; rm -rf "$T" 2>/dev/null || sudo rm -rf "$T"; exit $code; }
+leave() { local code=$?; [ $code = 0 ] || { echo "FAILED"; tail -n 60 "$T/out" 2>/dev/null; docker logs --tail 40 xplocore-app 2>&1 || true; }; clean; inside . 'rm -rf /x/*' || true; rm -rf "$T"; exit $code; }
 trap leave EXIT
+
+# Backups belong to the program's own user, so a container looks at them.
+inside() { docker run --rm --network none --entrypoint sh -v "$T/$1:/x" xplocore:latest -c "$2"; }
+files() { inside "$1" "ls /x | grep -c '$2'" || true; }
 
 say() { printf '\n== %s\n' "$*"; }
 is()  { [ "$2" = "$3" ] || { printf '%s: got [%s], wanted [%s]\n' "$1" "$2" "$3"; exit 1; }; echo "  ok  $1"; }
@@ -52,14 +56,15 @@ say 'A second time'
 before=$(md5sum < "$T/xplotest-new/.env"); run xplotest-new
 is 'the settings file is unchanged' "$(md5sum < "$T/xplotest-new/.env")" "$before"
 is 'the records are there' "$(kitchen)" Kitchen
-is 'a copy of the database was made' "$(find "$T/xplotest-new/backups" -name 'before-update-*.sql.gz' | wc -l | tr -d ' ')" 1
-is 'a full backup was made' "$(find "$T/xplotest-new/backups" -name 'xplocore-*-update.tar.gz' | wc -l | tr -d ' ')" 1
+is 'a copy of the database was made' "$(files xplotest-new/before-update '^database-.*gz$')" 1
+is 'a full backup was made' "$(files xplotest-new/backups '^xplocore-.*-update.tar.gz$')" 1
 
 say 'From another folder'
 copy xplotest-moved; run xplotest-moved
 is 'the records are there' "$(kitchen)" Kitchen
 is 'the program runs from the new folder' "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' xplocore-app)" "$T/xplotest-moved"
-is 'the earlier backups came along' "$(find "$T/xplotest-moved/backups" -name '*.gz' | wc -l | tr -d ' ')" "$(($(find "$T/xplotest-new/backups" -name '*.gz' | wc -l) + 1))"
+is 'two backups were made in the old folder' "$(files xplotest-new/backups '.gz$')" 2
+is 'both came along' "$(files xplotest-moved/backups '.gz$')" 2
 
 say 'A new version that does not start'
 copy xplotest-broken

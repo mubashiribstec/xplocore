@@ -298,19 +298,20 @@ open_db() {
   stop "The database of the earlier installation does not start. See:  $D logs $DB"
 }
 # When the folder changes: the backups of the old one, together with the one the program has just made there.
+# A container copies them, because they belong to the program's own user and nobody else may read them.
 bring_backups() {
-  [ -n "$OLD_DIR" ] && [ "$OLD_DIR" != "$PWD" ] && ls "$OLD_DIR"/backups/*.gz > /dev/null 2>&1 || return 0
-  mkdir -p backups; cp -p "$OLD_DIR"/backups/*.gz backups/ 2> /dev/null || say "  The earlier backups stay in $OLD_DIR/backups"
+  [ -n "$OLD_DIR" ] && [ "$OLD_DIR" != "$PWD" ] && [ -d "$OLD_DIR/backups" ] || return 0
+  mkdir -p backups
+  $D run --rm --network none --entrypoint sh -v "$OLD_DIR/backups:/from:z" -v "$PWD/backups:/to:z" xplocore:latest \
+    -c 'for f in /from/*.gz; do [ ! -e "$f" ] || cp -p "$f" /to/ || exit 1; done' > /dev/null 2>&1 || say "  The earlier backups stay in $OLD_DIR/backups"
 }
 SAVED=''
 save_db() {
-  local dir=backups
-  mkdir -p backups 2>/dev/null || true
-  [ -w backups ] || { dir=before-update; mkdir -p $dir; }
-  SAVED="$dir/before-update-$(date +%Y%m%d-%H%M%S).sql.gz"
+  mkdir -p before-update
+  SAVED="before-update/database-$(date +%Y%m%d-%H%M%S).sql.gz"
   (umask 077; dump | gzip > "$SAVED") || true
   gzip -dc "$SAVED" | tail -n 1 | grep -q 'Dump completed' || { rm -f "$SAVED"; return 1; }
-  ls -1t $dir/before-update-*.sql.gz | tail -n +6 | while read -r f; do rm -f "$f"; done
+  ls -1t before-update/database-*.sql.gz | tail -n +6 | while read -r f; do rm -f "$f"; done
 }
 
 # ------------------------------------------------------------------ start
@@ -396,7 +397,7 @@ native() {
   if [ -f server/cli.js ]; then NODE_ENV=production node server/cli.js backup update
   else
     command -v mariadb-dump > /dev/null || stop "The program mariadb-dump is needed for the backup. Install the package mariadb-client."
-    SAVED="backups/before-update-$(date +%Y%m%d-%H%M%S).sql.gz"
+    mkdir -p before-update; SAVED="before-update/database-$(date +%Y%m%d-%H%M%S).sql.gz"
     v=$(val DB_PORT .env)
     (umask 077; MYSQL_PWD=$(val DB_PASSWORD .env) mariadb-dump --single-transaction -h "$(val DB_HOST .env)" -P "${v:-3306}" -u "$(val DB_USER .env)" "$(val DB_NAME .env)" | gzip > "$SAVED")
     say "  $NATIVE/$SAVED"

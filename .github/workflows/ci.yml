@@ -128,10 +128,10 @@ jobs:
           $env:XPLOCORE_TEST = "$PWD\tests\install\env.ps1"
           .\install.ps1
           exit $LASTEXITCODE
-      # Docker on this computer can only run Windows programs, so this is as far as it gets.
+      # Docker on this computer is switched off, or can only run Windows programs, so this is as far as it gets.
       - name: A double click says clearly what is missing
         shell: cmd
         run: |
           call install.cmd -Check < nul > out.txt
           type out.txt
-          findstr /c:"Switch to Linux containers" out.txt
+          findstr /c:"Switch to Linux containers" /c:"Docker is not running" out.txt

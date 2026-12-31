@@ -93,22 +93,45 @@ jobs:
           name: screenshots
           path: /tmp/screenshots
 
-  docker:
-    name: Docker stack starts
+  install:
+    name: Installer (${{ matrix.kind }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [linux, windows]      # install.sh, and install.ps1 in PowerShell 7
     steps:
       - uses: actions/checkout@v7
-      - name: Build and start with throw-away secrets
+        with:
+          fetch-depth: 0            # earlier versions, to be brought up to date
+      - name: The settings file is written and read correctly
+        run: ${{ matrix.kind == 'linux' && 'tests/install/env.sh' || 'XPLOCORE_TEST=tests/install/env.ps1 pwsh -NoProfile -File ./install.ps1' }}
+      - name: From scratch, again, moved, broken, and over an early version
+        run: tests/install/docker.sh ${{ matrix.kind }}
+      - name: With one line, getting the program from GitHub
+        if: github.event_name == 'push' && github.repository_owner == 'mubashiribstec'
+        env:
+          BRANCH: ${{ github.ref_name }}
         run: |
-          {
-            echo "DB_ROOT_PASSWORD=$(openssl rand -hex 16)"
-            echo "DB_PASSWORD=$(openssl rand -hex 16)"
-            echo "JWT_SECRET=$(openssl rand -hex 32)"
-            echo "LICENSE_SECRET=$(openssl rand -hex 32)"
-          } > .env
-          docker compose up -d --build --wait --wait-timeout 180 || { docker compose logs; exit 1; }
-      - name: Healthy, and the pages are served
-        run: |
+          if [ ${{ matrix.kind }} = linux ]; then cat install.sh | bash -s -- --yes --branch "$BRANCH" --dir "$RUNNER_TEMP/one-line"
+          else pwsh -NoProfile -Command '& ([scriptblock]::Create((Get-Content -Raw install.ps1))) -Yes -Branch $env:BRANCH -Dir "$env:RUNNER_TEMP/one-line"'; fi
           curl -sf http://127.0.0.1:3000/health | grep '"ok"'
-          curl -sf http://127.0.0.1:3000/ | grep '<div id="root">'
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/users)" = 401
+
+  windows:
+    name: Windows PowerShell 5.1
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: The settings file is written and read correctly
+        shell: powershell
+        run: |
+          $env:XPLOCORE_TEST = "$PWD\tests\install\env.ps1"
+          .\install.ps1
+          exit $LASTEXITCODE
+      # Docker on this computer can only run Windows programs, so this is as far as it gets.
+      - name: A double click says clearly what is missing
+        shell: cmd
+        run: |
+          call install.cmd -Check < nul > out.txt
+          type out.txt
+          findstr /c:"Switch to Linux containers" out.txt

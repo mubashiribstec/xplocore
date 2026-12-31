@@ -37,6 +37,7 @@ E
 # ------------------------------------------------------------------ talking
 if [ -t 1 ]; then BOLD=$'\033[1m' DIM=$'\033[2m' RED=$'\033[31m' OFF=$'\033[0m'; else BOLD='' DIM='' RED='' OFF=''; fi
 say()  { printf '%s\n' "$*"; }
+tell() { [ -n "${XPLOCORE_AGAIN:-}" ] || say "$@"; }        # only once, not again after fetching a newer version
 step() { printf '\n%s%s%s\n' "$BOLD" "$*" "$OFF"; }
 stop() { printf '\n%sStopped.%s %s\n' "$RED$BOLD" "$OFF" "$*" >&2; exit 1; }
 ask()  {
@@ -63,7 +64,7 @@ output() { tail -n 40 "$TMP/log" >&2; }
 val() {
   [ -f "$2" ] || return 0
   sed -n "s/^[[:space:]]*$1=//p" "$2" | tail -n 1 | tr -d '\r' |
-    sed -e "/^['\"]/!s/[[:space:]]#.*\$//" -e 's/[[:space:]]*$//' -e "s/^'\(.*\)'\$/\1/" -e 's/^"\(.*\)"$/\1/'
+    sed -e "/^['\"]/!s/[[:space:]]#.*\$//" -e 's/[[:space:]]*$//' -e "s/^'\(.*\)'\$/\1/" -e '/^".*"$/{s/^"\(.*\)"$/\1/;s/\\\([\\"$]\)/\1/g;}'
 }
 # Writes KEY=VALUE into .env, in place of the line that is there.
 put() {
@@ -245,7 +246,6 @@ fill_env() {
     if [ $moved = 1 ] && [ -f "$OLD_DIR/.env" ]; then cat "$OLD_DIR/.env" > .env; else cat .env.example > .env; fi
   fi
   chmod 600 .env
-  if [ $moved = 1 ] && [ -d "${OLD_DIR:-/-}/backups" ]; then mkdir -p backups; cp -p "$OLD_DIR"/backups/*.gz backups/ 2>/dev/null || say "  The earlier backups stay in $OLD_DIR/backups"; fi
   for k in DB_NAME DB_USER DB_PASSWORD DB_ROOT_PASSWORD JWT_SECRET LICENSE_SECRET APP_PORT PUBLIC_URL TRUST_PROXY CORS_ORIGIN; do
     [ -n "$(val "$k" .env)" ] && [ $moved = 0 ] && continue
     [ -z "$OLD" ] || v=$(old "$k")
@@ -296,6 +296,11 @@ open_db() {
     sleep 2
   done
   stop "The database of the earlier installation does not start. See:  $D logs $DB"
+}
+# When the folder changes: the backups of the old one, together with the one the program has just made there.
+bring_backups() {
+  [ -n "$OLD_DIR" ] && [ "$OLD_DIR" != "$PWD" ] && ls "$OLD_DIR"/backups/*.gz > /dev/null 2>&1 || return 0
+  mkdir -p backups; cp -p "$OLD_DIR"/backups/*.gz backups/ 2> /dev/null || say "  The earlier backups stay in $OLD_DIR/backups"
 }
 SAVED=''
 save_db() {
@@ -432,11 +437,13 @@ main() {
     shift
   done
   case "$PORT" in *[!0-9]*) stop "--port must be a number" ;; esac
+  case "$DIR" in '' | /*) ;; *) DIR=$PWD/$DIR ;; esac
+  case "$FROM" in '' | /*) ;; *) FROM=$PWD/$FROM ;; esac
   TMP=$(mktemp -d); trap leave EXIT
   HERE=''
   if [ -f "${BASH_SOURCE[0]:-}" ]; then HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); is_source "$HERE" || HERE=''; fi
 
-  step "Looking for an earlier installation"
+  tell; tell "${BOLD}Looking for an earlier installation$OFF"
   find_native
   # With an installation without Docker it does not matter whether Docker works.
   if [ -z "$NATIVE" ] || docker info > /dev/null 2>&1; then
@@ -444,8 +451,8 @@ main() {
     need_docker; find_docker
   fi
   if means_native; then native; exit 0; fi
-  if [ -n "$OLD" ]; then say "Found:"; describe "$OLD"; else say "  None found."; fi
-  for c in $OTHERS; do say "Another installation, which is left alone:"; describe "$c"; done
+  if [ -n "$OLD" ]; then tell "Found:"; tell "$(describe "$OLD")"; else tell "  None found."; fi
+  for c in $OTHERS; do tell "Another installation, which is left alone:"; tell "$(describe "$c")"; done
   if [ $CHECK = 1 ]; then
     [ -n "$OLD" ] || exit 0
     [ -d "$OLD_DIR" ] && cd "$OLD_DIR"
@@ -459,15 +466,15 @@ main() {
   elif [ -z "$DIR" ]; then if [ "$(id -u)" = 0 ]; then DIR=/opt/xplocore; else DIR=$HOME/xplocore; fi; fi
 
   if [ -n "$OLD" ]; then
-    say; say "It is brought up to date${OLD_VERSION:+ from version $OLD_VERSION}. All data, files and passwords stay; a backup is made first."
-    [ "$OLD_DIR" = "$DIR" ] || say "From now on the program is in $DIR${OLD_DIR:+; the old folder $OLD_DIR is no longer used}."
-  else say; say "XploCore is installed in $DIR"; fi
+    tell; tell "It is brought up to date${OLD_VERSION:+ from version $OLD_VERSION}. All data, files and passwords stay; a backup is made first."
+    [ "$OLD_DIR" = "$DIR" ] || tell "From now on the program is in $DIR${OLD_DIR:+; the old folder $OLD_DIR is no longer used}."
+  else tell; tell "XploCore is installed in $DIR"; fi
   ask "Go on?" || exit 0
 
   if [ $UPDATE = 1 ] || [ -z "$HERE" ]; then
     newest "$DIR"
     rm -rf "$TMP"
-    exec bash "$DIR/install.sh" --yes ${PORT:+--port "$PORT"} ${DOMAIN:+--domain "$DOMAIN"} ${OLD:+--project "$OLD"} ${OLD_DIR:+--from "$OLD_DIR"}
+    XPLOCORE_AGAIN=1 exec bash "$DIR/install.sh" --yes ${PORT:+--port "$PORT"} ${DOMAIN:+--domain "$DOMAIN"} ${OLD:+--project "$OLD"} ${OLD_DIR:+--from "$OLD_DIR"}
   fi
   cd "$DIR"
 
@@ -501,6 +508,7 @@ main() {
     open_db
     if running "$OLD_APP" && $D exec "$OLD_APP" test -f server/cli.js; then $D exec "$OLD_APP" node server/cli.js backup update > /dev/null || say "  The program could not make its own backup; going on with a copy of the database."; fi
     ! running "$OLD_APP" || { $D stop "$OLD_APP" > /dev/null; STOPPED=$OLD_APP; }          # nothing may be saved between the copy and the change
+    bring_backups
     save_db || stop "The backup of the database did not work, so nothing was changed."
     say "  $PWD/$SAVED"
   fi

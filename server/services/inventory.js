@@ -176,7 +176,7 @@ const itemHooks = {
     if (!req.importing) {
       for (const k of ACTION_ONLY) delete data[k];
       if (data.status && data.status !== cur.status && !(MANUAL_STATUS.includes(data.status) && MANUAL_STATUS.includes(cur.status))) {
-        throw bad('Use Receive, Assign, Return or Sell / Scrap to change this status');
+        throw bad('The state changes when the asset is received, assigned, taken back, repaired or sold. It cannot be typed in.');
       }
     }
     if (data.serial && data.serial !== cur.serial) await assertSerialFree(conn, data.serial, cur.id);

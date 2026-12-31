@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { Department, Employee, PermissionCatalog, Role, Shift, User } from '../types.ts';
 import { apiService } from '../api.ts';
 import { can, isAdmin } from '../lib/permissions.ts';
+import { useStore } from '../lib/store.tsx';
 import { formatAgo, formatClock, todayYmd, toYmd } from '../lib/dates.ts';
 import { onlyChanges } from '../lib/changes.ts';
 import { optionsOf } from '../lib/lists.ts';
@@ -149,7 +150,8 @@ const FILTERS: [string, string, (u: User) => boolean][] = [
 const isOnline = (u: User) => !!u.online_at && Date.now() - new Date(u.online_at).getTime() < 5 * 60_000;
 
 /** Logins. Salary and probation live on the staff record and are never changed from here. */
-const UserManagement: React.FC<{ currentUser: User; onChanged?: () => void }> = ({ currentUser, onChanged }) => {
+const UserManagement: React.FC<{ currentUser: User }> = ({ currentUser }) => {
+  const { refresh } = useStore();
   const [lists, setLists] = useState<Lists | null>(null);
   const [failed, setFailed] = useState('');
   const [search, setSearch] = useState('');
@@ -178,7 +180,7 @@ const UserManagement: React.FC<{ currentUser: User; onChanged?: () => void }> = 
   if (failed && !lists) return <Notice tone="danger" action={<Button size="sm" onClick={load}>Try again</Button>}>{failed}</Notice>;
   if (!lists) return <PageSkeleton />;
 
-  const changed = async () => { await load(); onChanged?.(); };
+  const changed = async () => { await load(); refresh(['directory', 'employees', 'people']); };
   const run = async (fn: () => Promise<unknown>, done: string) => { try { await fn(); toast.success(done); await changed(); } catch (e: any) { toast.error(e.message || 'That did not work', { duration: 7000 }); } };
   const ask = async (u: User, action: 'sign-out' | 'unlock' | 'reset-two-factor', title: string, body: string, confirmLabel: string, done: string) => { if (await confirmDialog({ title, body, confirmLabel })) run(() => apiService.accountAction(u.id, action), done); };
   const nameOf = (id?: string | null) => users!.find(u => u.id === id)?.full_name;

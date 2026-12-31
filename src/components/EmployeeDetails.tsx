@@ -15,7 +15,7 @@ import { LeaveBalances } from './LeaveModule.tsx';
 import { loanName } from './Loans.tsx';
 import Modal from './Modal.tsx';
 import { SalaryForm } from './SalaryForm.tsx';
-import { Avatar, Button, Field, Menu, Notice, StatusBadge, SubmitButton, Tabs, inputCls, money } from './ui.tsx';
+import { Avatar, Button, Facts, Field, Menu, Notice, StatusBadge, SubmitButton, Tabs, inputCls, money } from './ui.tsx';
 
 type Tab = 'about' | 'assets' | 'documents' | 'leave' | 'pay';
 
@@ -29,9 +29,6 @@ const tenureText = (from?: string | null, to?: string | null) => {
   const y = Math.floor(months / 12), m = months % 12;
   return [y && plural(y, 'year'), m && plural(m, 'month')].filter(Boolean).join(', ');
 };
-const Facts: React.FC<{ rows: [string, React.ReactNode][] }> = ({ rows }) => (
-  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">{rows.map(([k, v]) => <div key={k} className="min-w-0"><dt className="text-xs text-slate-500">{k}</dt><dd className="text-sm font-medium text-slate-800 break-words whitespace-pre-line">{v || '—'}</dd></div>)}</dl>
-);
 
 const EmployeeDetails: React.FC<{ employee: Employee; linkedUser?: User; allUsers: User[]; onEdit?: () => void; onChanged: () => void }> = ({ employee: e, linkedUser, allUsers, onEdit, onChanged }) => {
   const me = getSession()?.user, own = e.user_id === me?.id || e.id === me?.employee_id, manage = can('hr.employees.manage');

@@ -29,6 +29,7 @@ interface ListDef {
   /** Splits a long list, for example by year. */
   facet?: { label: string; of: (row: any) => string; first: () => string };
 }
+const filled = (v: unknown) => v !== null && v !== undefined && v !== '';
 const slug = (s: string) => s.trim().toUpperCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 40);
 const NAME: FieldDef = { key: 'label', label: 'Name', type: 'text', required: true, max: 100 };
 const ACTIVE: FieldDef = { key: 'active', label: 'In use', type: 'bool', hint: 'Switched off: stays on old records but can no longer be chosen' };
@@ -117,8 +118,18 @@ const LISTS: ListDef[] = [
     line: r => `${r.kind === 'DEDUCTION' ? 'minus' : 'plus'} ${r.method === 'PERCENT' ? `${Number(r.amount)} % of the salary` : money(r.amount)} · ${r.applies_to === 'ALL' ? 'everyone' : 'selected people'}`, newId: () => `SC-${Date.now().toString(36).toUpperCase()}`
   },
   dropdown('PAYMENT_METHOD', 'payment-methods', 'Ways to pay', 'fa-money-check', 'Pay', 'way to pay', 'Offered when salaries are paid', { feature: 'payroll' }),
-  dropdown('ASSET_CATEGORY', 'asset-categories', 'Asset categories', 'fa-cube', 'Assets', 'category', 'Groups in the asset register, in reports and for low-stock alerts', { feature: 'assets' }),
+  dropdown('ASSET_CATEGORY', 'asset-categories', 'Asset categories', 'fa-cube', 'Assets', 'category', 'Groups in the asset register, each with its own stock reminder and loss of value', {
+    feature: 'assets',
+    fields: () => [
+      { ...NAME, wide: true },
+      { key: 'min_stock', label: 'Remind when this many or fewer are in stock', type: 'number', max: 100000, hint: 'Empty: no reminder' },
+      { key: 'depreciation', label: 'Loses value each year', type: 'number', step: 0.1, max: 100, unit: '%', hint: 'Used for new assets of this category. Empty: the number from Settings' }, ACTIVE
+    ],
+    blank: () => ({ category: 'ASSET_CATEGORY', label: '', min_stock: '', depreciation: '', active: true, color: 'slate' }),
+    line: r => [filled(r.min_stock) && `reminder at ${r.min_stock} in stock`, filled(r.depreciation) && `loses ${Number(r.depreciation)} % a year`].filter(Boolean).join(' · ')
+  }),
   dropdown('LOCATION', 'locations', 'Locations', 'fa-location-dot', 'Assets', 'location', 'Suggested as the place of an asset', { feature: 'assets' }),
+  dropdown('BUDGET_CATEGORY', 'budget-categories', 'Kinds of budget', 'fa-wallet', 'Assets', 'kind', 'Offered when a budget is added', { feature: 'purchasing' }),
   dropdown('ISSUE_TYPE', 'issue-types', 'Kinds of fault', 'fa-screwdriver-wrench', 'Assets', 'kind', 'Offered on maintenance tickets', { feature: 'maintenance' }),
   { ...ownFields('items', 'asset-fields', 'Own asset fields', 'Assets', 'Extra details you want to keep about assets'), feature: 'assets' }
 ];
@@ -219,7 +230,7 @@ const ListEditor: React.FC<{ def: ListDef }> = ({ def }) => {
   );
 };
 
-const Lists: React.FC<{ section: string }> = ({ section }) => {
+const Lists: React.FC<{ sub?: string }> = ({ sub: section }) => {
   const mine = LISTS.filter(l => can(l.permission) && feature(l.feature));
   const here = mine.find(l => l.id === section) || mine[0];
   if (!here) return null;

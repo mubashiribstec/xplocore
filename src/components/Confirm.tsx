@@ -8,7 +8,7 @@ interface Options {
   confirmLabel?: string;
   tone?: 'primary' | 'danger';
   /** Ask for text as well; the promise then resolves to the text. */
-  input?: { label: string; type?: 'text' | 'password'; /** Text that must be typed exactly. */ match?: string; placeholder?: string; optional?: boolean };
+  input?: { label: string; type?: 'text' | 'password'; /** Text that must be typed exactly. */ match?: string; placeholder?: string; optional?: boolean; /** What stands there to begin with. */ value?: string };
 }
 type Pending = Options & { resolve: (v: string | null) => void };
 
@@ -29,7 +29,7 @@ export const askRejectReason = (name: string) => promptDialog({
 export const ConfirmHost: React.FC = () => {
   const [p, setP] = useState<Pending | null>(null);
   const [text, setText] = useState('');
-  useEffect(() => { show = (next) => { setText(''); setP(prev => { prev?.resolve(null); return next; }); }; return () => { show = null; }; }, []);
+  useEffect(() => { show = (next) => { setText(next.input?.value || ''); setP(prev => { prev?.resolve(null); return next; }); }; return () => { show = null; }; }, []);
   if (!p) return null;
   const done = (v: string | null) => { p.resolve(v); setP(null); };
   const ready = !p.input || (p.input.match ? text === p.input.match : p.input.optional || text.trim().length > 0);

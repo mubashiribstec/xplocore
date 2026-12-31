@@ -1,4 +1,4 @@
-import { Announcement, AttendanceCorrection, AttendanceRecord, AttendanceSummary, AuditLogEntry, ContactDetails, CustomField, DaySheetData, Department, DeviceSession, EmployeeDocument, Holiday, HomeData, ImportResult, InventoryItem, LeaveBalance, LeaveCalendar, LeaveRequest, Letter, LetterTemplate, Loan, LoanPayment, LookupOption, Notification, PayrollPreview, PermissionCatalog, PersonBalances, PersonalBudget, ReportInfo, ReportResult, Role, SalaryHistory, SalaryOverview, SettingsForm, Shift, SystemInfo, SystemSettings, User } from './types.ts';
+import { Announcement, AssetAbout, AssetRequest, AttendanceCorrection, AttendanceRecord, AttendanceSummary, AuditLogEntry, ContactDetails, CustomField, DaySheetData, Department, DeviceSession, EmployeeDocument, Holiday, HomeData, ImportResult, InventoryItem, LeaveBalance, LeaveCalendar, LeaveRequest, Letter, LetterTemplate, LicenseSeat, Loan, LoanPayment, LookupOption, Notification, OwnAsset, PayrollPreview, PermissionCatalog, PersonBalances, ReportInfo, ReportResult, Role, SalaryHistory, SalaryOverview, SettingsForm, Shift, StockCheckLine, SystemInfo, SystemSettings, User } from './types.ts';
 import type { Session } from './lib/permissions.ts';
 import { datetimeLocal } from './lib/dates.ts';
 
@@ -25,6 +25,7 @@ const tabs = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChann
 const tellOtherTabs = () => tabs?.postMessage('session');
 export const onOtherTabSignIn = (fn: () => void) => { if (tabs) tabs.onmessage = fn; };
 
+export type AssetAction = 'edit' | 'receive' | 'assign' | 'return' | 'dispose' | 'restore' | 'serviced';
 export interface StartData { settings: SystemSettings; session: Session | null; lookups?: LookupOption[]; custom_fields?: CustomField[] }
 interface RequestOptions { body?: unknown; form?: FormData; blob?: boolean; /** Automatic refreshing, which must not keep an unattended session alive. */ background?: boolean }
 
@@ -129,6 +130,12 @@ export const apiService = {
   },
   getPaginated<T>(path: string, page = 1, limit = 50, params: Record<string, unknown> = {}): Promise<{ data: T[]; total: number; page: number; limit: number }> {
     return request('GET', `${path}${qs({ page, limit, ...params })}`);
+  },
+  /** One record of a list. */
+  async getById<T>(path: string, id: string | number): Promise<T> {
+    const rows: T[] = await request('GET', `${path}${qs({ id })}`), row = rows[0];
+    if (!row) throw new Error('This was not found. It may have been deleted, or it is outside of what you may see.');
+    return row;
   },
   /** Create a record. The server assigns the id (except for admin-keyed tables). */
   create(path: string, data: any): Promise<{ id: string; warning?: string }> { return request('POST', path, { body: data }); },
@@ -277,23 +284,40 @@ export const apiService = {
   getLetterTemplates(): Promise<LetterTemplate[]> { return this.get('letter_templates'); },
   getLetter(employeeId: string, templateId: string): Promise<Letter> { return request('GET', `employees/${enc(employeeId)}/letters/${enc(templateId)}`); },
 
-  // ------------------------------------------------------------------ inventory
-  getBudgets(): Promise<PersonalBudget[]> { return this.get('budgets'); },
-  receiveItem(id: string, body: { location?: string; serial?: string } = {}) { return request('POST', `items/${enc(id)}/receive`, { body }); },
+  // ------------------------------------------------------------------ assets
+  getAsset(id: string): Promise<AssetAbout> { return request('GET', `items/${enc(id)}/about`); },
+  /** receive, assign, return, dispose, restore or serviced: one asset, or many in one go (then all or none). */
+  assetAction(action: AssetAction, ids: string[], body: Record<string, unknown> = {}): Promise<{ count?: number }> {
+    if (ids.length === 1 && action !== 'edit') return request('POST', `items/${enc(ids[0])}/${action}`, { body });
+    return request('POST', 'items/bulk', { body: { action, ids, data: body } });
+  },
   createItems(item: Partial<InventoryItem>, quantity: number, serials: string[]): Promise<{ ids: string[]; warning?: string }> {
     return request('POST', 'items/batch', { body: { item, quantity, serials } });
   },
-  assignItem(id: string, body: { employee_id?: string; assignedTo?: string; department?: string; location?: string; note?: string }) {
-    return request('POST', `items/${enc(id)}/assign`, { body });
-  },
-  returnItem(id: string, body: { status?: 'AVAILABLE' | 'BACKUP' | 'FAULTY'; note?: string } = {}) { return request('POST', `items/${enc(id)}/return`, { body }); },
-  disposeItem(id: string, body: { mode?: 'SOLD' | 'SCRAPPED'; salePrice?: number; buyerName?: string; buyerContact?: string; saleDate?: string; note?: string }) {
-    return request('POST', `items/${enc(id)}/dispose`, { body });
-  },
   closeGatePass(id: string) { return request('POST', `gate_passes/${enc(id)}/close`, { body: {} }); },
-  itemImageUrl(itemId: string, bust?: string | number) {
-    return `${API_BASE}/items/${enc(itemId)}/image${bust ? `?v=${enc(String(bust))}` : ''}`;
+  getMyAssets(): Promise<{ assets: OwnAsset[]; requests: AssetRequest[] }> { return request('GET', 'my/assets'); },
+  /** "Yes, I have it." */
+  confirmAsset(id: string) { return request('POST', `my/assets/${enc(id)}/confirm`, { body: {} }); },
+  askAssetTeam(b: { kind: AssetRequest['kind']; category?: string; item_id?: string; item_name?: string; details?: string; urgency?: 'HIGH' }): Promise<{ id: string }> { return request('POST', 'requests', { body: b }); },
+  decideRequest(id: string, b: { action: 'reject' | 'accept' | 'done' | 'assign' | 'repair' | 'return' | 'lost'; note?: string; [k: string]: unknown }) { return request('POST', `requests/${enc(id)}/decision`, { body: b }); },
+  cancelRequest(id: string) { return request('POST', `requests/${enc(id)}/cancel`, { body: {} }); },
+  startStockCheck(b: { title?: string; department?: string; location?: string; category?: string; note?: string }): Promise<{ id: string; lines: number }> { return request('POST', 'stock_checks', { body: b }); },
+  getStockCheckLines(id: string): Promise<StockCheckLine[]> { return request('GET', `stock_checks/${enc(id)}/lines`); },
+  /** `code` is an asset tag, a serial number or the address in a printed label. */
+  scanStock(id: string, code: string): Promise<{ item_id: string; item_name: string; result: 'FOUND' | 'EXTRA'; again: boolean; was: string }> { return request('POST', `stock_checks/${enc(id)}/scan`, { body: { code } }); },
+  markStock(id: string, itemId: string, b: { result?: 'FOUND' | 'MISSING' | null; note?: string }) { return request('PUT', `stock_checks/${enc(id)}/lines/${enc(itemId)}`, { body: b }); },
+  closeStockCheck(id: string, b: { write_off?: boolean; restore?: boolean; move?: boolean; note?: string }): Promise<{ missing: number; lost: number; found_again: number; moved: number }> { return request('POST', `stock_checks/${enc(id)}/close`, { body: b }); },
+  getSeats(licenseId: string | number): Promise<LicenseSeat[]> { return request('GET', `licenses/${enc(String(licenseId))}/seats`); },
+  addSeat(licenseId: string | number, b: { employee_id?: string; person_name?: string; note?: string }) { return request('POST', `licenses/${enc(String(licenseId))}/seats`, { body: b }); },
+  removeSeat(seatId: string) { return this.del('license-seats', seatId); },
+  uploadItemDocument(itemId: string, file: File, title: string) {
+    const form = new FormData();
+    if (title) form.append('title', title);
+    form.append('file', file);
+    return request('POST', `items/${enc(itemId)}/documents`, { form });
   },
+  async downloadItemDocument(d: { id: string; original_filename: string }) { saveBlob(await request<Blob>('GET', `item-documents/${enc(d.id)}`, { blob: true }), d.original_filename); },
+  deleteItemDocument(id: string) { return this.del('item-documents', id); },
   fetchItemImage(itemId: string, bust?: string | number): Promise<Blob> {
     return request<Blob>('GET', `items/${enc(itemId)}/image${bust ? `?v=${enc(String(bust))}` : ''}`, { blob: true });
   },

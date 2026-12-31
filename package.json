@@ -29,6 +29,7 @@
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.4",
     "helmet": "^9.0.0",
+    "jsqr": "^1.4.0",
     "mariadb": "^3.5.5",
     "multer": "^2.5.0",
     "nodemailer": "^11.4.1",

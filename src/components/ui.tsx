@@ -104,14 +104,30 @@ export const TableWrap: React.FC<{ stack?: boolean; className?: string; label?: 
   useLayoutEffect(() => {
     const table = ref.current?.querySelector('table');
     if (!stack || !table) return;
-    const heads = Array.from(table.querySelectorAll('thead th'), th => th.textContent?.trim() || '');
+    const heads = Array.from(table.querySelectorAll('thead th'), th => (th.querySelector('input') ? '' : th.textContent?.trim() || '')), first = heads.findIndex(Boolean);
+    const mark = (td: Element, name: string, on: boolean) => { if (td.hasAttribute(name) !== on) td.toggleAttribute(name, on); };
     table.querySelectorAll('tbody tr').forEach(tr => Array.from(tr.children).forEach((td, i) => {
-      if ((td as HTMLTableCellElement).colSpan > 1) td.setAttribute('data-full', '');           // messages that span the table
-      else if (!td.hasAttribute('data-full') && td.getAttribute('data-label') !== (heads[i] || '')) td.setAttribute('data-label', heads[i] || '');
+      if ((td as HTMLTableCellElement).colSpan > 1) { td.setAttribute('data-full', ''); return; }           // messages that span the table
+      if (td.hasAttribute('data-full')) return;
+      if (td.getAttribute('data-label') !== (heads[i] || '')) td.setAttribute('data-label', heads[i] || '');
+      mark(td, 'data-title', i === first); mark(td, 'data-pick', i < first && !!td.querySelector('input[type=checkbox]')); mark(td, 'data-actions', heads[i] === 'Actions'); mark(td, 'data-none', i !== first && td.textContent === '—');
     }));
   });
   return <div ref={ref} className={`table-wrap ${stack ? 'table-stack' : ''} ${className}`} tabIndex={0} role="region" aria-label={label}>{children}</div>;
 };
+
+/** Name and value of several details side by side. Empty ones are shown as a dash. */
+export const Facts: React.FC<{ rows: [string, React.ReactNode][] }> = ({ rows }) => (
+  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">{rows.map(([k, v]) => <div key={k} className="min-w-0"><dt className="text-xs text-slate-500">{k}</dt><dd className="text-sm font-medium text-slate-800 break-words whitespace-pre-line">{v || '—'}</dd></div>)}</dl>
+);
+/** A line in a list: what it is, a detail below it, and buttons. */
+export const Row: React.FC<{ title: React.ReactNode; sub?: React.ReactNode; children?: React.ReactNode }> = ({ title, sub, children }) => (
+  <li className="py-3 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-3">
+    <div className="min-w-0"><p className="text-sm font-semibold text-slate-800">{title}</p>{sub && <p className="text-xs text-slate-500 mt-0.5">{sub}</p>}</div>
+    {children && <div className="flex gap-2 shrink-0">{children}</div>}
+  </li>
+);
+export const RowList: React.FC<{ children: React.ReactNode }> = ({ children }) => <ul className="divide-y divide-slate-100">{children}</ul>;
 
 export const Pager: React.FC<{ page: number; pageSize: number; total: number; onPage: (p: number) => void }> = ({ page, pageSize, total, onPage }) => {
   const pages = Math.max(1, Math.ceil(total / pageSize));
@@ -211,7 +227,7 @@ export const DaysPicker: React.FC<{ value: string; onChange: (csv: string) => vo
   );
 };
 
-export const money = (n: unknown, symbol = settingsNow().currency_symbol || 'Rs.') => `${symbol} ${(Number(n) || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+export const money = (n: unknown, symbol = settingsNow().currency_symbol || 'Rs.') => `${Number(n) < 0 ? '−' : ''}${symbol} ${Math.abs(Number(n) || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 
 /** On / off. The label next to it must be tied to `id`. */
 export const Switch: React.FC<{ checked: boolean; onChange: (v: boolean) => void; id?: string; label?: string; disabled?: boolean }> = ({ checked, onChange, id, label, disabled }) => (
@@ -315,8 +331,10 @@ const STATUS_TONE: Record<string, string> = {
   BLOCKED: R, OFF: S, OPEN: R, PENDING: A, FIXED: G, CLOSED: S, APPROVED: G, REJECTED: R, CANCELLED: S,
   PRESENT: G, LATE: A, 'HALF-DAY': V, ABSENT: R, 'ON-LEAVE': B, ACTIVE: G, DISABLED: S, INACTIVE: S,
   RECEIVED: G, RETURNED: G, REPAIRED: G, ADDED: G, ORDERED: S, 'GATE-OUT': A, 'GATE-IN': G, 'RETURNED-FAULTY': R,
-  'OVER BUDGET': R, 'NEAR LIMIT': A, 'ON TRACK': G, OUT: A, IN: G, PAID: G, 'WRITTEN-OFF': S, WRITTEN_OFF: S, DONE: G, LOST: R
+  ACCEPTED: B, 'HANDED-OVER': B, CONFIRMED: G, CHECKED: G, FOUND: G, RESTORED: P, MISSING: R, EXTRA: V,
+  OUT: A, IN: G, PAID: G, 'WRITTEN-OFF': S, WRITTEN_OFF: S, DONE: G, LOST: R
 };
-export const StatusBadge: React.FC<{ status?: string | null }> = ({ status }) => (
-  <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border whitespace-nowrap ${STATUS_TONE[String(status)] || S}`}>{statusText(status)}</span>
+/** `label` replaces the usual words, `tone` borrows the colour of another status. */
+export const StatusBadge: React.FC<{ status?: string | null; label?: string; tone?: string }> = ({ status, label, tone }) => (
+  <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border whitespace-nowrap ${STATUS_TONE[tone || String(status)] || S}`}>{label || statusText(status)}</span>
 );

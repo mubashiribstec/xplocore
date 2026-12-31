@@ -1,4 +1,7 @@
-const NAMED: Record<string, string> = { PURCHASED: 'On order', AVAILABLE: 'In stock', id: 'ID', IT: 'IT', HR: 'HR' };
+const NAMED: Record<string, string> = {
+  PURCHASED: 'On order', AVAILABLE: 'In stock', BACKUP: 'Spare', FAULTY: 'Out of order', 'RETURNED-FAULTY': 'Returned damaged', 'STATUS-CHANGE': 'Status changed',
+  CHECKED: 'Checked, no repair', 'GATE-OUT': 'Taken out', 'GATE-IN': 'Brought back', id: 'ID', IT: 'IT', HR: 'HR'
+};
 /** Turn a stored code such as IN_USE into "In use". */
 export const statusText = (s: unknown): string => {
   const t = String(s ?? '').trim();

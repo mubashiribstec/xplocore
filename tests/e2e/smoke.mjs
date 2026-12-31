@@ -145,6 +145,24 @@ try {
   const month = new Date().toISOString().slice(0, 7);
   const paid = await api(page, 'POST', '/salary_history', { employee_id: staff.body.employee_id, month });
   check(paid.status === 201, 'salary paid');
+  // Assets of every kind, so that no screen is tested empty.
+  const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  const made = async (url, body, method = 'POST') => { const r = await api(page, method, url, body); if (r.status >= 300) problems.push(`sample data ${url}: ${r.status} ${r.body?.error || ''}`); return r.body; };
+  const laptops = (await made('/lookup_options?category=ASSET_CATEGORY', undefined, 'GET')).find(c => c.value === 'Computers');
+  await made(`/lookup_options/${laptops.id}`, { min_stock: 6 }, 'PUT');
+  await made('/suppliers', { name: 'TechHub', contact_person: 'Bilal Ahmed', phone: '+92 300 1234567', email: 'sales@techhub.example', rating: 4 });
+  const notebooks = (await made('/items/batch', { item: { name: 'Latitude 5540', model: 'Dell', category: 'Computers', cost: 210000, supplier: 'TechHub', purchaseDate: day(-200), warranty: day(20), location: 'Store', budget_id: budget.body.id, service_months: 12, next_maintenance: day(9) }, quantity: 4, serials: ['LAT-0001', 'LAT-0002', 'LAT-0003', 'LAT-0004'] })).ids;
+  await made(`/items/${notebooks[0]}/assign`, { employee_id: staff.body.employee_id });
+  await made('/items/batch', { item: { name: 'Monitor 24"', category: 'Peripherals', status: 'PURCHASED', cost: 38000, supplier: 'TechHub', purchaseDate: day(-3), budget_id: budget.body.id }, quantity: 3 });
+  const kit = (await made('/items', { name: 'Welcome kit', category: 'Kit', status: 'AVAILABLE', cost: 0, is_kit: true })).id;
+  await made(`/items/${notebooks[1]}`, { kit_parent_id: kit }, 'PUT');
+  await made('/maintenance_logs', { itemId: notebooks[2], issueType: 'Hardware', description: 'Does not start', status: 'OPEN', vendor: 'FixIt', due_on: day(-2), startDate: day(-9) });
+  await made('/gate_passes', { itemId: notebooks[3], type: 'OUT', personName: 'Bilal Ahmed', date: day(-6), time: '10:00', expectedReturn: day(-1), reason: 'Demo at a customer' });
+  const licence = (await made('/licenses', { softwareName: 'Design Suite', keyString: 'AAAA-BBBB-CCCC', seatsTotal: 5, expiryDate: day(12), supplier: 'TechHub', cost: 90000 })).id;
+  await made(`/licenses/${licence}/seats`, { employee_id: staff.body.employee_id });
+  const old = (await made('/items', { name: 'Old printer', category: 'Peripherals', cost: 30000, purchaseDate: day(-900) })).id;
+  await made(`/items/${old}/dispose`, { mode: 'SOLD', salePrice: 4000, buyerName: 'Corner shop' });
+  check(!problems.some(p => p.startsWith('sample data')), 'assets, orders, repairs, licences and a sale recorded');
   await page.reload();
   await page.getByText(HOME).waitFor();
   const cookies = await ctx.cookies();
@@ -158,8 +176,8 @@ try {
   };
   await ctx.close();
 
-  const tabs = ['home', 'my-payslips', 'reports', 'announcements', 'employees', 'org-chart', 'attendance', 'notifications', 'leaves', 'salaries', 'dashboard', 'items', 'kits',
-    'purchases', 'reorder', 'budgets', 'gate_pass', 'movements', 'maintenance', 'sales', 'departments', 'suppliers', 'licenses',
+  const tabs = ['home', 'my-assets', 'my-payslips', 'reports', 'announcements', 'employees', 'org-chart', 'attendance', 'notifications', 'leaves', 'salaries', 'dashboard', 'items', 'kits',
+    'purchases', 'purchases/reorder', 'requests', 'stock-checks', 'budgets', 'gate_pass', 'movements', 'maintenance', 'sales', 'departments', 'suppliers', 'licenses',
     'user-mgmt', 'roles', 'lists', 'audit-logs', 'system-health', 'settings', 'account'];
   // ------------------------------------------------------------ every screen, on two pages at once
   const screensPart = async () => {
@@ -170,7 +188,7 @@ try {
     await openTab(page, t);
     const broken = await page.getByText('Something went wrong on this screen').count();
     const denied = await page.getByText('You do not have access to this page').count();
-    await a11y(page, t); await noOverflow(page, t); await shot(page, `d-${t}`);
+    await a11y(page, t); await noOverflow(page, t); await shot(page, `d-${t.replace('/', '-')}`);
     if (broken || denied) problems.push(`screen "${t}" ${broken ? 'crashed' : 'was denied to the administrator'}`);
   }
   await page.context().close();
@@ -183,31 +201,76 @@ try {
   const page = await adminPage('work'), ctx = page.context();
   step('add an asset, assign it, return it');
   await openTab(page, 'items');
-  await page.getByRole('button', { name: /New asset/i }).click();
-  await page.getByText('Direct Stock Entry').click();
+  await page.getByRole('button', { name: 'New asset' }).click();
   await page.getByPlaceholder('e.g. ThinkPad T14').fill('<img src=x onerror=alert(1)> Laptop');
+  await a11y(page, 'asset form'); await shot(page, 'x-asset-form');
   await page.getByRole('button', { name: 'Add to stock' }).click();
-  await toast(page, 'Saved');
-  await page.getByTitle('Assign').first().click();
-  await page.getByRole('dialog').locator('select').nth(1).selectOption({ index: 1 });
+  await toast(page, 'Asset added');
+  const row = page.getByRole('row', { name: /onerror/ });
+  await row.getByRole('button', { name: 'Assign' }).click();
+  await page.getByRole('dialog').getByRole('combobox').first().fill('sar');
+  await page.getByRole('option', { name: /Khan/ }).click();
+  await a11y(page, 'assign'); await shot(page, 'x-assign');
   await page.getByRole('button', { name: 'Assign asset' }).click();
   await page.getByText('Print the handover form?').waitFor();
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
-  check(await page.getByText('Assigned', { exact: true }).count() > 0, 'asset shows as assigned');
+  await settled(page);
+  check(await row.getByText('Assigned', { exact: true }).count() > 0, 'asset shows as assigned');
   await shot(page, 'x-asset-register');
-  await page.getByTitle('Return to stock').first().click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Return' }).click();
+  await row.getByRole('button', { name: 'Take back' }).click();
+  await a11y(page, 'take back'); await shot(page, 'x-take-back');
+  await page.getByRole('dialog').getByRole('button', { name: 'Take back' }).click();
   await toast(page, 'Returned to stock');
 
   step('print label is safe');
-  await page.getByTitle('View Details').first().click();
-  const [popup] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('button', { name: /label/i }).first().click()]);
+  await row.getByRole('button', { name: /onerror/ }).first().click();
+  await page.getByRole('dialog').getByText('Bought on').waitFor();
+  await a11y(page, 'asset window'); await shot(page, 'x-asset-window');
+  await page.getByRole('dialog').getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Print label' }).click();
+  await a11y(page, 'labels'); await shot(page, 'x-labels');
+  const [popup] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('dialog').last().getByRole('button', { name: 'Print', exact: true }).click()]);
   await popup.waitForLoadState();
   const labelHtml = await popup.content();
   check(!/<script/i.test(labelHtml) && !/<img src="?x/i.test(labelHtml) && labelHtml.includes('&lt;img'), 'label print window escapes the asset name and has no script');
   check(/src="data:image\/png/.test(labelHtml), 'QR code is generated locally');
   await popup.close();
-  await page.keyboard.press('Escape');
+  await openTab(page, 'items');
+
+  step('a delivery that is not complete');
+  await openTab(page, 'purchases');
+  await page.getByRole('row', { name: /Monitor 24/ }).getByRole('button', { name: 'It arrived' }).click();
+  await page.getByRole('dialog').getByRole('checkbox').first().uncheck();
+  await page.getByRole('dialog').getByLabel(/^Serial number of/).nth(1).fill('MON-7781');
+  await a11y(page, 'delivery'); await shot(page, 'x-delivery');
+  await page.getByRole('button', { name: 'Receive 2 into stock' }).click();
+  await toast(page, '2 assets received');
+  await settled(page);
+  const monitors = (await api(page, 'GET', '/items?search=Monitor')).body;
+  check(monitors.filter(m => m.status === 'PURCHASED').length === 1 && monitors.some(m => m.serial === 'MON-7781' && m.status === 'AVAILABLE'), 'two monitors are in stock, one stays on order');
+
+  step('many assets are changed at once');
+  await openTab(page, 'items');
+  await page.getByRole('row', { name: /MON-7781/ }).getByRole('checkbox').check();
+  await page.getByRole('row', { name: /LAT-0001/ }).getByRole('checkbox').check();
+  await settled(page); await a11y(page, 'selection'); await shot(page, 'x-selection');
+
+  step('a stock check: scan, tick off, finish');
+  await openTab(page, 'stock-checks');
+  await page.getByRole('button', { name: 'Start a stock check' }).click();
+  await a11y(page, 'start stock check'); await shot(page, 'x-stock-check-start');
+  await page.getByRole('button', { name: 'Make the list' }).click();
+  await page.getByLabel('Scan or type an asset tag or serial number').fill('lat-0001'); await page.keyboard.press('Enter');
+  await page.getByText('Latitude 5540 found').waitFor();
+  await page.getByRole('row').getByRole('button', { name: 'Found' }).first().click();
+  await settled(page); await a11y(page, 'stock check'); await shot(page, 'x-stock-check');
+  await page.getByRole('button', { name: 'Finish' }).click();
+  await a11y(page, 'finish stock check'); await shot(page, 'x-stock-check-finish');
+  await page.getByRole('dialog').getByRole('button', { name: 'Finish' }).click();
+  await toast(page, 'Stock check finished');
+  await settled(page);
+  check(/Missing \((?!0)\d+\)/.test(await page.locator('main').innerText()), 'what was not found is listed as missing');
+  await shot(page, 'x-stock-check-done');
 
   step('attendance');
   await openTab(page, 'attendance');
@@ -360,7 +423,7 @@ try {
   await a11y(sp, 'staff home');
   await shot(sp, 'x-staff-home');
   const menu = await sp.getByRole('navigation', { name: 'Main menu' }).innerText();
-  check(!/Asset register|Payroll|Accounts|Audit log|Settings/.test(menu), 'staff menu hides inventory, payroll, accounts and system screens');
+  check(!/Asset register|Staff requests|Payroll|Accounts|Audit log|Settings/.test(menu), 'staff menu hides inventory, payroll, accounts and system screens');
   check(/Attendance/.test(menu) && /Leave/.test(menu), 'staff menu shows attendance and leave');
   await openTab(sp, 'items');
   check(await sp.getByText('You do not have access to this page').count() === 1, 'a staff member cannot open the asset register by URL');
@@ -370,6 +433,41 @@ try {
   }
   check(!problems.some(p => p.startsWith('staff GET')), 'the API refuses staff access to accounts, payroll, assets, audit log and backup');
   check(await sp.evaluate(() => document.body.innerHTML.includes('Sara &lt;b&gt;Khan')), 'a name containing HTML is shown as text');
+
+  step('report a broken asset and ask for something');
+  await openTab(sp, 'my-assets');
+  await a11y(sp, 'my assets');
+  await sp.getByRole('button', { name: /Actions for Latitude/ }).click();
+  await sp.getByRole('menuitem', { name: 'Report a problem' }).click();
+  await sp.getByLabel('What is wrong?').fill('The screen flickers');
+  await a11y(sp, 'report a problem'); await shot(sp, 'x-staff-problem');
+  await sp.getByRole('button', { name: 'Send' }).click();
+  await toast(sp, 'You are told as soon as something happens');
+  await sp.getByRole('button', { name: 'I need something' }).click();
+  await sp.getByLabel('What do you need?').selectOption({ label: 'Peripherals' });
+  await shot(sp, 'x-staff-ask');
+  await sp.getByRole('button', { name: 'Send' }).click();
+  await sp.getByText('I need Peripherals').waitFor();
+  await settled(sp); await shot(sp, 'x-staff-assets');
+
+  step('the asset team handles both');
+  const team = await adminPage('asset team');
+  await openTab(team, 'requests');
+  await a11y(team, 'requests'); await shot(team, 'x-requests');
+  await team.getByRole('row', { name: /Problem with/ }).getByRole('button', { name: 'Handle' }).click();
+  await team.getByLabel('What do you do?').waitFor();
+  await a11y(team, 'handle a request'); await shot(team, 'x-request');
+  await team.getByRole('dialog').getByRole('button', { name: 'Open a repair ticket' }).click();
+  await toast(team, 'The person was told');
+  await team.getByRole('row', { name: /Needs Peripherals/ }).getByRole('button', { name: 'Handle' }).click();
+  await team.getByLabel('What do you do?').selectOption({ label: 'Decline' });
+  await team.getByLabel('Why?').fill('New ones arrive next month');
+  await team.getByRole('dialog').getByRole('button', { name: 'Decline' }).click();
+  await settled(team);
+  check((await api(team, 'GET', '/maintenance_logs')).body.some(t => /flickers/.test(t.description)), 'the problem became a repair ticket');
+  await team.context().close();
+  await sp.reload(); await openTab(sp, 'my-assets');
+  check(await sp.getByText('New ones arrive next month').count() === 1, 'the person sees the answer');
 
   step('an alert opens the page it is about');
   await openTab(sp, 'notifications');
@@ -434,7 +532,7 @@ try {
   await mp.getByRole('button', { name: 'Open menu' }).waitFor({ timeout: 10000 });
   await mp.getByText(HOME).waitFor();
   await mp.getByRole('button', { name: 'Open menu' }).click(); await settled(mp); await shot(mp, 'm-menu'); await mp.keyboard.press('Escape');
-  for (const t of tabs) { await openTab(mp, t); await noOverflow(mp, `phone ${t}`); await shot(mp, `m-${t}`); }
+  for (const t of tabs) { await openTab(mp, t); await noOverflow(mp, `phone ${t}`); await shot(mp, `m-${t.replace('/', '-')}`); }
   check(!problems.some(p => p.includes('phone ')), 'every screen fits on a phone');
   await mctx.close();
   };

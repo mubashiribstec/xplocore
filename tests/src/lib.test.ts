@@ -5,7 +5,8 @@ import { escapeHtml, html, raw } from '../../src/lib/html.ts';
 import { can, feature, setSession, seesOthers, Session } from '../../src/lib/permissions.ts';
 import { switchOff, switchOn } from '../../src/lib/access.ts';
 import { stockByCategory, lowStock, isActiveAsset } from '../../src/lib/stock.ts';
-import { ItemStatus, InventoryItem } from '../../src/types.ts';
+import { buildChart, below, only } from '../../src/lib/orgchart.ts';
+import { ItemStatus, InventoryItem, LookupOption } from '../../src/types.ts';
 
 describe('dates', () => {
   it('keeps a plain date exactly as stored, whatever the time zone', () => {
@@ -88,19 +89,47 @@ describe('permissions', () => {
 describe('stock', () => {
   const item = (o: Partial<InventoryItem>): InventoryItem => ({ id: 'x', name: 'x', model: '', category: 'Computers', serial: '', status: ItemStatus.AVAILABLE, location: '', assignedTo: '', department: '', purchaseDate: '', warranty: '', cost: 0, ...o });
   const items = [
-    item({ id: '1', low_stock_threshold: 2 }),
+    item({ id: '1' }),
     item({ id: '2', status: ItemStatus.ASSIGNED }),
-    item({ id: '3', status: ItemStatus.SOLD, low_stock_threshold: 50 }),     // gone: must not raise the threshold
+    item({ id: '3', status: ItemStatus.SOLD }),
     item({ id: '4', status: ItemStatus.PURCHASED }),
     item({ id: '5', is_kit: true, category: 'Kit' }),                        // kit container: not stock
-    item({ id: '6', category: 'Furniture' })
+    item({ id: '6', category: 'Furniture' }), item({ id: '7', status: ItemStatus.LOST })
   ];
-  it('ignores sold items and kits', () => {
+  const category = (value: string, min_stock: number | null): LookupOption => ({ id: value, category: 'ASSET_CATEGORY', value, label: value, sort_order: 1, active: true, min_stock });
+  const lists = [category('Computers', 2), category('Furniture', null), category('Phones', 0), category('Tools', null)];
+  it('ignores what is sold or lost, and kits', () => {
     expect(items.filter(isActiveAsset).map(i => i.id)).toEqual(['1', '2', '4', '6']);
   });
   it('counts availability and flags low stock per category', () => {
-    const computers = stockByCategory(items).find(s => s.category === 'Computers')!;
+    const computers = stockByCategory(items, lists).find(s => s.category === 'Computers')!;
     expect(computers).toMatchObject({ total: 3, available: 1, onOrder: 1, threshold: 2, low: true });
-    expect(lowStock(items).map(s => s.category)).toEqual(['Computers']);
+    // Nothing left of a category that wants a reminder at zero counts too.
+    expect(lowStock(items, lists).map(s => s.category)).toEqual(['Computers', 'Phones']);
+    expect(stockByCategory(items, lists).map(s => s.category)).toEqual(['Computers', 'Furniture', 'Phones']);
+  });
+});
+
+describe('org chart', () => {
+  const user = (id: string, manager_id?: string, extra = {}) => ({ id, full_name: `Name ${id}`, department: 'IT', designation: '', manager_id, team_lead_id: undefined, is_active: true, ...extra }) as any;
+  const staff = (id: string, extra = {}) => ({ id, name: `Staff ${id}`, role: 'Guard', department: 'Office', is_active: true, ...extra }) as any;
+  const names = (l: { name: string; under: any[] }[]): any[] => l.map(p => (p.under.length ? [p.name, names(p.under)] : p.name));
+  it('puts everybody under their manager, with or without an account', () => {
+    const { top, total } = buildChart([user('a'), user('b', 'a'), user('c', 'b')], [staff('1', { user_id: 'b', role: 'Team lead' }), staff('2', { manager_id: 'a' }), staff('3')]);
+    expect(names(top)).toEqual([['Name a', [['Name b', ['Name c']], 'Staff 2']], 'Staff 3']);
+    expect([total, below(top[0]), top[0].under[0].job]).toEqual([5, 3, 'Team lead']);
+  });
+  it('people who left are not in it, and whoever reported to them moves to the top', () => {
+    const { top } = buildChart([user('a', undefined, { is_active: false }), user('b', 'a')], []);
+    expect(names(top)).toEqual(['Name b']);
+  });
+  it('a circle of managers hides nobody', () => {
+    const { top, loops } = buildChart([user('a', 'b'), user('b', 'a'), user('c', 'a')], []);
+    expect(loops.map(p => p.id).sort()).toEqual(['a', 'b']);
+    expect(names(top)).toEqual([['Name a', ['Name c']], 'Name b']);
+  });
+  it('a search keeps the managers above whoever was found', () => {
+    const { top } = buildChart([user('a'), user('b', 'a'), user('c', 'b'), user('d', 'a')], []);
+    expect(names(only(top, 'name c'))).toEqual([['Name a', [['Name b', ['Name c']]]]]);
   });
 });

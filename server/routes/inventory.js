@@ -27,8 +27,8 @@ const action = (name, fn, perm, label = name.toUpperCase()) =>
     res.json({ success: true });
   }));
 // Names for the "assign to" and loan pickers: everyone, but no HR data.
-router.get('/people', requirePerm(['inv.move', 'inv.requests', 'hr.loans']), h(async (req, res) => {
-  const scope = can(req.user, ['inv.move', 'inv.requests']) ? null : employeeScope(req.user, 'e');
+router.get('/people', requirePerm(['inv.move', 'inv.requests', 'sys.licenses', 'hr.loans']), h(async (req, res) => {
+  const scope = can(req.user, ['inv.move', 'inv.requests', 'sys.licenses']) ? null : employeeScope(req.user, 'e');
   res.json(Array.from(await query(`SELECT e.id, e.name, e.department FROM employees e WHERE e.is_active = TRUE ${scope ? `AND ${scope.sql}` : ''} ORDER BY e.name`, scope ? scope.params : [])));
 }));
 

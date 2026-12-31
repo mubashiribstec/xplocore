@@ -1,4 +1,4 @@
-import { GatePassRecord, InventoryItem, Letter, SalaryHistory } from '../types.ts';
+import { GatePassRecord, InventoryItem, Letter, SalaryHistory, StockCheck, StockCheckLine } from '../types.ts';
 import { apiService } from '../api.ts';
 import { html, printDocument, raw } from './html.ts';
 import { formatClock, formatDate, formatDateTime, monthLabel, todayYmd } from './dates.ts';
@@ -35,12 +35,25 @@ export const printPaper = ({ title, heading, sub, body, styles = '', stamp = tru
 const facts = (rows: [string, unknown][]) => `<table class="plain">${rows.map(([k, v]) => html`<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table>`;
 
 // ------------------------------------------------------------------ assets
-export const printHandover = (item: InventoryItem, holder: { name: string; department?: string | null }) => printPaper({
-  title: `Handover ${item.id}`, heading: 'Asset handover', sub: formatDate(item.assignmentDate || todayYmd()),
-  body: `${facts([['Asset', raw(html`<b>${item.name}</b>`)], ['Asset tag', item.id], ['Serial number', item.serial || '—'], ['Model', item.model || '—'], ['Given to', raw(html`<b>${holder.name}</b>${holder.department ? `, ${holder.department}` : ''}`)]])}
-    <p>I have received this asset in good working order. I will take care of it, use it for work, and return it when asked or when I leave the company.</p>
+/** Somebody signs for what they received: one asset, or several on one paper. */
+export const printHandover = (items: Pick<InventoryItem, 'id' | 'name' | 'model' | 'serial'>[], holder: { name: string; department?: string | null }, date?: string | null) => printPaper({
+  title: `Handover ${items[0]?.id || ''}`, heading: 'Asset handover', sub: formatDate(date || todayYmd()),
+  body: `${facts([['Given to', raw(html`<b>${holder.name}</b>${holder.department ? `, ${holder.department}` : ''}`)]])}
+    <table style="margin-top:16px"><thead><tr><th>Asset</th><th>Asset tag</th><th>Model</th><th>Serial number</th></tr></thead><tbody>${items.map(i => html`<tr><td><b>${i.name}</b></td><td>${i.id}</td><td>${i.model || '—'}</td><td>${i.serial || '—'}</td></tr>`).join('')}</tbody></table>
+    <p>I have received ${items.length > 1 ? 'these assets' : 'this asset'} in good working order. I will take care of ${items.length > 1 ? 'them, use them' : 'it, use it'} for work, and return ${items.length > 1 ? 'them' : 'it'} when asked or when I leave the company.</p>
     ${html`<div class="sign"><div>Received by: ${holder.name}</div><div>Handed over by</div><div>Date</div></div>`}`
 });
+
+/** The result of a stock check, to be signed and filed. */
+export const printStockCheck = (c: StockCheck, lines: StockCheckLine[]) => {
+  const list = (title: string, rows: StockCheckLine[]) => (rows.length ? `<h3>${title} (${rows.length})</h3><table><thead><tr><th>Asset</th><th>Asset tag</th><th>Serial number</th><th>Should be</th><th>Note</th></tr></thead><tbody>${rows.map(l => html`<tr><td>${l.item_name}</td><td>${l.item_id}</td><td>${l.serial || '—'}</td><td>${l.expected || '—'}</td><td>${l.note || ''}</td></tr>`).join('')}</tbody></table>` : '');
+  return printPaper({
+    title: `Stock check ${c.id}`, heading: c.title, sub: [formatDate(c.started_at), c.department, c.location, c.category].filter(Boolean).join(', '),
+    body: `${facts([['Expected', c.expected], ['Found', c.found], ['Missing', c.missing], ['Found although not on the list', c.extra], ...(c.note ? [['Note', c.note] as [string, unknown]] : [])])}
+      ${list('Missing', lines.filter(l => l.result === 'MISSING'))}${list('Not on the list', lines.filter(l => l.result === 'EXTRA'))}${list('Found', lines.filter(l => l.result === 'FOUND'))}
+      ${html`<div class="sign"><div>Checked by</div><div>Seen by</div><div>Date</div></div>`}`
+  });
+};
 
 export const printGatePass = (r: GatePassRecord) => printPaper({
   title: `Gate pass ${r.id}`, heading: `Gate pass ${r.id}`, sub: r.type === 'OUT' ? 'Going out' : 'Coming in',

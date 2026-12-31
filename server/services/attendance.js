@@ -6,7 +6,7 @@ const { cleanRow, insertSql, rowsOut } = require('../schema');
 const { bad, forbidden, notFound, conflict } = require('../http');
 const { can } = require('../authz/permissions');
 const { isSelf, assertPersonInScope } = require('../authz/scope');
-const { orgNow, orgToday, addDays, naiveMinutes } = require('../time');
+const { orgNow, orgToday, addDays, naiveMinutes, longDate } = require('../time');
 const { loadShifts, shiftOf, loadHolidays, isWorkingDay, resolvePerson, lockPerson, personWhere } = require('./people');
 const { notify, notifyAll, decidersFor } = require('./notify');
 const { minutesWorked } = require('./timesheet');
@@ -14,7 +14,6 @@ const { minutesWorked } = require('./timesheet');
 /** Checking in and out, entries made by managers, and corrections staff ask for. */
 const STATUSES = ['PRESENT', 'LATE', 'HALF-DAY', 'ABSENT', 'ON-LEAVE'];
 const NAIVE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/, YMD = /^\d{4}-\d{2}-\d{2}$/;
-const longDate = (d) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${String(d).slice(0, 10)}T00:00:00Z`));
 
 /**
  * "Now" for a check-in / check-out. Once an administrator has confirmed the
@@ -301,4 +300,4 @@ const closeForgotten = async (conn, remindOnce) => {
   return closed;
 };
 
-module.exports = { STATUSES, classify, checkIn, checkOut, ownDay, prepareManual, assertMayDelete, assertNotPaid, requestChange, decideChange, closeForgotten, longDate, onNetwork };
+module.exports = { STATUSES, classify, checkIn, checkOut, ownDay, prepareManual, assertMayDelete, assertNotPaid, requestChange, decideChange, closeForgotten, onNetwork };

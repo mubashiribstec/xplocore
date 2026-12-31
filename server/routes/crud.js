@@ -52,7 +52,7 @@ const ORDER = {
   custom_fields: 'entity, sort_order, label', letter_templates: 'sort_order, name', salary_components: 'sort_order, label'
 };
 const DATE_COLUMN = { attendance: 'date', movements: 'date', leave_requests: 'start_date', salary_history: 'payment_date', loans: 'created_at', gate_passes: 'date', maintenance_logs: 'startDate', requests: 'created_at' };
-const EQUALS = ['user_id', 'employee_id', 'itemId', 'category', 'department', 'assigned_employee_id', 'month', 'entity'];
+const EQUALS = ['id', 'user_id', 'employee_id', 'itemId', 'category', 'department', 'assigned_employee_id', 'month', 'entity'];
 const MAX_ROWS = 20000;
 const SALARY_FIELDS = ['base_salary', 'probation_months', 'last_increment_date'];
 // Only for people with "Private details" and the person themselves.
@@ -272,6 +272,9 @@ const listQuery = (m, req) => {
   if (dc && q.from) add(`\`${dc}\` >= ?`, String(q.from));
   if (dc && q.to) add(`\`${dc}\` <= ?`, String(q.to).length === 10 && m === 'movements' ? `${q.to} 23:59:59` : String(q.to));
   for (const k of EQUALS) if (q[k] && cols.includes(k)) add(`\`${k}\` = ?`, String(q[k]));
+  // One status, or several with commas between them.
+  const states = q.status && cols.includes('status') ? String(q.status).split(',').slice(0, 20) : [];
+  if (states.length) add(`\`status\` IN (${states.map(() => '?').join(',')})`, ...states);
   if (q.is_active !== undefined && cols.includes('is_active')) add('`is_active` = ?', q.is_active === '1' || q.is_active === 'true' ? 1 : 0);
   // Entries from before 2.0 only carry the asset's name.
   if (m === 'movements' && q.item_id) add('(item_id = ? OR (item_id IS NULL AND item = (SELECT name FROM items WHERE id = ?)))', String(q.item_id), String(q.item_id));

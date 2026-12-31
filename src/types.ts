@@ -254,8 +254,12 @@ export interface LookupOption {
   carry_forward_max?: number | null;
   /** Leave types only: must be asked for this many days ahead. */
   notice_days?: number | null;
+  /** Asset categories only: remind when this many or fewer are in stock (empty = never). */
+  min_stock?: number | null;
+  /** Asset categories only: loss of value in percent a year (empty = the one from Settings). */
+  depreciation?: number | null;
 }
-export type LookupCategory = 'LEAVE_TYPE' | 'ASSET_CATEGORY' | 'ISSUE_TYPE' | 'DOC_TYPE' | 'HOLIDAY_TYPE' | 'PAYMENT_METHOD' | 'JOB_TITLE' | 'LOCATION' | 'LEAVING_REASON';
+export type LookupCategory = 'LEAVE_TYPE' | 'ASSET_CATEGORY' | 'BUDGET_CATEGORY' | 'ISSUE_TYPE' | 'DOC_TYPE' | 'HOLIDAY_TYPE' | 'PAYMENT_METHOD' | 'JOB_TITLE' | 'LOCATION' | 'LEAVING_REASON';
 /** A field an administrator added to staff records or assets. */
 export interface CustomField { id: string; entity: 'employees' | 'items'; label: string; type: 'TEXT' | 'NUMBER' | 'DATE' | 'CHOICE' | 'YESNO'; options?: string | null; required: boolean; private: boolean; active: boolean; sort_order: number }
 export interface LetterTemplate { id: string; name: string; body: string; active: boolean; sort_order: number }
@@ -300,7 +304,8 @@ export enum ItemStatus {
   FAULTY = 'FAULTY',
   PURCHASED = 'PURCHASED',
   SCRAPPED = 'SCRAPPED',
-  SOLD = 'SOLD'
+  SOLD = 'SOLD',
+  LOST = 'LOST'
 }
 
 export type GatePassType = 'IN' | 'OUT';
@@ -343,10 +348,15 @@ export interface InventoryItem {
   buyerName?: string;
   buyerContact?: string;
   saleDate?: string;
-  /** Per-item reorder threshold. Stock <= this raises a low-stock alert. */
-  low_stock_threshold?: number;
   /** Yearly straight-line depreciation rate (percent). */
-  depreciation_rate_yearly?: number;
+  depreciation_rate_yearly?: number | null;
+  /** Serviced every so many months, and when it is due next. */
+  service_months?: number | null;
+  next_maintenance?: string | null;
+  /** When the holder confirmed that they received it. */
+  confirmed_at?: string | null;
+  /** Values of the own fields, by field id. */
+  custom?: Record<string, any>;
   /** Filename inside the item-images uploads dir (set by the upload endpoint). */
   image?: string;
   /** When this item is a member of a kit, the parent kit item's id. */
@@ -357,7 +367,29 @@ export interface InventoryItem {
   assigned_employee_id?: string | null;
   supplier?: string | null;
   description?: string | null;
-  condition_status?: string | null;
+}
+export interface ItemDocument { id: string; title?: string | null; original_filename: string; size: number; mime_type?: string; uploaded_at: string }
+/** Everything about one asset. */
+export interface AssetAbout { item: InventoryItem; contents: InventoryItem[]; tickets: MaintenanceLog[]; passes: GatePassRecord[]; files: ItemDocument[] }
+/** What a person has themselves. */
+export type OwnAsset = Pick<InventoryItem, 'id' | 'name' | 'model' | 'serial' | 'category' | 'location' | 'assignmentDate' | 'confirmed_at' | 'image' | 'is_kit' | 'kit_parent_id'>;
+
+/** Something staff ask the asset team. */
+export interface AssetRequest {
+  id: string; kind: 'ITEM' | 'PROBLEM' | 'RETURN' | 'LOST'; status: 'PENDING' | 'ACCEPTED' | 'DONE' | 'REJECTED' | 'CANCELLED';
+  user_id?: string; employee_id?: string | null; person_name?: string; department?: string | null;
+  category?: string | null; item_id?: string | null; item_name?: string | null; details?: string | null; urgency: 'NORMAL' | 'HIGH';
+  created_at: string; decided_at?: string | null; decision_note?: string | null;
+  /** The asset handed out, or the maintenance ticket. */
+  result_id?: string | null;
+}
+export interface StockCheck {
+  id: string; title: string; department?: string | null; location?: string | null; category?: string | null; status: 'OPEN' | 'CLOSED';
+  started_by?: string; started_at: string; closed_at?: string | null; note?: string | null; expected: number; found: number; missing: number; extra: number;
+}
+export interface StockCheckLine {
+  id: string; item_id: string; item_name: string; serial?: string | null; /** Where it should be. */ expected?: string | null; result: 'FOUND' | 'MISSING' | 'EXTRA' | null;
+  note?: string | null; checked_at?: string | null; checked_by?: string | null; status?: string; category?: string; location?: string;
 }
 
 export interface Movement {
@@ -405,7 +437,11 @@ export interface License {
   expiryDate: string;
   supplier?: string;
   cost?: number;
+  /** Seats given to people by name, and how many of them have left the company. */
+  seats_named?: number;
+  seats_left?: number;
 }
+export interface LicenseSeat { id: string; employee_id?: string | null; person_name: string; department?: string | null; is_active?: boolean | number | null; note?: string | null; assigned_at: string }
 
 export interface MaintenanceLog {
   id: string | number;
@@ -413,9 +449,19 @@ export interface MaintenanceLog {
   issueType: string;
   description: string;
   cost: number;
-  status: 'OPEN' | 'PENDING' | 'FIXED' | 'SCRAPPED';
+  status: 'OPEN' | 'PENDING' | 'FIXED' | 'CLOSED' | 'SCRAPPED';
   isRepairable: boolean;
   startDate: string;
+  vendor?: string | null;
+  /** The repair should be finished by this day. */
+  due_on?: string | null;
+  /** The person can go on using it while the ticket is open. */
+  still_used?: boolean;
+  resolution?: string | null;
+  resolved_at?: string | null;
+  /** Who had it before the repair. */
+  holder_name?: string | null;
+  request_id?: string | null;
 }
 
 export interface DashboardStats {
@@ -607,7 +653,11 @@ export interface PersonalBudget {
   id: string;
   person_name: string;
   total_limit: number;
+  /** Spent in the present period (month, budget year, or altogether). */
   spent_amount: number;
+  spent_total?: number;
+  period_from?: string | null;
+  period_to?: string | null;
   category: string;
   frequency?: 'ONE-TIME' | 'MONTHLY' | 'ANNUAL';
   notes?: string;
@@ -625,13 +675,15 @@ export interface HomeData {
     attendance: { open: AttendanceRecord | null; today: AttendanceRecord | null; /** An entry that was never closed. */ forgotten: AttendanceRecord | null } | null;
     balances: LeaveBalance[] | null;
     requests: LeaveRequest[] | null;
-    assets: Pick<InventoryItem, 'id' | 'name' | 'serial' | 'category' | 'assignmentDate'>[];
+    assets: Pick<InventoryItem, 'id' | 'name' | 'serial' | 'category' | 'assignmentDate' | 'confirmed_at' | 'kit_parent_id'>[];
+    /** Own requests to the asset team that are still open. */
+    asked: Pick<AssetRequest, 'id' | 'kind' | 'category' | 'item_name' | 'details' | 'status' | 'created_at'>[];
     loans: Pick<Loan, 'id' | 'kind' | 'amount' | 'instalment' | 'balance' | 'status'>[];
     to_acknowledge: Pick<Announcement, 'id' | 'title' | 'type' | 'posted_at'>[];
   };
   announcements: Announcement[];
   holidays: { date: string; label: string }[];
-  approvals: { leave: LeaveRequest[] | null; corrections: AttendanceCorrection[] | null; loans: Loan[] | null } | null;
+  approvals: { leave: LeaveRequest[] | null; corrections: AttendanceCorrection[] | null; loans: Loan[] | null; requests: AssetRequest[] | null } | null;
   /** How the people the viewer looks after are doing right now. */
   team: { total: number; in: number; done: number; late: number; on_leave: number; absent: number; off: number; waiting: string[] } | null;
   away: { username: string; leave_type: string; end_date: string; half_day?: boolean }[] | null;
@@ -642,14 +694,17 @@ export interface HomeData {
   /** First steps of a new installation. */
   setup: { id: 'company' | 'region' | 'departments' | 'staff' | 'holidays' | 'email'; done: boolean }[] | null;
   inventory: {
-    low_stock: { category: string; available: number; threshold: number }[] | null;
+    low_stock: { category: string; label: string; available: number; threshold: number }[] | null;
     overdue_passes: { id: string; itemName: string; personName: string; expectedReturn: string }[] | null;
     warranties: { id: string; name: string; warranty: string }[] | null;
+    services: { id: string; name: string; date: string }[] | null;
+    /** Repairs that should be finished by now. */
+    repairs: { id: string; itemId: string; name: string; vendor?: string | null; date: string }[] | null;
     licences: { id: string; name: string; date: string }[] | null;
   } | null;
 }
 
-export interface ReportInfo { id: string; title: string; hint: string; group: string; /** Looks at the time to come, for example papers that expire. */ ahead?: boolean }
+export interface ReportInfo { id: string; title: string; hint: string; group: string; /** Looks at the time to come, for example papers that expire. */ ahead?: boolean; /** How things are now; there is no period. */ now?: boolean }
 export interface ReportColumn { key: string; label: string; type?: 'number' | 'money' | 'date' | 'datetime'; total?: boolean }
 export interface ReportResult { id: string; title: string; from: string; to: string; columns: ReportColumn[]; rows: Record<string, unknown>[]; totals: Record<string, number> }
 

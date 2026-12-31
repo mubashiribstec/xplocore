@@ -4,6 +4,7 @@ import { AttendanceCorrection, AttendanceRecord, AttendanceSummary, Employee, Ho
 import { apiService } from '../api.ts';
 import { can, seesOthers } from '../lib/permissions.ts';
 import { go } from '../lib/route.ts';
+import { useLists } from '../lib/store.tsx';
 import { html, raw } from '../lib/html.ts';
 import { printPaper } from '../lib/papers.ts';
 import { addDaysYmd, formatDate, formatTime, monthKey, monthLabel, parseDate, todayYmd, toYmd } from '../lib/dates.ts';
@@ -24,7 +25,8 @@ const hoursOf = (r: AttendanceRecord) => {
 type View = 'day' | 'month' | 'list';
 type OwnDay = NonNullable<HomeData['me']['attendance']>;
 
-const AttendanceModule: React.FC<{ currentUser: User; employees: Employee[]; settings: SystemSettings }> = ({ currentUser, employees, settings }) => {
+const AttendanceModule: React.FC<{ currentUser: User; settings: SystemSettings }> = ({ currentUser, settings }) => {
+  const { employees } = useLists('employees');
   const manage = can('hr.attendance.manage'), others = seesOthers() || manage, clocks = settings.self_checkin !== false;
   const today = todayYmd();
   const [month, setMonth] = useState(monthKey());

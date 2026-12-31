@@ -68,13 +68,23 @@
       linear-gradient(to right, rgb(15 23 42 / .14), transparent) left / 12px 100% no-repeat scroll, linear-gradient(to left, rgb(15 23 42 / .14), transparent) right / 12px 100% no-repeat scroll, #fff;
   }
 }
-/* Phones: each row becomes a card with the column names as labels. */
+/* Phones: each row becomes a card. The first cell is its title, the column names
+   stand in front of the others, and cells without a value are left out. */
 @media (max-width: 639px) {
   .table-stack table, .table-stack tbody, .table-stack tfoot, .table-stack tr { display: block; }
   .table-stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .table-stack tr { padding: 0.75rem 1rem; border-top: 1px solid var(--color-slate-200); }
-  .table-stack td { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.3rem 0 !important; border: 0 !important; text-align: right !important; white-space: normal !important; max-width: none !important; }
-  .table-stack td::before { content: attr(data-label); flex-shrink: 0; font-size: 0.75rem; font-weight: 600; color: var(--color-slate-500); text-align: left; }
+  .table-stack tr { position: relative; padding: 0.75rem 1rem; border-top: 1px solid var(--color-slate-200); }
+  .table-stack td { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 1rem; padding: 0.3rem 0 !important; border: 0 !important; text-align: right !important; white-space: normal !important; max-width: none !important; }
+  .table-stack td > * { grid-column: 2; justify-self: end; }
+  .table-stack td::before { content: attr(data-label); grid-column: 1; grid-row: 1 / span 4; font-size: 0.75rem; font-weight: 600; color: var(--color-slate-500); text-align: left; }
+  .table-stack td[data-title], .table-stack td[data-actions] { display: block; }
+  .table-stack td[data-title] { text-align: left !important; font-size: 0.9375rem; padding-bottom: 0.4rem !important; }
+  .table-stack td[data-title] > * { justify-self: start; }
+  .table-stack td[data-title]::before, .table-stack td[data-actions]::before { content: none; }
+  .table-stack td[data-none] { display: none; }
+  .table-stack td[data-pick] { display: block; position: absolute; top: 0.6rem; right: 1rem; }
+  .table-stack td[data-pick]::before { content: none; }
+  .table-stack td[data-pick] + td[data-title] { padding-right: 2.25rem !important; }
   .table-stack td:empty { display: none; }
   .table-stack td[data-full] { display: block; text-align: center !important; }
   .table-stack td[data-full]::before { content: none; }

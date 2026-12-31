@@ -1,8 +1,7 @@
 'use strict';
-const settings = require('../settings');
 const { nextId } = require('../ids');
 const { bad, forbidden, notFound, conflict } = require('../http');
-const { can } = require('../authz/permissions');
+const { can, LABELS } = require('../authz/permissions');
 const { isOn } = require('../authz/features');
 const { utcNow } = require('../time');
 const { resolvePerson } = require('./people');
@@ -26,6 +25,7 @@ const requestScope = (user) => {
   const deps = user.assetScope === 'DEPARTMENT' ? user.departments || [] : [];
   return { sql: `(user_id = ?${deps.length ? ` OR department IN (${deps.map(() => '?').join(',')})` : ''})`, params: [user.id, ...deps] };
 };
+const needs = (user, perm, what) => { if (!can(user, perm)) throw forbidden(`${what} needs the "${LABELS[perm]}" permission`); };
 const inScope = (user, r) => user.isAdmin || user.assetScope === 'ALL' || r.user_id === user.id || (user.assetScope === 'DEPARTMENT' && (user.departments || []).includes(r.department));
 const about = (r) => r.item_name || r.category || 'something';
 
@@ -80,7 +80,7 @@ const ACTIONS = {
   async done(conn, user, r, b) { await finish(conn, user, r, { status: 'DONE', note: b.note }); },
   /** Hand something out of the stock to the person who asked. */
   async assign(conn, user, r, b) {
-    if (!can(user, 'inv.move')) throw forbidden('Handing out assets needs the "Assign and take back" permission');
+    needs(user, 'inv.move', 'Handing out assets');
     if (!r.employee_id) throw bad('This person has no staff record, so nothing can be assigned to them');
     if (!b.item_id) throw bad('Choose the asset to hand out');
     await inv.assign(conn, user, b.item_id, { employee_id: r.employee_id, note: text(b.note, 255) || `Request ${r.id}` });
@@ -88,7 +88,7 @@ const ACTIONS = {
   },
   /** Open a maintenance ticket; the request is done when the ticket is closed. */
   async repair(conn, user, r, b) {
-    if (!can(user, 'inv.maintenance')) throw forbidden('Opening a ticket needs the "Maintenance" permission');
+    needs(user, 'inv.maintenance', 'Opening a ticket');
     if (!isOn('maintenance')) throw bad('Maintenance is switched off in Settings');
     const itemId = r.item_id || b.item_id;
     if (!itemId) throw bad('Choose the asset that needs a repair');
@@ -96,13 +96,13 @@ const ACTIONS = {
     await finish(conn, user, r, { status: 'ACCEPTED', note: b.note, result: t.id });
   },
   async return(conn, user, r, b) {
-    if (!can(user, 'inv.move')) throw forbidden('Taking back assets needs the "Assign and take back" permission');
+    needs(user, 'inv.move', 'Taking back assets');
     if (!r.item_id) throw bad('This request is not about an asset in the register');
     await inv.giveBack(conn, user, r.item_id, { status: b.status, location: b.location, note: text(b.note, 255) || r.details });
     await finish(conn, user, r, { status: 'DONE', note: b.note });
   },
   async lost(conn, user, r, b) {
-    if (!can(user, 'inv.dispose')) throw forbidden('Writing off assets needs the "Sell and scrap" permission');
+    needs(user, 'inv.dispose', 'Writing off assets');
     if (!r.item_id) throw bad('This request is not about an asset in the register');
     await inv.dispose(conn, user, r.item_id, { mode: 'LOST', note: text(b.note, 255) || r.details });
     await finish(conn, user, r, { status: 'DONE', note: b.note });
@@ -131,4 +131,4 @@ const ticketClosed = async (conn, user, ticket) => {
   await finish(conn, user, r, { status: 'DONE', note: [said, text(ticket.resolution, 200)].filter(Boolean).join(': ') });
 };
 
-module.exports = { create, decide, cancel, ticketClosed, requestScope, needsConfirm: () => !!settings.get().confirm_receipt };
+module.exports = { create, decide, cancel, ticketClosed, requestScope };

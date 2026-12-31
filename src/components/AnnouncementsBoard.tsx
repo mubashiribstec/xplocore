@@ -16,7 +16,7 @@ type Form = { id?: string; title: string; body: string; type: string; audience: 
 const formOf = (a?: Announcement): Form => ({ id: a?.id, title: a?.title || '', body: a?.body || '', type: a?.type || 'UPDATE', audience: a?.audience || 'ALL', audience_value: a?.audience_value || '', pinned: !!a?.pinned, needs_ack: !!a?.needs_ack, expires_at: toYmd(a?.expires_at) });
 
 /** News for the staff. The server decides who sees what; writers see everything. */
-const AnnouncementsBoard: React.FC<{ focus?: string }> = ({ focus }) => {
+const AnnouncementsBoard: React.FC<{ sub?: string }> = ({ sub: focus }) => {
   const write = can('hr.announce');
   const [items, setItems] = useState<Announcement[] | null>(null);
   const [type, setType] = useState(''), [search, setSearch] = useState('');

@@ -1,68 +1,45 @@
 import React, { useState } from 'react';
-import { InventoryItem, GatePassRecord } from '../types.ts';
+import { GatePassRecord, InventoryItem } from '../types.ts';
 import { todayYmd, toYmd } from '../lib/dates.ts';
-import { Field, SubmitButton, inputCls } from './ui.tsx';
+import { isActiveAsset } from '../lib/stock.ts';
+import { useLists, useSave } from '../lib/store.tsx';
+import { FormField } from './FieldControl.tsx';
+import Modal from './Modal.tsx';
+import { AssetPicker } from './Picker.tsx';
+import { SubmitButton, Tabs } from './ui.tsx';
 
-interface GatePassFormProps {
-  items: InventoryItem[];
-  onSubmit: (data: Partial<GatePassRecord>) => void;
-  initialData?: GatePassRecord;
-  busy?: boolean;
-}
-
-const nowHm = () => new Date().toTimeString().slice(0, 5);
-
-/** OUT: an asset leaves the premises. IN: it comes back (closes the open OUT pass). */
-const GatePassForm: React.FC<GatePassFormProps> = ({ items, onSubmit, initialData, busy }) => {
-  const editing = !!initialData?.id;
-  const [f, setF] = useState({
-    type: initialData?.type || 'OUT',
-    itemId: initialData?.itemId || '',
-    personName: initialData?.personName || '',
-    contact: initialData?.contact || '',
-    reason: initialData?.reason || '',
-    date: toYmd(initialData?.date) || todayYmd(),
-    time: initialData?.time || nowHm(),
-    expectedReturn: toYmd(initialData?.expectedReturn) || ''
-  });
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
-
-  const handleSubmit = (e: React.FormEvent) => {
+interface Props { pass?: GatePassRecord; item?: InventoryItem; onClose: () => void; onSaved?: () => void }
+/** A paper for the gate: an asset leaves the building, or comes in. */
+const GatePassForm: React.FC<Props> = ({ pass, item, onClose, onSaved }) => {
+  const { items } = useLists('items');
+  const [f, setF] = useState(() => ({
+    type: pass?.type || 'OUT', itemId: pass?.itemId || item?.id || '', personName: pass?.personName || item?.assignedTo || '', contact: pass?.contact || '', reason: pass?.reason || '', date: toYmd(pass?.date) || todayYmd(),
+    time: pass ? pass.time || '' : new Date().toTimeString().slice(0, 5), expectedReturn: toYmd(pass?.expectedReturn)
+  }));
+  const [save, busy] = useSave('gate_passes', pass ? 'Saved' : 'Gate pass written');
+  const set = (k: keyof typeof f) => (v: any) => setF(p => ({ ...p, [k]: v })), out = f.type === 'OUT';
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const base = { personName: f.personName.trim(), contact: f.contact.trim(), reason: f.reason.trim(), date: f.date, time: f.time, expectedReturn: (f.expectedReturn || null) as any };
-    // The asset and direction of an existing pass cannot change.
-    onSubmit(editing ? base : { ...base, type: f.type as GatePassRecord['type'], itemId: f.itemId });
+    const { type, itemId, ...rest } = f, values = { ...rest, expectedReturn: (out && f.expectedReturn) || null };
+    if (await save(pass, pass ? values : { ...values, type, itemId })) { onSaved?.(); onClose(); }     // the asset and direction of a pass stay as they are
   };
-
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
-      {!editing && (
-        <div className="flex gap-2 bg-slate-100 p-1 rounded-xl w-fit">
-          {(['OUT', 'IN'] as const).map(t => (
-            <button key={t} type="button" onClick={() => setF({ ...f, type: t })} className={`px-4 py-2.5 rounded-lg text-sm font-bold transition ${f.type === t ? 'bg-primary-600 text-white' : 'text-slate-500'}`}>
-              <i className={`fas ${t === 'OUT' ? 'fa-arrow-right-from-bracket' : 'fa-arrow-right-to-bracket'} mr-2`}></i>{t === 'OUT' ? 'Going out' : 'Coming in'}
-            </button>
-          ))}
+    <Modal title={pass ? `Gate pass ${pass.id}` : 'New gate pass'} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-5">
+        {!pass && <Tabs label="Direction" value={f.type} onChange={set('type')} options={[{ value: 'OUT', label: 'Going out', icon: 'fa-arrow-right-from-bracket' }, { value: 'IN', label: 'Coming in', icon: 'fa-arrow-right-to-bracket' }]} />}
+        {pass || item ? <p className="text-sm text-slate-600"><b className="font-semibold text-slate-800">{pass?.itemName || item?.name}</b> · {f.itemId}</p>
+          : <AssetPicker label="Asset" items={items.filter(i => isActiveAsset(i) && i.status !== 'PURCHASED')} value={f.itemId} required autoFocus onChange={v => { const a = items.find(i => i.id === v); setF(p => ({ ...p, itemId: v, personName: p.personName || a?.assignedTo || '' })); }} placeholder="Name, asset tag, serial number or person" />}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+          <FormField def={{ key: 'personName', label: out ? 'Taken by' : 'Brought by', type: 'text', required: true, max: 100 }} value={f.personName} onChange={set('personName')} />
+          <FormField def={{ key: 'contact', label: 'Phone', type: 'text', max: 100 }} value={f.contact} onChange={set('contact')} />
+          <FormField def={{ key: 'date', label: 'Date', type: 'date', required: true }} value={f.date} onChange={set('date')} />
+          <FormField def={{ key: 'time', label: 'Time', type: 'time' }} value={f.time} onChange={set('time')} />
+          {out && <FormField def={{ key: 'expectedReturn', label: 'Expected back on', type: 'date', hint: 'You are reminded when it is late. Empty: it does not have to come back.' }} value={f.expectedReturn} onChange={set('expectedReturn')} />}
+          <FormField def={{ key: 'reason', label: 'Reason', type: 'area', rows: 2, required: true, max: 2000 }} value={f.reason} onChange={set('reason')} />
         </div>
-      )}
-      <Field label="Asset">
-        <select required disabled={editing} className={inputCls} value={f.itemId} onChange={set('itemId')}>
-          <option value="">— Choose asset —</option>
-          {editing && !items.some(i => i.id === f.itemId) && <option value={f.itemId}>{initialData?.itemName}</option>}
-          {items.map(i => <option key={i.id} value={i.id}>{i.name}{i.serial ? ` · ${i.serial}` : ''} ({i.id})</option>)}
-        </select>
-      </Field>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <Field label={f.type === 'OUT' ? 'Taken by' : 'Brought by'}><input required maxLength={100} className={inputCls} value={f.personName} onChange={set('personName')} /></Field>
-        <Field label="Contact"><input maxLength={100} className={inputCls} value={f.contact} onChange={set('contact')} /></Field>
-        <Field label="Date"><input required type="date" className={inputCls} value={f.date} onChange={set('date')} /></Field>
-        <Field label="Time"><input type="time" className={inputCls} value={f.time} onChange={set('time')} /></Field>
-        {f.type === 'OUT' && <Field label="Expected back"><input type="date" min={f.date} className={inputCls} value={f.expectedReturn} onChange={set('expectedReturn')} /></Field>}
-      </div>
-      <Field label="Reason"><textarea required rows={2} className={inputCls} value={f.reason} onChange={set('reason')} /></Field>
-      <SubmitButton busy={busy} icon="fa-ticket-alt">{editing ? 'Save changes' : 'Issue gate pass'}</SubmitButton>
-    </form>
+        <SubmitButton busy={busy} icon="fa-check">{pass ? 'Save' : 'Write the gate pass'}</SubmitButton>
+      </form>
+    </Modal>
   );
 };
-
 export default GatePassForm;

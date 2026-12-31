@@ -55,7 +55,9 @@ const monthRange = (ym) => {
   return { from: `${ym}-01`, to: `${ym}-${pad(last)}` };
 };
 
+/** "2 Jan 2027", for messages and titles. */
+const longDate = (d) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${String(d).slice(0, 10)}T00:00:00Z`));
+
 module.exports = {
   isValidZone, orgNow, orgToday, utcNow, parseYmd, fmtYmd, addDays, addMonths, dayOfWeek, eachDay,
-  monthsBetween, naiveMinutes, monthLabel, monthRange
-};
+  monthsBetween, naiveMinutes, monthLabel, monthRange, longDate };

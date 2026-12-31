@@ -1,17 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Department, ReportColumn, ReportInfo, ReportResult } from '../types.ts';
+import { ReportColumn, ReportInfo, ReportResult } from '../types.ts';
 import { apiService } from '../api.ts';
 import { addDaysYmd, formatDate, formatDateTime, monthKey, todayYmd } from '../lib/dates.ts';
 import { html, raw } from '../lib/html.ts';
 import { printPaper } from '../lib/papers.ts';
 import { can } from '../lib/permissions.ts';
 import { go } from '../lib/route.ts';
+import { useLists } from '../lib/store.tsx';
 import { plural } from '../lib/text.ts';
 import SectionNav from './SectionNav.tsx';
 import { Button, Card, EmptyRow, EmptyState, Field, PageActions, TableWrap, inputCls, money, statusText, usePaged, useSorted } from './ui.tsx';
 
-const ICON: Record<string, string> = { attendance: 'fa-user-clock', leave: 'fa-calendar-alt', payroll: 'fa-file-invoice-dollar', loans: 'fa-hand-holding-dollar', assets: 'fa-cube', movements: 'fa-right-left' };
+const ICON: Record<string, string> = { attendance: 'fa-user-clock', leave: 'fa-calendar-alt', payroll: 'fa-file-invoice-dollar', loans: 'fa-hand-holding-dollar', assets: 'fa-cube', movements: 'fa-right-left', holders: 'fa-user-check', repairs: 'fa-screwdriver-wrench', disposed: 'fa-tags', asset_dates: 'fa-calendar-check' };
 /** Quick periods, as [label, from, to]. Reports about things to come look ahead. */
 const periods = (ahead: boolean): [string, string, string][] => {
   const today = todayYmd(), month = `${monthKey()}-01`, lastEnd = addDaysYmd(month, -1), [y, m] = today.split('-').map(Number), end = (yy: number, mm: number) => { const d = new Date(yy, mm, 0); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -28,7 +29,8 @@ const show = (c: ReportColumn, v: unknown) => {
   return c.key === 'status' ? statusText(String(v)) : String(v);
 };
 
-const Reports: React.FC<{ departments: Department[]; sub?: string }> = ({ departments, sub }) => {
+const Reports: React.FC<{ sub?: string }> = ({ sub }) => {
+  const { departments } = useLists('departments');
   const [list, setList] = useState<ReportInfo[] | null>(null);
   const [period, setPeriod] = useState<[string, string]>(() => { const p = periods(false)[0]; return [p[1], p[2]]; });
   const [aheadPeriod, setAheadPeriod] = useState<[string, string]>(() => { const p = periods(true)[0]; return [p[1], p[2]]; });
@@ -57,7 +59,7 @@ const Reports: React.FC<{ departments: Department[]; sub?: string }> = ({ depart
     if (!current) return;
     const cells = (r: Record<string, unknown>, tag: string, total = false) => current.columns.map((c, i) => html`<${raw(tag)} class="${right(c) ? 'right' : ''}">${total ? (c.total ? show(c, r[c.key]) : (i === 0 ? 'Total' : '')) : show(c, r[c.key])}</${raw(tag)}>`).join('');
     const ok = await printPaper({
-      title: `${current.title} report`, heading: current.title, sub: `${formatDate(current.from)} to ${formatDate(current.to)}${department ? `, ${department}` : ''}`, styles: '.right{text-align:right}',
+      title: `${current.title} report`, heading: current.title, sub: `${info?.now ? formatDate(todayYmd()) : `${formatDate(current.from)} to ${formatDate(current.to)}`}${department ? `, ${department}` : ''}`, styles: '.right{text-align:right}',
       body: `<table><thead><tr>${current.columns.map(c => html`<th class="${right(c) ? 'right' : ''}">${c.label}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${cells(r, 'td')}</tr>`).join('')}</tbody>${Object.keys(current.totals).length ? `<tfoot><tr>${cells(current.totals, 'th', true)}</tr></tfoot>` : ''}</table>`
     });
     if (!ok) toast.error('Allow pop-ups to print the report');
@@ -74,13 +76,13 @@ const Reports: React.FC<{ departments: Department[]; sub?: string }> = ({ depart
       <div className="space-y-5 min-w-0">
         <Card>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
-            <Field label="From"><input type="date" className={inputCls} value={from} max={to} onChange={e => setDates([e.target.value, to])} /></Field>
-            <Field label="To"><input type="date" className={inputCls} value={to} min={from} onChange={e => setDates([from, e.target.value])} /></Field>
+            {!info?.now && <Field label="From"><input type="date" className={inputCls} value={from} max={to} onChange={e => setDates([e.target.value, to])} /></Field>}
+            {!info?.now && <Field label="To"><input type="date" className={inputCls} value={to} min={from} onChange={e => setDates([from, e.target.value])} /></Field>}
             <Field label="Department"><select className={inputCls} value={department} onChange={e => setDepartment(e.target.value)}><option value="">All departments</option>{departments.map(d => <option key={d.id} value={d.name}>{d.name}</option>)}</select></Field>
           </div>
-          <div className="flex flex-wrap gap-2 mt-4">
+          {!info?.now && <div className="flex flex-wrap gap-2 mt-4">
             {periods(ahead).map(([label, a, b]) => <Button key={label} size="sm" tone={a === from && b === to ? 'primary' : 'secondary'} aria-pressed={a === from && b === to} onClick={() => setDates([a, b])}>{label}</Button>)}
-          </div>
+          </div>}
         </Card>
         <Card flush title={info?.title || 'Report'} actions={<span className="text-sm text-slate-500">{busy ? 'Loading…' : info?.hint}</span>}>
           {current && (
@@ -90,7 +92,7 @@ const Reports: React.FC<{ departments: Department[]; sub?: string }> = ({ depart
                   <thead><tr>{current.columns.map(c => th(c.key, c.label, right(c) ? 'num' : ''))}</tr></thead>
                   <tbody>
                     {paged.rows.map((r, i) => <tr key={i}>{current.columns.map(c => <td key={c.key} className={right(c) ? 'num whitespace-nowrap' : ''}>{show(c, r[c.key])}</td>)}</tr>)}
-                    {!rows.length && <EmptyRow span={current.columns.length} icon="fa-chart-bar" title="Nothing in this period" hint="Choose other dates or another department." />}
+                    {!rows.length && <EmptyRow span={current.columns.length} icon="fa-chart-bar" title={info?.now ? 'Nothing to show' : 'Nothing in this period'} hint={info?.now ? undefined : 'Choose other dates or another department.'} />}
                   </tbody>
                   {!!rows.length && !!Object.keys(current.totals).length && (
                     <tfoot><tr className="font-semibold text-slate-800">{current.columns.map((c, i) => <td key={c.key} data-label={c.label} className={right(c) ? 'num whitespace-nowrap' : ''}>{c.total ? show(c, current.totals[c.key]) : (i === 0 ? 'Total' : '')}</td>)}</tr></tfoot>

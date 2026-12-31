@@ -7,6 +7,7 @@ import { labelOf, lookupsOf, optionsOf } from '../lib/lists.ts';
 import { daysBetween, formatDate, todayYmd, ymdLocal } from '../lib/dates.ts';
 import { dropSub, go } from '../lib/route.ts';
 import { settingsNow } from '../lib/settings.ts';
+import { useLists } from '../lib/store.tsx';
 import { matchesSearch, plural } from '../lib/text.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
 import { askRejectReason, confirmDialog } from './Confirm.tsx';
@@ -40,7 +41,8 @@ export const LeaveBalances: React.FC<{ balances: LeaveBalance[] }> = ({ balances
 );
 
 /** Leave requests. The rules (working days, balances, overlaps, who decides) live on the server. */
-const LeaveModule: React.FC<{ currentUser: User; employees: Employee[]; sub?: string }> = ({ currentUser, employees, sub = '' }) => {
+const LeaveModule: React.FC<{ currentUser: User; sub?: string }> = ({ currentUser, sub = '' }) => {
+  const { employees } = useLists('employees');
   const approver = can('hr.leaves.approve'), today = todayYmd(), s = settingsNow();
   const [leaves, setLeaves] = useState<LeaveRequest[] | null>(null);
   const [balances, setBalances] = useState<LeaveBalance[]>([]);

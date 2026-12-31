@@ -7,6 +7,7 @@ import { labelOf } from '../lib/lists.ts';
 import { slipLines } from '../lib/papers.ts';
 import { can, feature, isAdmin, getSession } from '../lib/permissions.ts';
 import { go } from '../lib/route.ts';
+import { useStore } from '../lib/store.tsx';
 import { confirmDialog } from './Confirm.tsx';
 import { LoansPanel } from './Loans.tsx';
 import PayrollMonth, { printSlip } from './PayrollMonth.tsx';
@@ -15,7 +16,8 @@ import { Button, Card, EmptyRow, Menu, PageActions, Pager, SearchBox, TableWrap,
 type View = 'month' | 'payslips' | 'loans';
 
 /** Payroll: the month, all payslips, and advances. The server works out every amount. */
-const SalaryModule: React.FC<{ sub?: string; onRefresh: () => void }> = ({ sub = '', onRefresh }) => {
+const SalaryModule: React.FC<{ sub?: string }> = ({ sub = '' }) => {
+  const { refresh } = useStore();
   const pay = can('hr.salaries.view'), loans = can('hr.loans') && feature('loans');
   const [waiting, setWaiting] = useState(0);
   const view: View = !pay || (sub === 'loans' && loans) ? 'loans' : sub === 'payslips' ? 'payslips' : 'month';
@@ -27,7 +29,7 @@ const SalaryModule: React.FC<{ sub?: string; onRefresh: () => void }> = ({ sub =
   return (
     <div className="space-y-5">
       {tabs.length > 1 && <Tabs<View> label="View" value={view} onChange={v => go('salaries', v === 'month' ? '' : v)} options={tabs} />}
-      {view === 'month' ? <PayrollMonth onRefresh={onRefresh} /> : view === 'payslips' ? <Payslips /> : loans ? <LoansPanel onCount={setWaiting} /> : null}
+      {view === 'month' ? <PayrollMonth onRefresh={() => refresh(['employees'])} /> : view === 'payslips' ? <Payslips /> : loans ? <LoansPanel onCount={setWaiting} /> : null}
     </div>
   );
 };

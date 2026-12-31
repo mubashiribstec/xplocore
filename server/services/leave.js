@@ -5,10 +5,9 @@ const { cleanRow, insertSql, updateSql } = require('../schema');
 const { bad, forbidden, notFound, conflict } = require('../http');
 const { can } = require('../authz/permissions');
 const { isSelf, assertPersonInScope, personScope, employeeScope, seesAll } = require('../authz/scope');
-const { eachDay, utcNow, orgToday, addDays, monthRange } = require('../time');
+const { eachDay, utcNow, orgToday, addDays, monthRange, longDate } = require('../time');
 const { UNPAID, loadShifts, shiftOf, loadHolidays, isWorkingDay, resolvePerson, lockPerson, personWhere } = require('./people');
 const { notify, notifyAll, holders, decidersFor } = require('./notify');
-const { longDate } = require('./attendance');
 
 /** Requests for time off, their approval, and how many days a person has. */
 const YMD = /^\d{4}-\d{2}-\d{2}$/;

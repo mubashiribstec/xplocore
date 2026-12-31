@@ -1,9 +1,8 @@
 'use strict';
 const settings = require('../settings');
 const { isOn } = require('../authz/features');
-const { orgToday, addDays } = require('../time');
+const { orgToday, addDays, longDate } = require('../time');
 const { notify, holders } = require('./notify');
-const { longDate } = require('./attendance');
 
 /** Things people should hear about in time. Runs with the daily jobs; everything is told once. */
 const remindOnce = async (conn, id) => (await conn.query('INSERT IGNORE INTO reminders (id, sent_at) VALUES (?, UTC_TIMESTAMP())', [String(id).slice(0, 150)])).affectedRows === 1;

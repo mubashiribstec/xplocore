@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { SystemSettings } from '../types.ts';
 import { NAV_GROUPS, mayOpen } from '../nav.ts';
 import { BrandMark } from './Brand.tsx';
@@ -28,7 +28,9 @@ const Sidebar: React.FC<SidebarProps> = ({ settings, tab, onOpen, badges, open, 
     document.addEventListener('keydown', esc);
     return () => document.removeEventListener('keydown', esc);
   }, [open, onClose]);
-  const narrow = look.narrow && !open;
+  const narrow = look.narrow && !open, list = useRef<HTMLDivElement>(null);
+  // The menu is long: keep the open screen visible in it.
+  useEffect(() => { list.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' }); }, [tab, open]);
   const toggleGroup = (title: string) => setLook(l => ({ ...l, closed: l.closed.includes(title) ? l.closed.filter(t => t !== title) : [...l.closed, title] }));
   const groups = NAV_GROUPS.map(g => ({ ...g, items: g.items.filter(mayOpen) })).filter(g => g.items.length);
 
@@ -41,7 +43,7 @@ const Sidebar: React.FC<SidebarProps> = ({ settings, tab, onOpen, badges, open, 
           {!narrow && <p className="font-bold text-slate-800 poppins truncate flex-1">{settings.software_name}</p>}
           {open && <button type="button" aria-label="Close menu" onClick={onClose} className="lg:hidden w-10 h-10 rounded-xl text-slate-500 hover:bg-slate-100"><i className="fas fa-xmark" aria-hidden="true"></i></button>}
         </div>
-        <div className={`flex-1 overflow-y-auto custom-scrollbar py-4 space-y-4 ${narrow ? 'px-2' : 'px-3'}`}>
+        <div ref={list} className={`flex-1 overflow-y-auto custom-scrollbar py-4 space-y-4 ${narrow ? 'px-2' : 'px-3'}`}>
           {groups.map(g => {
             const shut = !narrow && look.closed.includes(g.title) && !g.items.some(i => i.id === tab);
             return (

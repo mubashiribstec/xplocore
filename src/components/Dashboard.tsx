@@ -1,7 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { InventoryItem, ItemStatus, Movement } from '../types.ts';
 import { apiService } from '../api.ts';
-import { isInStock, isWithPerson, lowStock } from '../lib/stock.ts';
+import { labelOf } from '../lib/lists.ts';
+import { go } from '../lib/route.ts';
+import { isActiveAsset, isInStock, isWithPerson, lowStock } from '../lib/stock.ts';
+import { useLists } from '../lib/store.tsx';
+import PageSkeleton from './Skeleton.tsx';
 import { daysBetween, formatDateTime, todayYmd } from '../lib/dates.ts';
 import { Button, Card, EmptyRow, EmptyState, StatusBadge, TableWrap } from './ui.tsx';
 
@@ -47,8 +51,9 @@ const topBy = (items: InventoryItem[], key: (i: InventoryItem) => string) => {
   return Array.from(m).sort((a, b) => b[1] - a[1]).slice(0, 6);
 };
 
-/** Overview of the asset register. `items` are all assets that are neither kits, sold nor scrapped. */
-const Dashboard: React.FC<{ items: InventoryItem[]; onNavigate: (tab: string) => void }> = ({ items, onNavigate }) => {
+/** Overview of the asset register: everything that is neither a kit nor sold, scrapped or lost. */
+const Dashboard: React.FC = () => {
+  const { items: all, ready } = useLists('items'), items = useMemo(() => all.filter(isActiveAsset), [all]);
   const [recent, setRecent] = useState<Movement[] | null>(null);
   useEffect(() => { apiService.getPaginated<Movement>('movements', 1, 6).then(r => setRecent(r.data)).catch(() => setRecent([])); }, []);
 
@@ -56,13 +61,14 @@ const Dashboard: React.FC<{ items: InventoryItem[]; onNavigate: (tab: string) =>
     assigned: items.filter(isWithPerson).length, stock: items.filter(isInStock).length,
     faulty: items.filter(i => i.status === ItemStatus.FAULTY).length, ordered: items.filter(i => i.status === ItemStatus.PURCHASED).length
   }), [items]);
-  const low = useMemo(() => lowStock(items), [items]);
+  const low = useMemo(() => lowStock(all), [all]);
   const warranty = useMemo(() => items.filter(i => { const d = i.warranty ? daysBetween(todayYmd(), i.warranty) : -1; return d >= 0 && d <= 30; }).length, [items]);
   const cards: [string, number, string, string][] = [
     ['Assigned', n.assigned, 'fa-user-check', 'bg-blue-50 text-blue-700'], ['In stock', n.stock, 'fa-box', 'bg-amber-50 text-amber-700'],
     ['Faulty', n.faulty, 'fa-tools', 'bg-rose-50 text-rose-700'], ['On order', n.ordered, 'fa-truck', 'bg-slate-100 text-slate-600']
   ];
 
+  if (!ready) return <PageSkeleton />;
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -74,14 +80,14 @@ const Dashboard: React.FC<{ items: InventoryItem[]; onNavigate: (tab: string) =>
         ))}
       </div>
 
-      {!items.length ? <Card><EmptyState icon="fa-cube" title="No assets yet" hint="Add an asset or record a purchase to get started." action={<Button onClick={() => onNavigate('items')}>Open the asset register</Button>} /></Card> : (
+      {!items.length ? <Card><EmptyState icon="fa-cube" title="No assets yet" hint="Add an asset or record a purchase to get started." action={<Button onClick={() => go('items')}>Open the asset register</Button>} /></Card> : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
           <Card title="Status">
             <Donut slices={[
               { label: 'Assigned', value: n.assigned, stroke: 'stroke-blue-500', dot: 'bg-blue-500' }, { label: 'In stock', value: n.stock, stroke: 'stroke-amber-500', dot: 'bg-amber-500' },
               { label: 'Faulty', value: n.faulty, stroke: 'stroke-rose-500', dot: 'bg-rose-500' }, { label: 'On order', value: n.ordered, stroke: 'stroke-slate-400', dot: 'bg-slate-400' }]} />
           </Card>
-          <Card title="By category"><Bars rows={topBy(items, i => i.category || 'Other')} /></Card>
+          <Card title="By category"><Bars rows={topBy(items, i => (i.category ? labelOf('ASSET_CATEGORY', i.category) : 'Other'))} /></Card>
           <Card title="By department"><Bars rows={topBy(items, i => i.department || 'No department')} /></Card>
         </div>
       )}
@@ -89,13 +95,13 @@ const Dashboard: React.FC<{ items: InventoryItem[]; onNavigate: (tab: string) =>
       {(low.length > 0 || warranty > 0) && (
         <Card title="Needs attention" icon="fa-triangle-exclamation">
           <ul className="space-y-2 text-sm text-slate-700">
-            {low.map(c => <li key={c.category}><b>{c.category}</b>: {c.available} in stock, minimum {c.threshold}</li>)}
+            {low.map(c => <li key={c.category}><b>{c.label}</b>: {c.available} in stock, reminder at {c.threshold}</li>)}
             {warranty > 0 && <li>{warranty} {warranty === 1 ? 'warranty ends' : 'warranties end'} within 30 days</li>}
           </ul>
         </Card>
       )}
 
-      <Card flush title="Latest movements" actions={<Button size="sm" tone="secondary" onClick={() => onNavigate('movements')}>See all</Button>}>
+      <Card flush title="Latest movements" actions={<Button size="sm" tone="secondary" onClick={() => go('movements')}>See all</Button>}>
         <TableWrap>
           <table className="data-table">
             <thead><tr><th>When</th><th>Asset</th><th>From</th><th>To</th><th>What happened</th></tr></thead>

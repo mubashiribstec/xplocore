@@ -1,9 +1,9 @@
 'use strict';
 const { nextId } = require('../ids');
 const { bad, forbidden, notFound, conflict } = require('../http');
-const { can } = require('../authz/permissions');
+const { can, LABELS } = require('../authz/permissions');
 const { itemScope, assertItemInScope } = require('../authz/scope');
-const { utcNow, orgToday } = require('../time');
+const { utcNow, orgToday, longDate } = require('../time');
 const inv = require('./inventory');
 
 /**
@@ -37,7 +37,7 @@ const start = async (conn, user, body) => {
   if (!items.length) throw bad('No assets match this choice');
   const id = await nextId(conn, 'stock_checks');
   await conn.query("INSERT INTO stock_checks (id, title, department, location, category, status, started_by, started_at, note) VALUES (?, ?, ?, ?, ?, 'OPEN', ?, ?, ?)",
-    [id, text(body.title, 150) || `Stock check ${orgToday()}`, department, location, category, user.id, utcNow(), text(body.note, 2000)]);
+    [id, text(body.title, 150) || `Stock check ${longDate(orgToday())}`, department, location, category, user.id, utcNow(), text(body.note, 2000)]);
   await conn.batch('INSERT INTO stock_check_lines (id, check_id, item_id, item_name, serial, expected) VALUES (?, ?, ?, ?, ?, ?)',
     Array.from(items, i => [lineId(id, i.id), id, i.id, i.name, i.serial, text(inv.where(i), 255)]));
   return { id, lines: items.length };
@@ -45,9 +45,11 @@ const start = async (conn, user, body) => {
 
 /** The tag, the serial number, or the web address printed on a label. */
 const findItem = async (conn, code) => {
-  const c = String(code || '').trim(), tag = c.match(/\/items\/([^/?#\s]+)/)?.[1];
+  const c = String(code || '').trim().slice(0, 1000), part = c.match(/\/items\/([^/?#\s]+)/)?.[1];
   if (!c) throw bad('Scan or type an asset tag or serial number');
-  const rows = await conn.query('SELECT * FROM items WHERE id = ? OR serial = ? ORDER BY id = ? DESC LIMIT 2', [tag ? decodeURIComponent(tag) : c, c, c]);
+  let tag = part;
+  try { tag = part && decodeURIComponent(part); } catch { /* not one of our labels: look for it as it is */ }
+  const rows = await conn.query('SELECT * FROM items WHERE id = ? OR serial = ? ORDER BY id = ? DESC LIMIT 2', [tag || c, c, c]);
   if (!rows.length) throw notFound(`No asset with the tag or serial number "${c.slice(0, 60)}"`);
   return rows[0];
 };
@@ -72,14 +74,15 @@ const mark = async (conn, user, id, itemId, body) => {
     return conn.query('DELETE FROM stock_check_lines WHERE id = ?', [line.id]);        // scanned by mistake
   }
   if (result && !RESULTS.includes(result)) throw bad('Choose found or missing');
+  if (result === line.result) return conn.query('UPDATE stock_check_lines SET note = ? WHERE id = ?', [note, line.id]);      // who looked stays as it is
   await conn.query('UPDATE stock_check_lines SET result = ?, note = ?, checked_by = ?, checked_at = ? WHERE id = ?', [result, note, result ? user.id : null, result ? utcNow() : null, line.id]);
 };
 
 /** Finish: what nobody found is missing. On request the register is corrected as well. */
 const close = async (conn, user, id, body = {}) => {
   const check = await lock(conn, user, id), now = utcNow(), done = { missing: 0, lost: 0, found_again: 0, moved: 0 };
-  if ((body.write_off || body.restore) && !can(user, 'inv.dispose')) throw forbidden('Writing off assets needs the "Sell and scrap" permission');
-  if (body.move && !can(user, 'inv.manage')) throw forbidden('Changing the location needs the "Add and edit assets" permission');
+  if ((body.write_off || body.restore) && !can(user, 'inv.dispose')) throw forbidden(`Writing off assets needs the "${LABELS['inv.dispose']}" permission`);
+  if (body.move && !can(user, 'inv.manage')) throw forbidden(`Changing the location needs the "${LABELS['inv.manage']}" permission`);
   await conn.query("UPDATE stock_check_lines SET result = 'MISSING', checked_by = ?, checked_at = ? WHERE check_id = ? AND result IS NULL", [user.id, now, id]);
   const lines = await conn.query("SELECT l.item_id, l.result, i.status, i.location FROM stock_check_lines l JOIN items i ON i.id = l.item_id WHERE l.check_id = ? AND l.result IN ('MISSING', 'EXTRA') ORDER BY l.item_id", [id]);
   for (const l of lines) {

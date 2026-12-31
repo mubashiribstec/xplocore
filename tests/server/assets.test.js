@@ -296,6 +296,15 @@ d('requests from staff', () => {
     await fix(t, { status: 'FIXED', resolution: 'New battery' });
     expect(await state(id)).toMatchObject({ status: 'DONE', decision_note: 'Repaired: New battery' });
   });
+  it('lists can be narrowed to one record or some states', async () => {
+    const rows = await get('/requests'), done = rows.filter(r => r.status === 'DONE');
+    expect(done.length).toBeGreaterThan(0);
+    expect((await get(`/requests?id=${rows[0].id}`)).map(r => r.id)).toEqual([rows[0].id]);
+    const closed = await get('/requests?status=DONE,REJECTED');
+    expect(closed.map(r => r.id).sort()).toEqual(rows.filter(r => ['DONE', 'REJECTED'].includes(r.status)).map(r => r.id).sort());
+    const hidden = await mk({ name: 'Sales laptop', department: 'IT' });
+    expect(await get(`/items?id=${hidden}`, 'desk')).toEqual([]);          // the asset scope still applies
+  });
   it('giving back and losing an asset', async () => {
     const a = await mk({ name: 'Phone' }), b = await mk({ name: 'Badge' });
     for (const x of [a, b]) await act(x, 'assign', { employee_id: ids.omarEmp });
@@ -346,6 +355,23 @@ d('stock checks', () => {
     await send('delete', `/stock_checks/${id}`, 'store', undefined, 409);
     expect((await get(`/stock_checks/${id}/lines`, 'store')).find(l => l.item_id === b)).toMatchObject({ result: 'MISSING', checked_by: 'Stefan Store' });
   });
+  it('a note changes neither the result nor who looked', async () => {
+    const [a, b, c] = [await mk({ name: 'Till', location: 'Shop' }), await mk({ name: 'Scale', location: 'Shop' }), await mk({ name: 'Stool', location: 'Bar' })];
+    const { id } = await send('post', '/stock_checks', 'store', { location: 'Shop' }, 201);
+    const line = async (item) => (await get(`/stock_checks/${id}/lines`, 'store')).find(l => l.item_id === item), mark = (item, body, status = 200, who = 'store') => send('put', `/stock_checks/${id}/lines/${item}`, who, body, status);
+    expect((await get('/stock_checks', 'store')).find(x => x.id === id).title).toBe(`Stock check ${time.longDate(today)}`);
+    await mark(b, { note: 'ask the shop' });
+    expect(await line(b)).toMatchObject({ result: null, note: 'ask the shop', checked_by: null });
+    for (const code of [a, c]) await send('post', `/stock_checks/${id}/scan`, 'store', { code }, 200);
+    await mark(a, { note: 'scratched' }, 200, 'admin'); await mark(c, { note: 'from the bar' });
+    expect(await line(a)).toMatchObject({ result: 'FOUND', note: 'scratched', checked_by: 'Stefan Store' });
+    expect(await line(c)).toMatchObject({ result: 'EXTRA', note: 'from the bar' });
+    await mark(c, { result: null });
+    expect(await line(c)).toBeUndefined();
+    await mark(a, { result: 'LOST' }, 400);
+    await send('post', `/stock_checks/${id}/scan`, 'store', { code: 'https://x.example/#/items/%E0%A4%A' }, 404);
+    await send('delete', `/stock_checks/${id}`, 'store', undefined, 200);
+  });
   it('one department counts only its own assets', async () => {
     await mk({ name: 'Sales tablet', department: 'Sales' });
     const { id } = await send('post', '/stock_checks', 'desk', { title: 'Sales' }, 201);
@@ -369,6 +395,14 @@ d('licences, files and one asset in detail', () => {
     await send('delete', `/license-seats/${seats[0].id}`, 'admin', undefined, 200);
     expect((await get('/licenses')).find(l => l.id === id).seatsUsed).toBe(1);
     await send('get', `/licenses/${id}/seats`, 'sara', undefined, 403);
+  });
+  it('whoever keeps the licences sees names, not staff records', async () => {
+    await send('post', '/roles', 'admin', { id: 'LIC', label: 'Licences', permissions: 'sys.licenses', scope: 'SELF' }, 201);
+    await mkUser('lic', { username: 'lic', full_name: 'Lina Licence', role: 'LIC', department: 'IT' });
+    const people = await get('/people', 'lic');
+    expect(people.some(p => p.name === 'Omar Sales')).toBe(true);
+    expect(Object.keys(people[0]).some(k => /salary|bank|iban|cnic|phone|address/i.test(k))).toBe(false);
+    await send('get', '/people', 'sara', undefined, 403);
   });
   it('invoices and warranty cards are kept with the asset', async () => {
     const id = await mk({ name: 'Beamer', department: 'IT' }), pdf = Buffer.from('%PDF-1.4 test');

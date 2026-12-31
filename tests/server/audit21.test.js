@@ -1,6 +1,6 @@
 // Regression tests for the 2.1 audit. A = security, B = logic.
 import { beforeAll, afterAll, describe, it, expect } from 'vitest';
-import { HAS_DB, api, ids, boot, shutdown, mkUser, login, require, PW } from './helpers.js';
+import { HAS_DB, api, ids, boot, shutdown, mkUser, require, PW } from './helpers.js';
 
 const d = HAS_DB ? describe : describe.skip;
 let query, settings, time;
@@ -103,7 +103,8 @@ d('A: security', () => {
   });
   it('A7: a huge body is refused before it is read when not signed in', async () => {
     const r = await api('post', '/restore').set('Content-Type', 'application/json').send(`{"x":"${'a'.repeat(3 * 1024 * 1024)}"}`);
-    expect(r.status).toBe(401);
+    expect(r.status).toBe(413);
+    expect((await api('post', '/restore').attach('file', Buffer.alloc(3 * 1024 * 1024), 'x.tar.gz')).status).toBe(401);
   });
   it('B10: procurement alone cannot change or delete stock', async () => {
     const item = await send('post', '/items', 'admin', { name: 'Printer', category: 'Peripherals', status: 'AVAILABLE' }, 201);
@@ -273,21 +274,5 @@ d('B: logic', () => {
     await send('post', '/settings', 'admin', { audit_retention_days: 365 }, 200);
     await jobs.runDaily();
     expect((await one("SELECT COUNT(*) AS c FROM audit_logs WHERE action = 'OLD'")).c).toBe(0);
-  });
-  it('B7: a backup from version 1.x is linked and gets the new permissions', async () => {
-    const b = (await api('get', '/backup', 'admin')).body;
-    const data = JSON.parse(JSON.stringify(b.data));
-    data.employees = [{ id: `EMP-${ids.sara}`, name: 'Sara Staff', department: 'IT', base_salary: 80000, joining_date: '2024-01-14T19:00:00.000Z', is_active: 1 }];
-    data.roles = data.roles.map((r) => { const o = { ...r }; delete o.scope; if (o.id === 'HR') o.permissions = 'hr.view,hr.attendance,hr.leaves,hr.salaries,hr.users,hr.departments'; return o; });
-    data.attendance = []; data.leave_requests = []; data.leave_balances = []; data.salary_history = [];
-    delete data.id_sequences;
-    await send('post', '/restore', 'admin', { backup: { meta: { version: 1 }, data } }, 200);
-    await login('admin', 'admin');
-    const emp = await one('SELECT user_id, joining_date FROM employees WHERE id = ?', [`EMP-${ids.sara}`]);
-    expect(emp).toEqual({ user_id: ids.sara, joining_date: '2024-01-15' });
-    const role = await one("SELECT scope, permissions FROM roles WHERE id = 'HR'");
-    expect(role.scope).toBe('ALL');
-    expect(role.permissions).toContain('hr.leaves.approve');
-    expect((await one('SELECT COUNT(*) AS c FROM users u WHERE NOT EXISTS (SELECT 1 FROM employees e WHERE e.user_id = u.id)')).c).toBe(0);
   });
 });

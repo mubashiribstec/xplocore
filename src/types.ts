@@ -537,6 +537,8 @@ export interface PermissionCatalog {
 }
 export interface DeviceSession { id: string; created_at: string; last_seen_at: string; ip: string; user_agent: string; remember: boolean; current: boolean }
 
+/** `made_at` is local time of the company, as in the name of the file. */
+export interface Backup { name: string; size: number; kind: 'daily' | 'manual' | 'update' | 'restore' | 'reset' | 'other'; label: string; made_at: string }
 export interface HealthCheck { id: string; /** `advice` is worth improving, a `problem` should be solved now. */ state: 'ok' | 'advice' | 'problem'; title: string; text: string; /** Page and section where it can be changed. */ to?: [string, string] }
 export interface SystemInfo {
   checks: HealthCheck[];

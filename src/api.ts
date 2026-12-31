@@ -1,4 +1,4 @@
-import { Announcement, AssetAbout, AssetRequest, AttendanceCorrection, AttendanceRecord, AttendanceSummary, AuditLogEntry, ContactDetails, CustomField, DaySheetData, Department, DeviceSession, EmployeeDocument, Holiday, AssetOverviewData, HomeData, ImportResult, InventoryItem, LeaveBalance, LeaveCalendar, LeaveRequest, Letter, LetterTemplate, LicenseSeat, Loan, LoanPayment, LookupOption, Notification, OwnAsset, PayrollPreview, PermissionCatalog, PersonBalances, ReportInfo, ReportResult, Role, SalaryHistory, SalaryOverview, SettingsForm, Shift, StockCheckLine, StaffOverviewData, SystemInfo, SystemSettings, User, SearchGroup } from './types.ts';
+import { Announcement, AssetAbout, AssetRequest, AttendanceCorrection, AttendanceRecord, AttendanceSummary, AuditLogEntry, Backup, ContactDetails, CustomField, DaySheetData, Department, DeviceSession, EmployeeDocument, Holiday, AssetOverviewData, HomeData, ImportResult, InventoryItem, LeaveBalance, LeaveCalendar, LeaveRequest, Letter, LetterTemplate, LicenseSeat, Loan, LoanPayment, LookupOption, Notification, OwnAsset, PayrollPreview, PermissionCatalog, PersonBalances, ReportInfo, ReportResult, Role, SalaryHistory, SalaryOverview, SettingsForm, Shift, StockCheckLine, StaffOverviewData, SystemInfo, SystemSettings, User, SearchGroup } from './types.ts';
 import type { Session } from './lib/permissions.ts';
 import { datetimeLocal } from './lib/dates.ts';
 
@@ -55,11 +55,14 @@ async function request<T = any>(method: string, path: string, opts: RequestOptio
   return res.json();
 }
 
-const saveBlob = (blob: Blob, filename: string) => {
-  const url = URL.createObjectURL(blob);
+const follow = (url: string, filename: string) => {
   const a = document.createElement('a');
   a.href = url; a.download = filename;
-  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  document.body.appendChild(a); a.click(); a.remove();
+};
+const saveBlob = (blob: Blob, filename: string) => {
+  const url = URL.createObjectURL(blob);
+  follow(url, filename);
   URL.revokeObjectURL(url);
 };
 
@@ -168,10 +171,17 @@ export const apiService = {
     return request('POST', `${enc(module)}/import${dry ? '?dry=1' : ''}`, { form });
   },
   async downloadTemplate(module: string) { saveBlob(await request<Blob>('GET', `${enc(module)}/template`, { blob: true }), `${module}_template.xlsx`); },
-  async downloadBackup() {
-    saveBlob(await request<Blob>('GET', 'backup', { blob: true }), `xplocore-backup-${new Date().toISOString().slice(0, 10)}.json`);
+  getBackups(): Promise<Backup[]> { return request('GET', 'backups'); },
+  createBackup(): Promise<Backup> { return request('POST', 'backups', { body: {} }); },
+  deleteBackup(name: string) { return request('DELETE', `backups/${enc(name)}`); },
+  /** Handed to the browser, so that a large file does not have to fit into the memory. */
+  downloadBackup(name: string) { follow(`${API_BASE}/backups/${enc(name)}`, name); },
+  restoreBackup(name: string, password: string) { return request('POST', `backups/${enc(name)}/restore`, { body: { password } }); },
+  uploadBackup(file: File, password: string) {
+    const form = new FormData();
+    form.append('password', password); form.append('file', file);
+    return request('POST', 'restore', { form });
   },
-  restoreBackup(backup: any) { return request('POST', 'restore', { body: { backup } }); },
 
   // ------------------------------------------------------------------ people
   getUsers(): Promise<User[]> { return this.get('users'); },

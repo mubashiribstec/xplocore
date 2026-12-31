@@ -25,6 +25,7 @@ const start = async () => {
   const app = buildApp();
   // Listen first so /health answers "starting" while the database comes up.
   const server = app.listen(config.PORT, '0.0.0.0', () => console.log(`XploCore server listening on port ${config.PORT} (${config.NODE_ENV})`));
+  server.requestTimeout = 60 * 60 * 1000;               // a large backup may take long to upload
   try {
     await init();
     console.log('Database ready.');

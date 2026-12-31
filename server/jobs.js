@@ -9,6 +9,7 @@ const { isOn } = require('./authz/features');
 const attendance = require('./services/attendance');
 const salaries = require('./services/salaries');
 const reminders = require('./services/reminders');
+const backup = require('./backup');
 
 /** Staff whose last day has passed become inactive, together with their login. Safe to repeat. */
 const closeLeavers = () => withTx(async (conn) => {
@@ -43,11 +44,22 @@ const runDaily = async () => {
   await cleanUp();
 };
 
+/** The backup of the day. When it fails, those who look after backups hear about it once a day. */
+const dailyBackup = async () => {
+  try {
+    const made = await backup.daily();
+    if (made) await logAudit('SYSTEM', 'CREATE', 'backup', made.name);
+  } catch (e) {
+    console.error('[backup]', e.message);
+    await withTx(conn => reminders.tellAll(conn, [{ key: `backup:${orgToday()}`, text: e.message }], 'system.backup', { type: 'SYSTEM', page: 'settings/data', title: () => 'The daily backup could not be made.' }));
+  }
+};
+
 /** Hourly, so the change of day is picked up soon after midnight in any time zone. */
 const startJobs = () => {
-  const run = () => runDaily().catch(e => console.error('[jobs]', e.message));
+  const run = () => !backup.isRestoring() && runDaily().catch(e => console.error('[jobs]', e.message)).then(dailyBackup).catch(e => console.error('[backup]', e.message));
   run();
   setInterval(run, 60 * 60 * 1000).unref();
 };
 
-module.exports = { startJobs, runDaily };
+module.exports = { startJobs, runDaily, dailyBackup };

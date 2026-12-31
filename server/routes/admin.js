@@ -1,28 +1,27 @@
 'use strict';
 const express = require('express');
 const fs = require('fs');
+const crypto = require('crypto');
 const path = require('path');
 const bcrypt = require('bcrypt');
 const multer = require('multer');
 const ExcelJS = require('exceljs');
 const config = require('../config');
 const { query, withTx } = require('../db');
-const settings = require('../settings');
-const { cleanRow, rowsOut, insertSql, hasTable } = require('../schema');
+const { rowsOut } = require('../schema');
 const { audit } = require('../audit');
 const { toCsv } = require('../csv');
-const { h, bad, forbidden, notFound, HttpError, writeLimiter } = require('../http');
+const { h, bad, forbidden, notFound, writeLimiter } = require('../http');
 const { MODULES, can, requirePerm } = require('../authz/permissions');
-const { bumpUserCache, bumpRoleCache } = require('../auth/middleware');
+const { bumpUserCache } = require('../auth/middleware');
 const sessions = require('../auth/sessions');
-const { unseal } = require('../secret');
 const { words } = require('../search');
 const custom = require('../services/custom');
 const { listQuery, shapeRows, createRecord, updateRecord, mayUse, SALARY_FIELDS, PRIVATE_FIELDS } = require('./crud');
 const accounts = require('../services/accounts');
 const importer = require('../services/importer');
 const { orgToday } = require('../time');
-const { backfillAfter } = require('../migrate');
+const backup = require('../backup');
 const { SAFE_USER_COLUMNS } = require('./auth');
 
 const router = express.Router();
@@ -265,90 +264,62 @@ router.post('/:module/import', writeLimiter, mayImport, (req, res, next) => {
 }));
 
 // ------------------------------------------------------------------ backup / restore
-const SKIP_BACKUP = new Set(['schema_migrations', 'sessions', 'login_attempts']);
-const backupTables = async () => (await query(
-  "SELECT TABLE_NAME AS t FROM information_schema.tables WHERE table_schema = DATABASE() AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME"
-)).map(r => r.t).filter(t => !SKIP_BACKUP.has(t));
+const onlyAdmin = (msg) => (req, _res, next) => next(req.user.isAdmin ? undefined : forbidden(msg));
+/** For steps that replace or delete everything: whoever sits at an unlocked computer must also know the password. */
+const checkPassword = async (req) => {
+  const me = (await query('SELECT password FROM users WHERE id = ?', [req.user.id]))[0];
+  if (!me || !(await bcrypt.compare(String(req.body?.password || ''), me.password || ''))) throw bad('Password is incorrect');
+};
+const mayBackup = requirePerm('system.backup');
 
-router.get('/backup', requirePerm('system.backup'), h(async (req, res) => {
-  const data = {};
-  for (const t of await backupTables()) {
-    const rows = Array.from(await query(`SELECT * FROM \`${t}\``));
-    data[t] = t === 'users' ? rows.map(({ password_reset_hash: _h, password_reset_expires: _e, ...rest }) => rest) : rows;
-  }
-  const s = settings.get();
-  const schemaVersion = (await query('SELECT MAX(version) AS v FROM schema_migrations'))[0].v;
-  await audit(req, 'EXPORT', 'backup', Object.keys(data).length);
-  res.setHeader('Content-Type', 'application/json');
-  res.setHeader('Content-Disposition', `attachment; filename="xplocore-backup-${new Date().toISOString().slice(0, 10)}.json"`);
-  res.send(JSON.stringify({
-    meta: { exported_at: new Date().toISOString(), software_name: s.software_name, system_id: s.system_id, version: 2, schema_version: schemaVersion },
-    data
-  }));
+router.get('/backups', mayBackup, h(async (_req, res) => res.json(await backup.list())));
+router.post('/backups', writeLimiter, mayBackup, h(async (req, res) => {
+  const made = await backup.create('manual');
+  await audit(req, 'CREATE', 'backup', made.name);
+  res.status(201).json(made);
+}));
+router.get('/backups/:name', mayBackup, h(async (req, res) => {
+  const file = await backup.fileOf(req.params.name);
+  await audit(req, 'EXPORT', 'backup', req.params.name);
+  res.setHeader('Cache-Control', 'no-store');
+  res.download(file, req.params.name);
+}));
+router.delete('/backups/:name', writeLimiter, onlyAdmin('Only an administrator can delete a backup'), h(async (req, res) => {
+  await backup.remove(req.params.name);
+  await audit(req, 'DELETE', 'backup', req.params.name);
+  res.json({ success: true });
 }));
 
-// The large body is only read once we know an administrator is sending it.
-const onlyAdmin = (msg) => (req, _res, next) => next(req.user.isAdmin ? undefined : forbidden(msg));
-router.post('/restore', writeLimiter, onlyAdmin('Only an administrator can restore a backup'), express.json({ limit: '200mb' }), h(async (req, res) => {
-  const backup = req.body?.backup;
-  if (!backup || typeof backup.data !== 'object' || !backup.data) throw bad('This is not a XploCore backup file');
-  if (!Array.isArray(backup.data.users) || !backup.data.users.some(u => u.role === 'ADMIN' && u.password)) {
-    throw bad('The backup has no administrator account; restoring it would lock everyone out');
-  }
-  const keep = (({ system_id, license_key, license_expiry }) => ({ system_id, license_key, license_expiry }))(settings.get());
-  const restored = {};
-  // All or nothing: any bad row aborts the restore and the current data stays untouched.
-  await withTx(async (conn) => {
-    for (const t of await backupTables()) {
-      const rows = backup.data[t];
-      if (!Array.isArray(rows) || !hasTable(t)) continue;
-      await conn.query(`DELETE FROM \`${t}\``);
-      let n = 0;
-      for (const raw of rows) {
-        let row;
-        try {
-          row = cleanRow(t, raw);
-          if (!Object.keys(row).length) continue;
-          const q = insertSql(t, row);
-          await conn.query(q.sql, q.params);
-        } catch (e) {
-          throw new HttpError(400, `Restore stopped at table "${t}", row ${n + 1}: ${e.expose ? e.message : (e.sqlMessage || e.message)}. Nothing was changed.`);
-        }
-        n++;
-      }
-      restored[t] = n;
-    }
-    // An older backup lacks what later versions derived from it (staff links,
-    // data scopes, newer permissions…): derive it the same way the upgrade does.
-    await backfillAfter(conn, Number(backup.meta?.schema_version) || 1);
-    // The licence belongs to this installation, not to the backup.
-    await conn.query("UPDATE settings SET system_id = ?, license_key = ?, license_expiry = ? WHERE id = 'GLOBAL'", [keep.system_id, keep.license_key, keep.license_expiry]);
-    // Two-step codes of another installation cannot be read here; without this nobody using them could sign in.
-    for (const u of await conn.query('SELECT id, totp_secret FROM users WHERE totp_enabled = TRUE')) {
-      if (!unseal(u.totp_secret)) await conn.query('UPDATE users SET totp_enabled = 0, totp_secret = NULL, recovery_codes = NULL WHERE id = ?', [u.id]);
-    }
-    // The accounts may be different ones now: everybody signs in again.
-    await conn.query('DELETE FROM sessions');
-  });
-  await settings.load();
-  sessions.forget(); custom.bump(); bumpUserCache(); bumpRoleCache();
-  await audit(req, 'IMPORT', 'restore', Object.values(restored).reduce((a, b) => a + b, 0), restored);
-  res.json({ success: true, restored });
+const restoreFrom = async (req, res, file, name) => {
+  await checkPassword(req);
+  const { restored, saved } = await backup.restore(file);
+  await audit(req, 'RESTORE', 'backup', name, `${Object.values(restored).reduce((a, b) => a + b, 0)} records; before that a backup was made: ${saved}`);
+  res.json({ success: true, restored, saved });
+};
+const mayRestore = onlyAdmin('Only an administrator can restore a backup');
+router.post('/backups/:name/restore', writeLimiter, mayRestore, h(async (req, res) => restoreFrom(req, res, await backup.fileOf(req.params.name), req.params.name)));
+// A file from another computer. It is only read once we know an administrator is sending it.
+const uploadBackup = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => fs.mkdir(backup.DIR, { recursive: true }, e => cb(e, backup.DIR)),
+    filename: (_req, _file, cb) => cb(null, `upload-${crypto.randomBytes(6).toString('hex')}.part`)
+  }),
+  limits: { files: 1, fileSize: 50 * 1024 ** 3 }
+});
+router.post('/restore', writeLimiter, mayRestore, uploadBackup.single('file'), h(async (req, res) => {
+  if (!req.file) throw bad('Choose a backup file');
+  try { await restoreFrom(req, res, req.file.path, String(req.file.originalname).slice(0, 80)); } finally { fs.rm(req.file.path, { force: true }, () => {}); }
 }));
 
 // ------------------------------------------------------------------ factory reset
-const WIPE = ['attendance', 'attendance_delete_requests', 'leave_requests', 'leave_balances', 'salary_history',
-  'employee_documents', 'employees', 'notifications', 'announcements', 'movements', 'maintenance_logs',
-  'gate_passes', 'items', 'budgets', 'suppliers', 'licenses', 'departments', 'audit_logs', 'id_sequences', 'loans', 'loan_payments',
-  'payroll_adjustments', 'employee_components', 'salary_rates', 'requests', 'stock_checks', 'stock_check_lines', 'item_documents', 'license_seats', 'announcement_acks', 'login_attempts', 'reminders'];
-
 router.post('/admin/factory-reset', writeLimiter, h(async (req, res) => {
   if (!req.user.isAdmin) throw forbidden('Only an administrator can reset the system');
   if (req.body?.confirm !== 'RESET') throw bad('Type RESET to confirm');
-  const me = (await query('SELECT password FROM users WHERE id = ?', [req.user.id]))[0];
-  if (!me || !(await bcrypt.compare(String(req.body?.password || ''), me.password || ''))) throw bad('Password is incorrect');
+  await checkPassword(req);
+  await backup.create('reset');
   await withTx(async (conn) => {
-    for (const t of WIPE) await conn.query(`DELETE FROM \`${t}\``);
+    for (const t of await backup.recordTables(conn)) await conn.query(`DELETE FROM \`${t}\``);
+    await conn.query('DELETE FROM login_attempts');
     await conn.query('DELETE FROM users WHERE id <> ?', [req.user.id]);
     await conn.query('DELETE FROM sessions WHERE user_id <> ?', [req.user.id]);
     await conn.query('UPDATE users SET team_lead_id = NULL, manager_id = NULL, department = NULL, scope_departments = NULL, shift_id = NULL WHERE id = ?', [req.user.id]);

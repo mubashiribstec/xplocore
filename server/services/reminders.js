@@ -60,4 +60,4 @@ const run = async (conn) => {
   await conn.query('DELETE FROM reminders WHERE sent_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 400 DAY)');
 };
 
-module.exports = { run, remindOnce };
+module.exports = { run, remindOnce, tellAll };

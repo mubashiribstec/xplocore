@@ -23,7 +23,7 @@ const GoneAssets: React.FC<{ sub?: string }> = ({ sub }) => {
   return (
     <div className="space-y-5">
       {can('reports.view') && <PageActions><Button tone="secondary" icon="fa-chart-column" onClick={() => go('reports', 'disposed')}>Report by period</Button></PageActions>}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
         {stat(ItemStatus.SOLD, 'Sold', prices ? `for ${money(sum(gone.filter(i => i.status === ItemStatus.SOLD), 'salePrice'))}` : undefined)}
         {stat(ItemStatus.SCRAPPED, 'Scrapped', prices ? `bought for ${money(sum(gone.filter(i => i.status === ItemStatus.SCRAPPED), 'cost'))}` : undefined)}
         {stat(ItemStatus.LOST, 'Lost', prices ? `bought for ${money(sum(gone.filter(i => i.status === ItemStatus.LOST), 'cost'))}` : undefined)}

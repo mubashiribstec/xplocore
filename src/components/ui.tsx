@@ -53,7 +53,7 @@ const ICON_TONES = {
 };
 /** Icon-only button; `label` is required because it is the only name it has. */
 export const IconButton: React.FC<{ icon: string; label: string; tone?: keyof typeof ICON_TONES; onClick?: () => void; disabled?: boolean }> = ({ icon, label, tone = 'neutral', onClick, disabled }) => (
-  <button type="button" title={label} aria-label={label} onClick={onClick} disabled={disabled} className={`w-9 h-9 shrink-0 rounded-lg flex items-center justify-center transition disabled:opacity-40 ${ICON_TONES[tone]}`}>
+  <button type="button" title={label} aria-label={label} onClick={onClick} disabled={disabled} className={`w-9 h-9 shrink-0 rounded-lg inline-flex align-middle items-center justify-center transition disabled:opacity-40 ${ICON_TONES[tone]}`}>
     <i className={`fas ${icon} text-xs`} aria-hidden="true"></i>
   </button>
 );
@@ -305,7 +305,7 @@ export const Menu: React.FC<{ label: string; items: MenuItem[]; children?: React
   return (
     <>
       <button ref={button} type="button" aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={toggle}
-        className={className || 'w-9 h-9 shrink-0 rounded-lg flex items-center justify-center transition bg-slate-100 text-slate-600 hover:bg-slate-200'}>
+        className={className || 'w-9 h-9 shrink-0 rounded-lg inline-flex align-middle items-center justify-center transition bg-slate-100 text-slate-600 hover:bg-slate-200'}>
         {children || <i className="fas fa-ellipsis-vertical text-xs" aria-hidden="true"></i>}
       </button>
       {open && at && createPortal(

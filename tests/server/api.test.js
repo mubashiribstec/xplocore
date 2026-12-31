@@ -17,6 +17,7 @@ process.env.DB_NAME = process.env.TEST_DB_NAME || 'smartstock_test';
 process.env.DB_USER = process.env.TEST_DB_USER || 'inventory_user';
 process.env.DB_PASSWORD = process.env.TEST_DB_PASSWORD || 'inventory_password';
 process.env.UPLOAD_DIR = process.env.TEST_UPLOAD_DIR || '/tmp/smartstock-test-uploads';
+process.env.BACKUP_DIR = `${process.env.UPLOAD_DIR}-backups`;
 
 const require = createRequire(import.meta.url);
 const { pool, query } = require('../../server/db');
@@ -143,7 +144,7 @@ describeDb('users, roles and scope', () => {
     await mk('aud', { username: 'audi', full_name: 'Audi Tor', role: 'AUDITOR', department: 'IT' });   // custom role is assignable
   });
   it('S2/S4: staff cannot read accounts, payroll, audit log or exports', async () => {
-    for (const url of ['/users', '/users/export', '/salary_history', '/salary_history/export', '/audit-logs', '/audit_logs/export', '/backup', '/budgets', '/items']) {
+    for (const url of ['/users', '/users/export', '/salary_history', '/salary_history/export', '/audit-logs', '/audit_logs/export', '/backups', '/budgets', '/items']) {
       expect((await api('get', url, 'sara')).status, url).toBe(403);
     }
   });
@@ -460,28 +461,6 @@ describeDb('notifications, documents and admin tools', () => {
     const emp = (await api('get', '/employees', 'admin')).body.find(e => e.id === ids.bobEmp);
     expect(emp).toMatchObject({ is_active: false, user_id: null });
     expect((await api('get', '/me', 'bob')).status).toBe(401);
-  });
-  it('D5: backup and restore round-trip inside one transaction', async () => {
-    const b = await api('get', '/backup', 'admin').buffer(true).parse((res, cb) => { let d = ''; res.on('data', c => { d += c; }); res.on('end', () => cb(null, JSON.parse(d))); });
-    expect(b.status).toBe(200);
-    const backup = b.body;
-    expect(backup.data.users[0]).not.toHaveProperty('password_reset_hash');
-    const before = (await api('get', '/employees', 'admin')).body.length;
-    await api('post', '/suppliers', 'admin').send({ name: 'Created after backup' });
-    // A broken backup changes nothing.
-    const broken = JSON.parse(JSON.stringify(backup));
-    broken.data.items.push({ id: 'BAD', name: 'x', cost: 'not-a-number' });
-    const fail = await api('post', '/restore', 'admin').send({ backup: broken });
-    expect(fail.status).toBe(400);
-    expect((await api('get', '/suppliers', 'admin')).body.some(s => s.name === 'Created after backup')).toBe(true);
-    const ok = await api('post', '/restore', 'admin').send({ backup });
-    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
-    expect((await api('get', '/me', 'admin')).status).toBe(401);           // everyone signs in again after a restore
-    await login('admin', 'admin', 'Correct#12345');
-    await login('hr', 'hira', 'Password#1');
-    expect((await api('get', '/suppliers', 'admin')).body.some(s => s.name === 'Created after backup')).toBe(false);
-    expect((await api('get', '/employees', 'admin')).body.length).toBe(before);
-    expect((await api('post', '/restore', 'hr').send({ backup })).status).toBe(403);
   });
   it('factory reset needs the password and really clears data', async () => {
     expect((await api('post', '/admin/factory-reset', 'admin').send({ confirm: 'RESET', password: 'wrong' })).status).toBe(400);

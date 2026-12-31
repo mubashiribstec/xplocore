@@ -93,9 +93,9 @@ const AttendanceModule: React.FC<{ currentUser: User; settings: SystemSettings }
     <div className="space-y-5">
       <PageActions>
         {mayAskCorrection() && <Button tone="secondary" icon="fa-calendar-plus" onClick={() => setCorrect({})}>Add a missing day</Button>}
-        {others && <Button tone="secondary" icon="fa-print" onClick={print}>Print month</Button>}
         <Menu label="More" items={[
           { label: 'Record attendance for one person', icon: 'fa-user-pen', onClick: () => setEditing({}), hidden: !manage },
+          { label: 'Print month', icon: 'fa-print', onClick: print, hidden: !others },
           { label: 'Export as CSV', icon: 'fa-file-csv', onClick: () => apiService.exportCsv('attendance').catch(e => toast.error(e.message)), hidden: !can('data.export') },
           { label: 'Holidays', icon: 'fa-umbrella-beach', onClick: () => go('lists', 'holidays'), hidden: !can('hr.calendar') },
           { label: 'Shifts', icon: 'fa-clock', onClick: () => go('lists', 'shifts'), hidden: !can('hr.calendar') }

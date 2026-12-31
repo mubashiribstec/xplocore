@@ -12,6 +12,7 @@ const DEFAULT_LICENSE_SECRET = 'smartstock_enterprise_master_key_2025';
 
 const config = {
   NODE_ENV, IS_PROD, IS_TEST,
+  VERSION: require('../package.json').version,
   PORT: Number(process.env.PORT) || 3000,
   JWT_SECRET: process.env.JWT_SECRET || DEFAULT_JWT_SECRET,
   LICENSE_SECRET: process.env.LICENSE_SECRET || DEFAULT_LICENSE_SECRET,
@@ -21,6 +22,7 @@ const config = {
   TRUST_PROXY: process.env.TRUST_PROXY ? (Number(process.env.TRUST_PROXY) || process.env.TRUST_PROXY) : false,
   PUBLIC_URL: (process.env.PUBLIC_URL || '').replace(/\/$/, ''),
   UPLOAD_DIR: process.env.UPLOAD_DIR || path.join(__dirname, '..', 'uploads'),
+  BACKUP_DIR: process.env.BACKUP_DIR || path.join(__dirname, '..', 'backups'),
   STATIC_DIR: path.join(__dirname, '..', 'dist'),
   DB: {
     host: process.env.DB_HOST || '127.0.0.1',

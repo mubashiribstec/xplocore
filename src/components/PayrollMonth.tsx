@@ -88,7 +88,7 @@ const PayrollMonth: React.FC<{ onRefresh: () => void }> = ({ onRefresh }) => {
         ]} />
       </PageActions>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
         <Stat label="To pay" value={data ? money(sum(toPay)) : '…'} hint={data ? plural(toPay.length, 'person', 'people') : ' '} active={show === 'OPEN'} onClick={() => setShow(show === 'OPEN' ? '' : 'OPEN')} />
         <Stat label="Paid" value={data ? money(sum(paid)) : '…'} hint={data ? plural(paid.length, 'person', 'people') : ' '} active={show === 'PAID'} onClick={() => setShow(show === 'PAID' ? '' : 'PAID')} />
         <Stat label="Needs attention" value={data ? stuck.length : '…'} hint={!data ? ' ' : stuck.length ? 'no salary set, or more taken off than earned' : 'nothing'} active={show === 'STUCK'} onClick={() => setShow(show === 'STUCK' ? '' : 'STUCK')} />

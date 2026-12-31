@@ -469,7 +469,7 @@ try {
   check(/Attendance/.test(menu) && /Leave/.test(menu), 'staff menu shows attendance and leave');
   await openTab(sp, 'items');
   check(await sp.getByText('You do not have access to this page').count() === 1, 'a staff member cannot open the asset register by URL');
-  for (const url of ['/users', '/salary_history', '/items', '/audit-logs', '/backup']) {
+  for (const url of ['/users', '/salary_history', '/items', '/audit-logs', '/backups']) {
     const r = await api(sp, 'GET', url);
     if (r.status !== 403) problems.push(`staff GET ${url} returned ${r.status}`);
   }

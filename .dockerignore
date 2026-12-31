@@ -4,6 +4,7 @@
 node_modules
 dist
 uploads
+backups
 tests
 *.md
 .env

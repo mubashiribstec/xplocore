@@ -8,7 +8,8 @@ const compression = require('compression');
 const config = require('./config');
 const { query } = require('./db');
 const settings = require('./settings');
-const { requestId, errorHandler, h } = require('./http');
+const { requestId, errorHandler, h, HttpError } = require('./http');
+const { isRestoring } = require('./backup');
 const { authenticate, optionalAuth, requireSafeAccount, licenseGuard } = require('./auth/middleware');
 
 /** Sends the copy that was packed at build time (vite.config.ts) when the browser can read it. */
@@ -54,10 +55,7 @@ const buildApp = () => {
   app.use(compression());
   if (config.CORS_ORIGIN) app.use(cors({ origin: config.CORS_ORIGIN }));
 
-  // A backup file is far larger than any normal request; its route reads the
-  // body itself, after the caller has been identified (routes/admin.js).
-  const json = express.json({ limit: '1mb' });
-  app.use((req, res, next) => (req.path === '/api/restore' ? next() : json(req, res, next)));
+  app.use(express.json({ limit: '1mb' }));
 
   app.get('/health', h(async (_req, res) => {
     let db = false;
@@ -70,6 +68,8 @@ const buildApp = () => {
   const auth = require('./routes/auth');
   const settingsRoutes = require('./routes/settings');
 
+  // While a backup is being restored nothing may be written: it would be lost, or mixed with the restored records.
+  api.use((req, _res, next) => next(isRestoring() && !['GET', 'HEAD'].includes(req.method) ? new HttpError(503, 'A backup is being restored. Please try again in a few minutes.') : undefined));
   // 1. Public
   api.get('/start', optionalAuth, auth.start);
   api.get('/settings', optionalAuth, settingsRoutes.getSettings);

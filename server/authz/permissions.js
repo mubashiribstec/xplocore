@@ -57,7 +57,7 @@ const CATALOG = [
     ['system.lists', 'Lists, fields and letters', 'Dropdown options, own fields and letter texts'],
     ['system.roles', 'Roles', 'Create and change roles, up to one\'s own access'],
     ['system.audit', 'Audit log', 'See who did what, and system health'],
-    ['system.backup', 'Backups', 'Create and download backups']
+    ['system.backup', 'Backups', 'Create and download backups. They hold all data, including salaries and private details']
   ] }
 ];
 const ALL_PERMISSIONS = CATALOG.flatMap(g => g.items.map(([key]) => key));

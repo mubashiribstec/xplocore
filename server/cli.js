@@ -1,0 +1,100 @@
+#!/usr/bin/env node
+'use strict';
+/**
+ * Help from the command line, for whoever looks after the server. The software
+ * may go on running meanwhile.
+ *
+ *   Docker:   docker compose exec app node server/cli.js <command>
+ *   without:  node server/cli.js <command>
+ */
+const HELP = `XploCore, commands:
+
+  status                     is everything all right?
+  password <username>        new one-time password for somebody who cannot sign in any more
+                             (also unblocks the account and turns two-step sign-in off)
+  backup                     make a backup now
+  backups                    list the backups
+  restore <file> --yes       replace all data with a backup (a name from the list, or a path)
+  licence                    show the System ID and the state of the licence
+  licence <key>              activate with a key
+  licence --create [date]    activate with a key made with the LICENSE_SECRET of this
+                             installation, without an end or until a date (YYYY-MM-DD)
+`;
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const say = (...a) => process.stdout.write(`${a.join(' ')}\n`);
+const stop = (msg) => { process.stderr.write(`${msg}\n`); process.exitCode = 1; };
+const size = (n) => require('./services/health').bytes(n);
+
+const COMMANDS = {
+  async status() {
+    const { checks, details } = await require('./services/health').health(null);
+    for (const [k, v] of details) say(`${k}: ${v}`);
+    say('');
+    for (const c of checks) say(`${{ ok: '  ok    ', advice: '  better', problem: '  WRONG ' }[c.state]}  ${c.title}: ${c.text}`);
+    if (checks.some(c => c.state === 'problem')) process.exitCode = 2;
+  },
+  async password([username]) {
+    if (!username) return stop('Whose password? Example: password admin');
+    const { withTx } = require('./db');
+    const temp = `${crypto.randomBytes(9).toString('base64url').replace(/[-_]/g, 'x')}#7a`, hash = await require('bcrypt').hash(temp, 10);
+    const user = await withTx(async (conn) => {
+      const u = (await conn.query('SELECT id, username, is_active FROM users WHERE username = ?', [username]))[0];
+      if (!u) return null;
+      await conn.query('UPDATE users SET password = ?, force_password_change = 1, is_active = 1, totp_enabled = 0, totp_secret = NULL, totp_last_step = NULL, recovery_codes = NULL, password_changed_at = UTC_TIMESTAMP() WHERE id = ?', [hash, u.id]);
+      await conn.query('DELETE FROM login_attempts');
+      await require('./auth/sessions').endAll(conn, u.id);
+      return u;
+    });
+    if (!user) return stop(`There is no account "${username}".`);
+    await require('./audit').logAudit('SYSTEM', 'UPDATE', 'users', user.id, 'password reset on the server');
+    say(`Username:  ${user.username}\nPassword:  ${temp}\n\nIt works once: a new password must be chosen after signing in.${user.is_active ? '' : '\nThe account was switched off and is active again.'}`);
+  },
+  async backup([kind = 'manual']) {
+    const backup = require('./backup');
+    if (!backup.KINDS[kind]) return stop(`Unknown kind of backup: ${kind}`);
+    const b = await backup.create(kind);
+    say(`${path.join(backup.DIR, b.name)} (${size(b.size)})`);
+  },
+  async backups() {
+    const { list, DIR } = require('./backup'), all = await list();
+    say(`${all.length} in ${DIR}`);
+    for (const b of all) say(`${b.made_at}  ${size(b.size).padStart(7)}  ${b.label.padEnd(28)}${b.name}`);
+  },
+  async restore(args) {
+    const name = args.find(a => a !== '--yes'), { fileOf, restore } = require('./backup');
+    if (!name) return stop('Which backup? See the list with: backups');
+    const file = fs.existsSync(name) ? path.resolve(name) : await fileOf(name);
+    if (!args.includes('--yes')) return stop(`This replaces all present data with ${path.basename(file)}.\nWhat is there now is saved as a backup first. If you are sure, add --yes`);
+    const r = await restore(file);
+    const n = Object.values(r.restored).reduce((a, b) => a + b, 0);
+    await require('./audit').logAudit('SYSTEM', 'RESTORE', 'backup', path.basename(file), `${n} records; before that a backup was made: ${r.saved}`);
+    say(`Restored ${n} records. What was there before: ${r.saved}\nIf the software is running, start it again so that it reads the new settings.`);
+  },
+  async licence([key, until]) {
+    const settings = require('./settings'), { generateLicense, verifyLicense } = require('./license'), id = settings.get().system_id;
+    if (key === '--create') {
+      if (until && !/^\d{4}-\d\d-\d\d$/.test(until)) return stop('The date must look like 2027-12-31');
+      key = generateLicense(id, until || '2099-12-31');
+    }
+    if (key) {
+      const v = verifyLicense(key, id);
+      if (!v.valid) return stop(`This key does not fit this installation: ${v.error}`);
+      await settings.update({ license_key: key, license_expiry: v.payload.expiry });
+    }
+    const l = settings.licenseState();
+    say(`System ID:  ${id}\nLicence:    ${l.valid ? `active until ${l.expiry}` : `not active (${l.reason})`}`);
+    if (!l.valid) process.exitCode = 2;
+  }
+};
+COMMANDS.license = COMMANDS.licence;
+
+const main = async () => {
+  const [name, ...args] = process.argv.slice(2), run = COMMANDS[name];
+  if (!run) { say(HELP); if (name) process.exitCode = 1; return; }
+  await require('./index').init();
+  await run(args);
+};
+main().catch(e => stop(e.sqlMessage || e.message)).finally(() => require('./db').pool.end().catch(() => {}));

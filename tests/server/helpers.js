@@ -12,6 +12,7 @@ process.env.DB_NAME = (process.env.TEST_DB_NAME || 'smartstock_test') + own;
 process.env.DB_USER = process.env.TEST_DB_USER || 'inventory_user';
 process.env.DB_PASSWORD = process.env.TEST_DB_PASSWORD || 'inventory_password';
 process.env.UPLOAD_DIR = (process.env.TEST_UPLOAD_DIR || '/tmp/smartstock-test-uploads') + own;
+process.env.BACKUP_DIR = `${process.env.UPLOAD_DIR}-backups`;
 
 export const require = createRequire(import.meta.url);
 export const PW = 'Password#1';

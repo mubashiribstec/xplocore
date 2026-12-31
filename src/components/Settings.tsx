@@ -8,7 +8,8 @@ import { onlyChanges } from '../lib/changes.ts';
 import { useUnsaved } from '../lib/unsaved.ts';
 import { matchesSearch, plural } from '../lib/text.ts';
 import { go } from '../lib/route.ts';
-import { confirmDialog, promptDialog } from './Confirm.tsx';
+import { promptDialog } from './Confirm.tsx';
+import Backups from './Backups.tsx';
 import { Control, isGroup } from './FieldControl.tsx';
 import { BrandMark } from './Brand.tsx';
 import Activation from './Activation.tsx';
@@ -80,41 +81,20 @@ const MailTest: React.FC<{ unsaved: boolean }> = ({ unsaved }) => {
 const DataCards: React.FC = () => {
   const [busy, setBusy] = useState('');
   const run = async (key: string, fn: () => Promise<string>) => { setBusy(key); try { toast.success(await fn(), { duration: 6000 }); } catch (e: any) { toast.error(e.message || 'That did not work', { duration: 9000 }); } finally { setBusy(''); } };
-  const restore = async (file: File) => {
-    if (!await confirmDialog({ title: 'Replace all data with this backup?', body: `${file.name}\n\nEverything entered since that backup is lost. If anything in the file is invalid, nothing is changed.`, tone: 'danger', confirmLabel: 'Restore' })) return;
-    run('restore', async () => {
-      let backup: any;
-      try { backup = JSON.parse(await file.text()); } catch { throw new Error('This file is not a backup'); }
-      await apiService.restoreBackup(backup);
-      setTimeout(() => window.location.reload(), 1500);       // accounts and sign-ins now come from the backup
-      return 'Backup restored. Please sign in again.';
-    });
-  };
   const wipe = async () => {
     if (!await promptDialog({
       title: 'Delete all data?', tone: 'danger', confirmLabel: 'Continue', input: { label: 'Type RESET to continue', match: 'RESET' },
-      body: 'This deletes all staff, assets, attendance, leave, payroll and every account except yours. Settings, licence, roles, lists, shifts and holidays are kept.\n\nCreate a backup first.'
+      body: 'This deletes all staff, assets, attendance, leave, payroll and every account except yours. Settings, licence, roles, lists, shifts and holidays are kept.\n\nA backup is made first, so you can go back.'
     })) return;
     const password = await promptDialog({ title: 'Confirm with your password', tone: 'danger', confirmLabel: 'Delete all data', input: { label: 'Your password', type: 'password' } });
     if (password) run('wipe', async () => { await apiService.factoryReset(password); setTimeout(() => window.location.reload(), 1200); return 'All data was deleted'; });
   };
   return (
     <>
-      <Card title="Backup" icon="fa-box-archive">
-        <p className="text-sm text-slate-600 mb-4">The backup file holds every record, including personal data and salaries. Store it safely.</p>
-        <div className="flex flex-wrap gap-3">
-          <Button icon="fa-download" busy={busy === 'backup'} onClick={() => run('backup', async () => { await apiService.downloadBackup(); return 'Backup downloaded'; })}>Download backup</Button>
-          {can('system.settings') && (
-            <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold border border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer focus-within:ring-2 focus-within:ring-primary-500">
-              <i className={`fas ${busy === 'restore' ? 'fa-spinner animate-spin' : 'fa-upload'}`} aria-hidden="true"></i> Restore a backup
-              <input type="file" accept="application/json,.json" className="sr-only" disabled={!!busy} onChange={e => { const f = e.target.files?.[0]; if (f) restore(f); e.target.value = ''; }} />
-            </label>
-          )}
-        </div>
-      </Card>
+      <Backups />
       {can('system.settings') && (
         <Card title="Start again" icon="fa-trash-alt" className="border-rose-200">
-          <p className="text-sm text-slate-600 mb-4">Deletes staff, assets, attendance, leave, payroll and all accounts except yours. Useful to clear practice data before going live.</p>
+          <p className="text-sm text-slate-600 mb-4">Deletes staff, assets, attendance, leave, payroll and all accounts except yours. Useful to clear practice data before going live. A backup is made first.</p>
           <Button tone="danger" busy={busy === 'wipe'} onClick={wipe}>Delete all data</Button>
         </Card>
       )}

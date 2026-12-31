@@ -15,13 +15,13 @@ const TABLES: Record<string, [string, string?]> = {
   leave_requests: ['Leave', 'leaves'], leave_balances: ['Leave days', 'leaves'], salary_history: ['Payslip', 'salaries'], salary_increments: ['Salary change', 'salaries'], loans: ['Advance or loan', 'salaries'], employee_documents: ['Document', 'employees'],
   items: ['Asset', 'items'], kits: ['Kit', 'kits'], movements: ['Movement', 'movements'], maintenance_logs: ['Maintenance', 'maintenance'], gate_passes: ['Gate pass', 'gate_pass'], budgets: ['Budget', 'budgets'], suppliers: ['Supplier', 'suppliers'],
   licenses: ['Software licence', 'licenses'], requests: ['Request', 'home'], stock_checks: ['Stock check', 'items'], announcements: ['Announcement', 'announcements'], holidays: ['Holiday', 'lists'], shifts: ['Shift', 'lists'], lookup_options: ['List entry', 'lists'],
-  custom_fields: ['Own field', 'lists'], letter_templates: ['Letter', 'lists'], salary_components: ['Allowance or deduction', 'lists'], settings: ['Settings', 'settings'], system: ['System', 'system-health']
+  custom_fields: ['Own field', 'lists'], letter_templates: ['Letter', 'lists'], salary_components: ['Allowance or deduction', 'lists'], settings: ['Settings', 'settings'], backup: ['Backup', 'settings'], system: ['System', 'system-health']
 };
 const ACTIONS: Record<string, string> = {
   CREATE: 'added', UPDATE: 'changed', DELETE: 'deleted', LOGIN: 'signed in', 'LOGIN-FAILED': 'failed sign-in', LOGOUT: 'signed out', PASSWORD: 'password', APPROVED: 'approved', REJECTED: 'rejected', CANCELLED: 'cancelled', PAY: 'paid', INCREMENT: 'salary changed',
-  'CHECK-IN': 'checked in', 'CHECK-OUT': 'checked out', ASSIGN: 'handed out', RETURN: 'returned', RECEIVE: 'received', DISPOSE: 'sold or scrapped', IMPORT: 'imported', EXPORT: 'downloaded', RESET: 'reset', CLOSE: 'closed'
+  'CHECK-IN': 'checked in', 'CHECK-OUT': 'checked out', ASSIGN: 'handed out', RETURN: 'returned', RECEIVE: 'received', DISPOSE: 'sold or scrapped', IMPORT: 'imported', EXPORT: 'downloaded', RESET: 'reset', RESTORE: 'restored', CLOSE: 'closed'
 };
-const RED = new Set(['DELETE', 'REJECTED', 'RESET', 'DISPOSE', 'LOGIN-FAILED']);
+const RED = new Set(['DELETE', 'REJECTED', 'RESET', 'RESTORE', 'DISPOSE', 'LOGIN-FAILED']);
 const show = (v: unknown): string => {
   if (v === null || v === undefined || v === '') return 'empty';
   if (typeof v === 'boolean') return v ? 'yes' : 'no';

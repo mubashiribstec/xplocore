@@ -248,12 +248,12 @@ creates or changes.
 | --- | --- | --- | --- |
 | GET | `/notifications` | everybody | Own alerts |
 | GET | `/notifications/unread-count` | everybody | |
-| POST | `/notifications` | who manages others | `{ recipient_id, message }`, a message to one person |
+| POST | `/notifications` | `hr.leaves.approve`, `hr.attendance.manage`, `hr.employees.manage` or `hr.announce` | `{ recipient_id, message }`, a message to one person |
 | POST | `/notifications/read` | everybody | `{ ids: [] }` |
 | POST | `/notifications/clear-read` | everybody | |
 | GET | `/search` | everybody | `?q=`. Groups of what the caller may see |
-| GET | `/reports` | everybody | Reports the caller may open |
-| GET | `/reports/:id` | per report | `?from=&to=&department=&format=csv`. One year at most |
+| GET | `/reports` | `reports.view` | Reports the caller may open |
+| GET | `/reports/:id` | `reports.view`, and what the report is about | `?from=&to=&department=&format=csv`. One year at most |
 
 Reports: `attendance`, `leave`, `leave_days`, `staff`, `documents`, `payroll`, `bank`, `fund`,
 `loans`, `assets`, `holders`, `repairs`, `disposed`, `asset_dates`, `movements`.

@@ -1,5 +1,78 @@
 # Changelog
 
+## 3.0.0
+
+The largest update so far: new screens, new rules and far more control without a
+programmer. Nothing you entered is lost; the database is upgraded automatically.
+
+### Before you update
+- Run the new installer over the old version: `install.cmd` on Windows, `./install.sh` on
+  Linux and Mac. It finds the earlier installation, makes a backup, keeps data and
+  passwords, and goes back by itself if the new version does not start.
+- Everybody signs in once more. Who still has a weak password chooses a new one.
+- Roles can do what they could do before, with two exceptions: who only looks after assets
+  sees the names of staff but no longer their records, and downloading lists needs its own
+  permission. Several permissions were split into smaller ones, so have a look at **Roles**.
+- A yearly budget now counts purchases of the present year only, a monthly one those of the
+  present month. The sum of all years is shown as well.
+- Programs that use the API must send `token: true` when they sign in.
+
+### Installing and looking after it
+- **One-click install** for Windows, Linux and Mac that looks for an earlier installation
+  first. `--check` says whether everything is all right, `--domain` sets up https.
+- **Backups** every day and by hand, with all files, restored on the screen or from the
+  command line. Backups of earlier versions still work.
+- **System health** in plain words, and help from the command line for a lost password.
+
+### More control
+- **Some 95 settings** with explanations, search and *Discard*. Parts you do not use can be
+  switched off.
+- **40 permissions** instead of 19, with explanations; exceptions for one person; people who
+  look after several departments; assets limited to a department or to one's own.
+- **Lists and fields:** leave types, kinds of document, ways to pay, asset categories,
+  locations… and **own fields** for staff and assets.
+- **Letters** such as salary certificates, with your own texts.
+- Name, logo, colour, and light or dark background.
+
+### Staff, attendance and leave
+- Staff window with documents (end dates, reminders), assets, leave, pay, history, letters.
+- Attendance by day, month and list; corrections that staff ask for; breaks, half days,
+  overtime, check-in only from the office network, forgotten check-outs.
+- Leave says what it costs before it is sent. Calendar, one or two approvals, notice, days
+  carried over, share of the year for new staff.
+- Announcements can ask for a confirmation. Messages to one person.
+
+### Payroll
+- The whole month on one page, with drafts; pay everybody at once; list for the bank.
+- Allowances and deductions, salary by month, overtime, rounding.
+- **Advances and loans**, repaid from the salary by themselves.
+
+### Assets
+- One window per asset with history, repairs and files; the same actions for many at once.
+- **My assets:** staff ask for equipment, report problems, give back, confirm receipt.
+- **Stock checks** with the camera of a phone, labels, regular services.
+- After a repair the asset goes back to the person who had it.
+- Deliveries in parts, budgets per month or year, software licences with names.
+
+### Easier and faster
+- **One search** (Ctrl+K) for people, assets, papers, settings, pages and actions.
+- New look with charts for assets and staff, sortable tables, cards on phones; can be
+  installed like an app. Nothing typed is lost without a question.
+- Reports, payroll and the audit log are two to four times faster with many records.
+
+### Security
+- Two-step sign-in, signed-in devices that can be ended, blocking after wrong passwords,
+  rules for passwords.
+- Audit log with old and new values, and from where somebody signed in.
+- Sign-in data is out of reach for scripts, the mail password is encrypted, uploads are
+  checked by content.
+
+### For developers
+- `GUIDE.md`, `INSTALL.md`, `docs/DEVELOPER.md` and `docs/API.md` are new. A test compares the
+  API page with the program.
+- More than 280 tests and a browser test on every push, with Node 22, 24 and 26, and trials of both
+  installers. All packages are up to date.
+
 ## 2.2.0
 
 Tested like a real office: owner, HR, accountant, manager, storekeeper and staff

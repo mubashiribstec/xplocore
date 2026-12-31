@@ -326,6 +326,23 @@ try {
   await toast(page, 'Checked in at');
   await shot(page, 'x-attendance');
 
+  step('each attendance view has an address; Back asks before marks are lost');
+  await page.getByRole('button', { name: 'Month', exact: true }).click();
+  await page.getByRole('button', { name: 'Month before' }).waitFor();
+  check(page.url().endsWith('attendance/month'), 'the address says which view it is');
+  await page.goBack();
+  await page.getByRole('button', { name: 'Day before' }).click();
+  await settled(page);
+  await page.locator('select[aria-label^="Attendance of"]:enabled').first().selectOption({ label: 'Late' });
+  await page.getByRole('button', { name: 'List', exact: true }).click();
+  await page.getByRole('button', { name: 'Stay here' }).click();
+  check(page.url().endsWith('attendance') && await page.getByRole('button', { name: /^Save \(1\)/ }).count() === 1, 'the mark is still there');
+  await page.getByRole('button', { name: 'List', exact: true }).click();
+  await page.getByRole('button', { name: 'Leave without saving' }).click();
+  await page.getByRole('button', { name: 'Month before' }).waitFor();
+  await page.goBack();
+  await page.getByRole('button', { name: 'Day before' }).waitFor();
+
   step('a whole team is recorded in one go');
   await page.getByRole('button', { name: 'Day before' }).click();
   await page.getByRole('button', { name: /Mark the rest present \(/ }).click().catch(() => {});       // nobody left on a day off

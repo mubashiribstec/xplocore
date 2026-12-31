@@ -9,7 +9,6 @@ import { html, raw } from '../lib/html.ts';
 import { printPaper } from '../lib/papers.ts';
 import { addDaysYmd, formatDate, formatTime, monthKey, monthLabel, parseDate, todayYmd, toYmd } from '../lib/dates.ts';
 import { matchesSearch, plural, statusText } from '../lib/text.ts';
-import { mayLeave } from '../lib/unsaved.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
 import { useLatest } from '../lib/useLatest.ts';
 import { confirmDialog } from './Confirm.tsx';
@@ -27,12 +26,12 @@ const hoursOf = (r: AttendanceRecord) => {
 type View = 'day' | 'month' | 'list';
 type OwnDay = NonNullable<HomeData['me']['attendance']>;
 
-const AttendanceModule: React.FC<{ currentUser: User; settings: SystemSettings }> = ({ currentUser, settings }) => {
+const AttendanceModule: React.FC<{ currentUser: User; settings: SystemSettings; sub?: string }> = ({ currentUser, settings, sub }) => {
   const { employees } = useLists('employees');
   const manage = can('hr.attendance.manage'), others = seesOthers() || manage, clocks = settings.self_checkin !== false;
   const today = todayYmd();
   const [month, setMonth] = useState(monthKey());
-  const [view, setView] = useState<View>(manage ? 'day' : 'month');
+  const first: View = manage ? 'day' : 'month', view: View = sub === 'month' || sub === 'list' ? sub : first;
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [summary, setSummary] = useState<AttendanceSummary | null>(null);
   const [requests, setRequests] = useState<AttendanceCorrection[]>([]);
@@ -130,7 +129,7 @@ const AttendanceModule: React.FC<{ currentUser: User; settings: SystemSettings }
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Tabs<View> label="View" value={view} onChange={async v => { if (await mayLeave()) setView(v); }} options={[...(manage ? [{ value: 'day' as const, label: 'Day', icon: 'fa-list-check' }] : []), { value: 'month', label: 'Month', icon: 'fa-calendar-days' }, { value: 'list', label: 'List', icon: 'fa-list' }]} />
+        <Tabs<View> label="View" value={view} onChange={v => go('attendance', v === first ? '' : v)} options={[...(manage ? [{ value: 'day' as const, label: 'Day', icon: 'fa-list-check' }] : []), { value: 'month', label: 'Month', icon: 'fa-calendar-days' }, { value: 'list', label: 'List', icon: 'fa-list' }]} />
         {view !== 'day' && <div className="flex flex-wrap items-center gap-3">{!alone && <SearchBox value={search} onChange={setSearch} label="Find a person" placeholder="Name…" className="w-full sm:w-48" />}<MonthPicker value={month} onChange={setMonth} max={monthKey()} /></div>}
       </div>
 

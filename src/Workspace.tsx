@@ -78,6 +78,9 @@ const useReported = (event: string, key: string, start = 0): [number, (n: number
 
 interface WorkspaceProps { session: Session; settings: SystemSettings; onSettings: (s: SystemSettings) => void; onSession: (s: Session) => void; onSignOut: () => void }
 
+/** What is typed in belongs to a page, in Attendance to one of its views. (Settings keeps changes from section to section.) */
+const place = (r: Route) => (r.tab === 'attendance' ? `${r.tab}/${r.sub}` : r.tab);
+
 const Frame: React.FC<WorkspaceProps> = ({ session, settings, onSettings, onSession, onSignOut }) => {
   const [route, setRoute] = useState<Route>(readRoute);
   const { data, loaded, refresh } = useStore();
@@ -93,10 +96,10 @@ const Frame: React.FC<WorkspaceProps> = ({ session, settings, onSettings, onSess
       const r = readRoute(), moved = MOVED[r.tab];
       if (moved) go(...moved); else if (!TAB_BY_ID[r.tab]) go('home'); else setRoute(r);
     };
-    let last = window.location.href, asking = false;
+    let last = window.location.href, from = place(readRoute()), asking = false;
     const onHash = async () => {
-      const wanted = window.location.href, from = decodeURIComponent(last.split('#/')[1] || '').split('/')[0];
-      if (unsaved.any() && readRoute().tab !== from) {
+      const wanted = window.location.href;
+      if (unsaved.any() && place(readRoute()) !== from) {
         window.history.replaceState(window.history.state, '', last);          // stay here while asking
         if (asking) return;
         asking = true;
@@ -105,9 +108,9 @@ const Frame: React.FC<WorkspaceProps> = ({ session, settings, onSettings, onSess
         if (yes) window.location.href = wanted;
         return;
       }
-      last = wanted; read(); window.scrollTo(0, 0);
+      last = wanted; from = place(readRoute()); read(); window.scrollTo(0, 0);
     };
-    const renamed = () => { last = window.location.href; read(); };
+    const renamed = () => { last = window.location.href; from = place(readRoute()); read(); };
     read();
     window.addEventListener('hashchange', onHash);
     window.addEventListener('xplocore:address', renamed);
@@ -129,7 +132,7 @@ const Frame: React.FC<WorkspaceProps> = ({ session, settings, onSettings, onSess
     switch (tab) {
       case 'home': return <Home currentUser={me} settings={settings} onCounted={counted} />;
       case 'account': return <Account session={session} onSession={s => { onSession(s); refresh(['directory', 'employees']); }} />;
-      case 'attendance': return <AttendanceModule currentUser={me} settings={settings} />;
+      case 'attendance': return <AttendanceModule currentUser={me} settings={settings} sub={sub} />;
       case 'leaves': return <LeaveModule currentUser={me} sub={sub} />;
       case 'user-mgmt': return <UserManagement currentUser={me} sub={sub} />;
       case 'settings': return <Settings settings={settings} section={sub} onSaved={onSettings} />;

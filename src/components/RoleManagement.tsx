@@ -131,7 +131,7 @@ const RoleManagement: React.FC = () => {
               {r.description && <p className="text-sm text-slate-600">{r.description}</p>}
               <dl className="text-sm grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 mt-auto pt-4 border-t border-slate-100">
                 <dt className="text-slate-500">Data scope</dt><dd className="text-slate-800">{admin ? 'Whole organisation' : DATA_SCOPES.find(x => x.value === r.scope)?.label}</dd>
-                <dt className="text-slate-500">Assets</dt><dd className="text-slate-800">{admin ? 'All assets' : ASSET_SCOPES.find(x => x.value === r.asset_scope)?.label}</dd>
+                {(admin || keys.some(k => k.startsWith('inv.'))) && <><dt className="text-slate-500">Asset scope</dt><dd className="text-slate-800">{admin ? 'All assets' : ASSET_SCOPES.find(x => x.value === r.asset_scope)?.label}</dd></>}
                 {!admin && catalog.groups.filter(g => g.items.some(i => keys.includes(i.key))).map(g => <React.Fragment key={g.group}><dt className="text-slate-500">{g.group}</dt><dd className="text-slate-800">{g.items.every(i => keys.includes(i.key)) ? 'Everything' : g.items.filter(i => keys.includes(i.key)).map(i => i.label).join(', ')}</dd></React.Fragment>)}
               </dl>
             </li>

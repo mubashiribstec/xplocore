@@ -63,8 +63,8 @@ say 'From another folder'
 copy xplotest-moved; run xplotest-moved
 is 'the records are there' "$(kitchen)" Kitchen
 is 'the program runs from the new folder' "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' xplocore-app)" "$T/xplotest-moved"
-is 'two backups were made in the old folder' "$(files xplotest-new/backups '.gz$')" 2
-is 'both came along' "$(files xplotest-moved/backups '.gz$')" 2
+is 'the earlier backups came along' "$(files xplotest-moved/backups '.gz$')" "$(files xplotest-new/backups '.gz$')"
+is 'among them the one made just before' "$(files xplotest-moved/backups '^xplocore-.*-update.tar.gz$')" 2
 
 say 'A new version that does not start'
 copy xplotest-broken

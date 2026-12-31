@@ -74,6 +74,7 @@ const buildApp = () => {
   api.get('/start', optionalAuth, auth.start);
   api.get('/settings', optionalAuth, settingsRoutes.getSettings);
   api.get('/settings/logo', settingsRoutes.getLogo);
+  api.get('/manifest', settingsRoutes.getManifest);
   api.use(auth.publicRouter);
   // 2. Signed in (works before the licence is active and before a required password change)
   api.use(authenticate);

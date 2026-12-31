@@ -16,7 +16,7 @@ import { FormField } from './FieldControl.tsx';
 import Modal from './Modal.tsx';
 import ScanDialog from './Scanner.tsx';
 import PageSkeleton from './Skeleton.tsx';
-import { Button, Card, EmptyRow, EmptyState, Field, Menu, Notice, PageActions, SearchBox, Stat, StatusBadge, SubmitButton, TableWrap, Tabs, inputCls, usePaged } from './ui.tsx';
+import { Button, Card, EmptyRow, EmptyState, Field, Menu, Notice, PageActions, SearchBox, Stat, StatusBadge, SubmitButton, TableWrap, Tabs, inputCls, usePaged, useSorted } from './ui.tsx';
 
 const about = (c: StockCheck) => [c.department, c.location, c.category && labelOf('ASSET_CATEGORY', c.category)].filter(Boolean).join(', ') || 'All assets';
 
@@ -82,7 +82,8 @@ const Check: React.FC<{ id: string }> = ({ id }) => {
   }, [id, load]);
   const mark = async (l: StockCheckLine, b: { result?: 'FOUND' | 'MISSING' | null; note?: string }) => { try { await apiService.markStock(id, l.item_id, b); await load(); } catch (e) { failed(e); } };
   const count = (s: Show) => (lines || []).filter(l => (s === 'open' ? !l.result : l.result === s)).length;
-  const list = useMemo(() => (lines || []).filter(l => (show === 'open' ? !l.result : l.result === show) && matchesSearch(search, [l.item_name, l.item_id, l.serial, l.expected, l.category && labelOf('ASSET_CATEGORY', l.category), l.note])), [lines, show, search]), paged = usePaged(list);
+  const list = useMemo(() => (lines || []).filter(l => (show === 'open' ? !l.result : l.result === show) && matchesSearch(search, [l.item_name, l.item_id, l.serial, l.expected, l.category && labelOf('ASSET_CATEGORY', l.category), l.note])), [lines, show, search]);
+  const { rows: ordered, th } = useSorted(list, (l, k) => (k === 'asset' ? l.item_name : k === 'place' ? l.expected || 'In stock' : k === 'checked' ? l.checked_at : l.note)), paged = usePaged(ordered);
   if (!c || !lines) return <PageSkeleton />;
   const active = c.status === 'OPEN', expected = lines.filter(l => l.result !== 'EXTRA').length, seen = expected - count('open');
   return (
@@ -116,7 +117,7 @@ const Check: React.FC<{ id: string }> = ({ id }) => {
       <Card flush>
         <TableWrap label="Assets in this check">
           <table className="data-table">
-            <thead><tr><th>Asset</th><th>Should be</th>{show !== 'open' && <th>Checked</th>}<th>Note</th>{active && <th><span className="sr-only">Actions</span></th>}</tr></thead>
+            <thead><tr>{th('asset', 'Asset')}{th('place', 'Should be')}{show !== 'open' && th('checked', 'Checked')}{th('note', 'Note')}{active && <th><span className="sr-only">Actions</span></th>}</tr></thead>
             <tbody>
               {paged.rows.map(l => (
                 <tr key={l.id}>

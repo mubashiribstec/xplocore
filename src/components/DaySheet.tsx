@@ -91,7 +91,7 @@ const DaySheet: React.FC<{ today: string; /** Changes when entries were changed 
       <div className="px-4 py-2 border-b border-slate-100 flex flex-wrap items-center gap-1 text-sm text-slate-600">
         {(Object.keys(GROUPS) as (keyof typeof GROUPS)[]).map(g => (
           <button key={g} type="button" aria-pressed={show === g} onClick={() => setShow(show === g ? '' : g)} className={`px-2.5 py-1.5 rounded-lg ${show === g ? 'bg-primary-50 text-primary-800 ring-1 ring-primary-200' : 'hover:bg-slate-100'}`}>
-            <b className="text-slate-800">{(data?.rows || []).filter(r => GROUPS[g](lineOf(r).status, r)).length}</b> {g.toLowerCase()}
+            <b className="text-slate-800">{data ? data.rows.filter(r => GROUPS[g](lineOf(r).status, r)).length : '…'}</b> {g.toLowerCase()}
           </button>
         ))}
         {data?.holiday && <span className="px-2.5 font-semibold text-cyan-800">Holiday</span>}

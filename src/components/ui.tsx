@@ -97,14 +97,15 @@ export const PageActions: React.FC<{ children: React.ReactNode }> = ({ children 
 
 /**
  * Wrapper for every table. It scrolls sideways with a shadow showing that more
- * follows, and with `stack` turns each row into a labelled card on phones.
+ * follows, and with `stack` turns each row into a labelled card on phones. The
+ * first column is the title of the card, or the one marked with data-main.
  */
 export const TableWrap: React.FC<{ stack?: boolean; className?: string; label?: string; children: React.ReactNode }> = ({ stack = true, className = '', label = 'Table', children }) => {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const table = ref.current?.querySelector('table');
     if (!stack || !table) return;
-    const heads = Array.from(table.querySelectorAll('thead th'), th => (th.querySelector('input') ? '' : th.textContent?.trim() || '')), first = heads.findIndex(Boolean);
+    const heads = Array.from(table.querySelectorAll('thead th'), th => (th.querySelector('input') ? '' : th.textContent?.trim() || '')), main = Array.from(table.querySelectorAll('thead th')).findIndex(th => th.hasAttribute('data-main')), first = main >= 0 ? main : heads.findIndex(Boolean);
     const mark = (td: Element, name: string, on: boolean) => { if (td.hasAttribute(name) !== on) td.toggleAttribute(name, on); };
     table.querySelectorAll('tbody tr').forEach(tr => Array.from(tr.children).forEach((td, i) => {
       if ((td as HTMLTableCellElement).colSpan > 1) { td.setAttribute('data-full', ''); return; }           // messages that span the table
@@ -250,7 +251,7 @@ export const Notice: React.FC<{ tone?: keyof typeof NOTICE; action?: React.React
 
 /** One number with its name; several stand side by side. Pressing it can filter the list below. */
 export const Stat: React.FC<{ label: string; value: React.ReactNode; hint?: React.ReactNode; onClick?: () => void; active?: boolean }> = ({ label, value, hint, onClick, active }) => {
-  const body = <><span className="block text-sm text-slate-600">{label}</span><span className="block text-2xl font-semibold text-slate-900 mt-0.5">{value}</span>{hint && <span className="block text-xs text-slate-500 mt-0.5">{hint}</span>}</>;
+  const body = <><span className="block text-sm text-slate-600">{label}</span><span className="block text-xl sm:text-2xl font-semibold text-slate-900 mt-0.5 break-words">{value}</span>{hint && <span className="block text-xs text-slate-500 mt-0.5">{hint}</span>}</>;
   const cls = 'block text-left rounded-xl border px-4 py-3';
   return onClick ? <button type="button" aria-pressed={active} onClick={onClick} className={`${cls} transition ${active ? 'border-primary-500 bg-primary-50' : 'border-slate-200 bg-white hover:bg-slate-50'}`}>{body}</button> : <div className={`${cls} border-slate-200 bg-white`}>{body}</div>;
 };

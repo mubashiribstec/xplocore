@@ -48,7 +48,7 @@ const Logo: React.FC<{ settings: SystemSettings; onSaved: (s: SystemSettings) =>
   return (
     <div className="px-5 py-4 flex flex-wrap items-center gap-4 border-b border-slate-100">
       <BrandMark settings={settings} className="w-16 h-16 text-2xl" />
-      <div className="flex-1 min-w-52"><p className="text-sm font-semibold text-slate-800">Logo</p><p className="text-xs text-slate-500 mt-0.5">Shown in the menu, on the sign-in page and on printed papers. PNG, JPEG or WebP, up to 2 MB.</p></div>
+      <div className="flex-1 min-w-52"><p className="text-sm font-semibold text-slate-800">Logo</p><p className="text-xs text-slate-500 mt-0.5">Shown in the menu, on the sign-in page and on printed papers. PNG, JPEG or WebP, up to 2 MB. A square PNG of 192 points or more is also the icon when people put the software on their phone.</p></div>
       <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold border border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer focus-within:ring-2 focus-within:ring-primary-500">
         <i className={`fas ${busy ? 'fa-spinner animate-spin' : 'fa-upload'}`} aria-hidden="true"></i> {settings.company_logo ? 'Replace' : 'Upload'}
         <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={busy} onChange={e => { const f = e.target.files?.[0]; if (f) run(() => apiService.uploadLogo(f), 'Logo saved'); e.target.value = ''; }} />

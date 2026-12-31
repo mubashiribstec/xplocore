@@ -30,7 +30,7 @@ export const PersonMonth: React.FC<{ row: PersonRow; month: string; today: strin
   return (
     <div>
       <div className="p-4 sm:p-5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <Stat label="Present" value={row.present} hint={row.late ? `${row.late} late` : undefined} />
+        <Stat label="Present" value={row.present} hint={[row.late && `${row.late} late`, row.days_off_worked && `${row.days_off_worked} more on days off`].filter(Boolean).join(', ') || undefined} />
         <Stat label="Half days" value={row.half_day} />
         <Stat label="Leave" value={row.on_leave + row.unpaid_leave} hint={row.unpaid_leave ? `${row.unpaid_leave} unpaid` : undefined} />
         <Stat label="Absent" value={row.absent} />

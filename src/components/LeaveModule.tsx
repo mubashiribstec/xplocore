@@ -8,13 +8,13 @@ import { daysBetween, formatDate, todayYmd, ymdLocal } from '../lib/dates.ts';
 import { go, useOpened } from '../lib/route.ts';
 import { settingsNow } from '../lib/settings.ts';
 import { useLists } from '../lib/store.tsx';
-import { matchesSearch, plural } from '../lib/text.ts';
+import { matchesSearch, plural, statusText } from '../lib/text.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
 import { askRejectReason, confirmDialog } from './Confirm.tsx';
 import LeaveAllowances from './LeaveAllowances.tsx';
 import LeaveCalendar from './LeaveCalendar.tsx';
 import Modal from './Modal.tsx';
-import { Button, Card, EmptyRow, Field, Menu, PageActions, SearchBox, StatusBadge, SubmitButton, TableWrap, Tabs, inputCls, usePaged } from './ui.tsx';
+import { Button, Card, EmptyRow, Field, Menu, PageActions, SearchBox, StatusBadge, SubmitButton, TableWrap, Tabs, inputCls, usePaged, useSorted } from './ui.tsx';
 
 type Decision = 'APPROVED' | 'REJECTED' | 'CANCELLED';
 type View = 'requests' | 'calendar' | 'allowances';
@@ -72,7 +72,7 @@ const LeaveModule: React.FC<{ currentUser: User; sub?: string }> = ({ currentUse
 
   const others = approver && (leaves || []).some(l => !mine(l));
   const list = useMemo(() => (leaves || []).filter(l => (!status || l.status === status) && (whose === 'ALL' || mine(l)) && matchesSearch(search, [l.username, typeName(l.leave_type), l.reason])), [leaves, status, whose, search, mine]);
-  const paged = usePaged(list);
+  const { rows: ordered, th } = useSorted(list, (l, k) => (k === 'name' ? l.username : k === 'dates' ? ymdLocal(l.start_date) : k === 'days' ? l.days : k === 'type' ? typeName(l.leave_type) : statusText(l.status))), paged = usePaged(ordered);
   const waiting = (leaves || []).filter(decidable);
 
   const decide = async (l: LeaveRequest, to: Decision) => {
@@ -137,7 +137,7 @@ const LeaveModule: React.FC<{ currentUser: User; sub?: string }> = ({ currentUse
             <table className="data-table">
               <thead><tr>
                 {approver && <th className="w-10">{pageWaiting.length > 1 && <input type="checkbox" aria-label="Select all that wait" className="w-4 h-4 accent-primary-600" checked={allOn} onChange={() => setSelected(allOn ? new Set() : new Set(pageWaiting.map(l => l.id)))} />}</th>}
-                {approver && <th>Name</th>}<th>Dates</th><th className="num">Days</th><th>Type</th><th>Reason</th><th>Status</th><th><span className="sr-only">Actions</span></th>
+                {approver && th('name', 'Name')}{th('dates', 'Dates')}{th('days', 'Days', 'num')}{th('type', 'Type')}<th>Reason</th>{th('status', 'Status')}<th><span className="sr-only">Actions</span></th>
               </tr></thead>
               <tbody>
                 {paged.rows.map(l => {

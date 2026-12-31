@@ -9,7 +9,7 @@ import { go } from '../lib/route.ts';
 import { matchesSearch } from '../lib/text.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
 import Modal from './Modal.tsx';
-import { Button, Card, EmptyRow, Notice, SearchBox, SubmitButton, TableWrap, inputCls, usePaged } from './ui.tsx';
+import { Button, Card, EmptyRow, Notice, SearchBox, SubmitButton, TableWrap, inputCls, usePaged, useSorted } from './ui.tsx';
 
 const typeName = (v: string) => labelOf('LEAVE_TYPE', v);
 
@@ -26,7 +26,8 @@ const LeaveAllowances: React.FC<{ onChanged: () => void }> = ({ onChanged }) => 
   useEffect(() => { load(); }, [load]);
 
   const types = useMemo(() => Array.from(new Set((rows || []).flatMap(r => r.balances.map(b => b.leave_type)))), [rows]);
-  const list = (rows || []).filter(r => matchesSearch(search, [r.name, r.department])), paged = usePaged(list);
+  const list = useMemo(() => (rows || []).filter(r => matchesSearch(search, [r.name, r.department])), [rows, search]);
+  const { rows: ordered, th } = useSorted(list, (r, k) => (k === 'name' ? r.name : k === 'department' ? r.department : r.balances.find(b => `type:${b.leave_type}` === k)?.remaining_days)), paged = usePaged(ordered);
   const me = getSession()?.user;
   const own = (r: PersonBalances) => !isAdmin() && (r.user_id === me?.id || (!!me?.employee_id && r.employee_id === me.employee_id));
   return (
@@ -38,7 +39,7 @@ const LeaveAllowances: React.FC<{ onChanged: () => void }> = ({ onChanged }) => 
     }>
       <TableWrap label="Leave allowances">
         <table className="data-table">
-          <thead><tr><th>Name</th><th>Department</th>{types.map(t => <th key={t} className="num">{typeName(t)}</th>)}{mayEdit && <th><span className="sr-only">Actions</span></th>}</tr></thead>
+          <thead><tr>{th('name', 'Name')}{th('department', 'Department')}{types.map(t => th(`type:${t}`, typeName(t), 'num'))}{mayEdit && <th><span className="sr-only">Actions</span></th>}</tr></thead>
           <tbody>
             {paged.rows.map(r => (
               <tr key={r.employee_id}>

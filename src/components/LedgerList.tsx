@@ -32,7 +32,7 @@ const LedgerList: React.FC = () => {
       <Card flush>
       <TableWrap>
         <table className="data-table">
-          <thead><tr><th>When</th><th>Asset</th><th>From</th><th>To</th><th>What happened</th><th>Note</th></tr></thead>
+          <thead><tr><th>When</th><th data-main>Asset</th><th>From</th><th>To</th><th>What happened</th><th>Note</th></tr></thead>
           <tbody>
             {res?.data.map(m => (
               <tr key={m.id}>

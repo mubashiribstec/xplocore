@@ -86,7 +86,7 @@ const summaryFor = async (conn, from, to, { scopeUser = null, employeeIds = null
     // employed_days = working days of the period between joining and leaving, past or future.
     const s = {
       employed_days: 0, employed_calendar_days: 0, records: 0, working_days: 0, month_working_days: 0,
-      present: 0, late: 0, half_day: 0, on_leave: 0, unpaid_leave: 0, absent: 0
+      present: 0, late: 0, half_day: 0, on_leave: 0, unpaid_leave: 0, absent: 0, days_off_worked: 0
     };
     let unpaid = 0, worked = 0, over = 0, overOff = 0;
     const since = startOf(p);
@@ -114,13 +114,19 @@ const summaryFor = async (conn, from, to, { scopeUser = null, employeeIds = null
       }
       const offCode = holiday ? 'H' : (working ? '' : 'O');
       if (!employed || d > today) { codes[d] = offCode; continue; }
+      if (!working) {
+        // Nothing can be missed on a day off or a holiday, whatever was entered. Whoever came anyway worked extra.
+        const came = { PRESENT: 1, LATE: 1, 'HALF-DAY': 0.5 }[status] || 0;
+        s.days_off_worked += came;
+        codes[d] = came ? (came === 1 ? 'P' : 'D') : offCode;
+        continue;
+      }
+      s.working_days++;
       if (status === 'PRESENT' || status === 'LATE') {
-        s.present++; if (status === 'LATE') s.late++; if (working) s.working_days++;
+        s.present++; if (status === 'LATE') s.late++;
         codes[d] = status === 'LATE' ? 'L' : 'P';
         continue;
       }
-      if (!working && !status) { codes[d] = offCode; continue; }
-      s.working_days++;
       const freeLeave = leave && leave.leave_type !== UNPAID;
       if (status === 'HALF-DAY') { s.half_day++; if (!freeLeave) unpaid += 0.5; codes[d] = 'D'; continue; }
       if (!status && leave?.half_day) {               // half a day off; the other half was not recorded

@@ -16,7 +16,7 @@ import { CorrectionForm, CorrectionList, mayAskCorrection } from './Corrections.
 import { PersonMonth, TeamMonth } from './AttendanceMonth.tsx';
 import DaySheet from './DaySheet.tsx';
 import Modal from './Modal.tsx';
-import { Button, Card, EmptyRow, Field, Menu, MonthPicker, Notice, PageActions, SearchBox, StatusBadge, SubmitButton, TableWrap, Tabs, inputCls, usePaged } from './ui.tsx';
+import { Button, Card, EmptyRow, Field, Menu, MonthPicker, Notice, PageActions, SearchBox, StatusBadge, SubmitButton, TableWrap, Tabs, inputCls, usePaged, useSorted } from './ui.tsx';
 
 const STATUSES: AttendanceRecord['status'][] = ['PRESENT', 'LATE', 'HALF-DAY', 'ABSENT', 'ON-LEAVE'];
 const hoursOf = (r: AttendanceRecord) => {
@@ -57,7 +57,7 @@ const AttendanceModule: React.FC<{ currentUser: User; settings: SystemSettings }
   const mine = requests.filter(isMine), waiting = manage ? requests.filter(r => !isMine(r)) : [];
   const unfinished = useMemo(() => (manage ? records.filter(r => r.check_in && !r.check_out && toYmd(r.date) < addDaysYmd(today, -1)) : []), [records, manage, today]);
   const list = useMemo(() => records.filter(r => matchesSearch(search, [r.username, r.status, r.note])), [records, search]);
-  const paged = usePaged(list);
+  const { rows: ordered, th } = useSorted(list, (r, k) => (k === 'date' ? toYmd(r.date) : k === 'hours' ? hoursOf(r) || '' : k === 'status' ? statusText(r.status) : k === 'in' ? r.check_in?.slice(11) : k === 'out' ? r.check_out?.slice(11) : r.username)), paged = usePaged(ordered);
   const people = summary?.rows || [];
   const me = people.find(isMine), alone = !others || (people.length === 1 && !!me);
   const opened = person ? people.find(r => r.employee_id === person) : null;
@@ -78,7 +78,7 @@ const AttendanceModule: React.FC<{ currentUser: User; settings: SystemSettings }
   };
   const print = async () => {
     if (!summary) return;
-    const cols: [string, (r: AttendanceSummary['rows'][number]) => unknown][] = [['Working days', r => r.working_days], ['Present', r => r.present], ['Late', r => r.late], ['Half day', r => r.half_day], ['Leave', r => r.on_leave], ['Unpaid leave', r => r.unpaid_leave], ['Absent', r => r.absent], ['Hours', r => Number(r.hours).toFixed(1)], ['Overtime', r => (Number(r.overtime) + Number(r.overtime_off)).toFixed(1)]];
+    const cols: [string, (r: AttendanceSummary['rows'][number]) => unknown][] = [['Working days', r => r.working_days], ['Present', r => r.present], ['On days off', r => r.days_off_worked], ['Late', r => r.late], ['Half day', r => r.half_day], ['Leave', r => r.on_leave], ['Unpaid leave', r => r.unpaid_leave], ['Absent', r => r.absent], ['Hours', r => Number(r.hours).toFixed(1)], ['Overtime', r => (Number(r.overtime) + Number(r.overtime_off)).toFixed(1)]];
     const ok = await printPaper({
       title: `Attendance ${monthLabel(month)}`, heading: 'Attendance', sub: monthLabel(month), styles: '.right{text-align:right}',
       body: html`<table><thead><tr><th>Name</th><th>Department</th>${cols.map(([n]) => raw(html`<th class="right">${n}</th>`))}</tr></thead><tbody>${people.filter(r => r.is_active || r.records > 0).map(r => raw(html`<tr><td>${r.name}</td><td>${r.department || ''}</td>${cols.map(([, f]) => raw(html`<td class="right">${f(r)}</td>`))}</tr>`))}</tbody></table>`
@@ -139,7 +139,7 @@ const AttendanceModule: React.FC<{ currentUser: User; settings: SystemSettings }
         <Card flush>
           <TableWrap label="Attendance entries">
             <table className="data-table">
-              <thead><tr><th>Date</th>{!alone && <th>Name</th>}<th>In</th><th>Out</th><th className="num">Hours</th><th>Status</th><th>Note</th><th><span className="sr-only">Actions</span></th></tr></thead>
+              <thead><tr>{th('date', 'Date')}{!alone && th('name', 'Name')}{th('in', 'In')}{th('out', 'Out')}{th('hours', 'Hours', 'num')}{th('status', 'Status')}<th>Note</th><th><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>
                 {paged.rows.map(r => {
                   const asked = requests.some(q => q.attendance_id === r.id);

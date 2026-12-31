@@ -583,7 +583,7 @@ export interface PayrollRow {
   on_probation: boolean;
   pf_deduction: number;
   increment_due: boolean;
-  attendance: { present: number; late: number; half_day: number; on_leave: number; unpaid_leave: number; absent: number; working_days: number; hours: number };
+  attendance: { present: number; late: number; half_day: number; on_leave: number; unpaid_leave: number; absent: number; working_days: number; days_off_worked: number; hours: number };
   unpaid_days: number;
   suggested_deduction: number;
   total_pf: number;
@@ -637,6 +637,8 @@ export interface AttendanceSummaryRow {
   on_leave: number;
   unpaid_leave: number;
   absent: number;
+  /** Came although it was a day off or a holiday. */
+  days_off_worked: number;
   unpaid_days: number;
   hours: number;
   overtime: number;

@@ -15,7 +15,7 @@ import Modal from './Modal.tsx';
 import ResetLinkModal from './ResetLinkModal.tsx';
 import PageSkeleton from './Skeleton.tsx';
 import { PasswordInput } from './Password.tsx';
-import { Avatar, Button, Card, EmptyRow, Field, Menu, Notice, PageActions, SearchBox, StatusBadge, Switch, TableWrap, inputCls, usePaged } from './ui.tsx';
+import { Avatar, Button, Card, EmptyRow, Field, Menu, Notice, PageActions, SearchBox, StatusBadge, Switch, TableWrap, inputCls, usePaged, useSorted } from './ui.tsx';
 
 interface Lists { users: User[]; roles: Role[]; departments: Department[]; shifts: Shift[]; staff: Employee[]; catalog: PermissionCatalog }
 const keysOf = (r?: Role) => (r?.permissions || '').split(',').map(p => p.trim()).filter(Boolean);
@@ -178,14 +178,14 @@ const UserManagement: React.FC<{ currentUser: User; sub?: string }> = ({ current
     const test = FILTERS.find(([k]) => k === filter)![2];
     return (users || []).filter(u => test(u) && (!roleId || u.role === roleId) && matchesSearch(search, [u.full_name, u.username, u.email, u.department, u.designation, roleName(u.role)]));
   }, [users, filter, roleId, search, roleName]);
-  const paged = usePaged(shown);
+  const nameOf = (id?: string | null) => users?.find(u => u.id === id)?.full_name;
+  const { rows: ordered, th } = useSorted(shown, (u, k) => (k === 'name' ? u.full_name : k === 'role' ? roleName(u.role) : k === 'department' ? u.department : k === 'boss' ? nameOf(u.manager_id) || nameOf(u.team_lead_id) : k === 'seen' ? u.last_login_at : u.locked ? 'Blocked' : u.is_active !== false ? 'Active' : 'Inactive')), paged = usePaged(ordered);
   if (failed && !lists) return <Notice tone="danger" action={<Button size="sm" onClick={load}>Try again</Button>}>{failed}</Notice>;
   if (!lists) return <PageSkeleton />;
 
   const changed = async () => { await load(); refresh(['directory', 'employees', 'people']); };
   const run = async (fn: () => Promise<unknown>, done: string) => { try { await fn(); toast.success(done); await changed(); } catch (e: any) { toast.error(e.message || 'That did not work', { duration: 7000 }); } };
   const ask = async (u: User, action: 'sign-out' | 'unlock' | 'reset-two-factor', title: string, body: string, confirmLabel: string, done: string) => { if (await confirmDialog({ title, body, confirmLabel })) run(() => apiService.accountAction(u.id, action), done); };
-  const nameOf = (id?: string | null) => users!.find(u => u.id === id)?.full_name;
 
   return (
     <>
@@ -198,7 +198,7 @@ const UserManagement: React.FC<{ currentUser: User; sub?: string }> = ({ current
         </div>
         <TableWrap label="Accounts">
           <table className="data-table">
-            <thead><tr><th>Name</th><th>Role</th><th>Department</th><th>Reports to</th><th>Last sign-in</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
+            <thead><tr>{th('name', 'Name')}{th('role', 'Role')}{th('department', 'Department')}{th('boss', 'Reports to')}{th('seen', 'Last sign-in')}{th('status', 'Status')}<th><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>
               {paged.rows.map(u => {
                 const extra = (u.permission_overrides?.add.length || 0) + (u.permission_overrides?.remove.length || 0), me = u.id === currentUser.id;

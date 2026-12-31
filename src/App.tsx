@@ -48,6 +48,8 @@ const App: React.FC = () => {
     catch (e: any) { setOffline(e.message || 'The server did not answer'); }
   }, [take]);
   const setSettings = useCallback((s: SystemSettings) => { setData(d => { const settings = { ...d!.settings, ...s }; keepSettings(settings); return { ...d!, settings }; }); if (s.default_theme) companyLook(s.default_theme); }, []);
+  const logo = data?.settings.company_logo;
+  useEffect(() => { document.querySelector<HTMLLinkElement>('link[rel="icon"]')!.href = logo ? apiService.logoUrl(logo) : '/icon.svg'; }, [logo]);
   const changeSession = useCallback((s: Session) => { setSession(s); setData(d => ({ ...d!, session: s })); }, []);
   const signOut = useCallback(async () => {
     await apiService.logout();

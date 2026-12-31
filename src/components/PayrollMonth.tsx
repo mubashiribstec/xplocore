@@ -15,12 +15,18 @@ import { confirmDialog } from './Confirm.tsx';
 import { loanName } from './Loans.tsx';
 import Modal from './Modal.tsx';
 import { IncrementForm, SalaryForm } from './SalaryForm.tsx';
-import { Button, Card, EmptyRow, Field, Menu, MonthPicker, Notice, PageActions, SearchBox, Stat, SubmitButton, TableWrap, inputCls, money, usePaged } from './ui.tsx';
+import { Button, Card, EmptyRow, Field, Menu, MonthPicker, Notice, PageActions, SearchBox, Stat, SubmitButton, TableWrap, inputCls, money, usePaged, useSorted } from './ui.tsx';
 
 type Key = 'bonus' | 'overtime' | 'deduction' | 'loan';
 const KEYS: Key[] = ['overtime', 'bonus', 'deduction', 'loan'];
 const total = (l: { amount: number }[]) => l.reduce((s, x) => s + Number(x.amount), 0);
 const sum = (l: PayrollRow[]) => l.reduce((s, r) => s + (r.paid ? Number(r.paid.amount_paid) : r.net), 0);
+/** What the table shows of one person: from the payslip once it is paid, otherwise as calculated. */
+const sums = (r: PayrollRow) => {
+  const f = r.paid ? slipLines(r.paid) : null;
+  return f ? { salary: f.earned, plus: f.added - f.earned, minus: f.taken, net: f.net }
+    : { salary: r.earned_base, plus: total(r.allowances) + r.overtime + r.bonus, minus: r.pf_deduction + total(r.other_deductions) + r.deduction + r.loan, net: r.net };
+};
 const stateOf = (r: PayrollRow) => (r.paid ? 'PAID' : r.salary_missing || r.net < 0 ? 'STUCK' : 'OPEN');
 /** Up to the 10th, most companies still work on the month before. */
 const startMonth = () => { const t = todayYmd(); return monthKey(Number(t.slice(8)) <= 10 ? new Date(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 2, 1) : new Date()); };
@@ -52,9 +58,10 @@ const PayrollMonth: React.FC<{ onRefresh: () => void }> = ({ onRefresh }) => {
   const by = (s: string) => rows.filter(r => stateOf(r) === s);
   const toPay = by('OPEN'), paid = by('PAID'), stuck = by('STUCK');
   const depts = Array.from(new Set(rows.map(r => r.department).filter(Boolean))).sort() as string[];
-  const shown = rows.filter(r => (!show || stateOf(r) === show) && (!dept || r.department === dept) && matchesSearch(search, [r.name, r.department]));
+  const shown = useMemo(() => rows.filter(r => (!show || stateOf(r) === show) && (!dept || r.department === dept) && matchesSearch(search, [r.name, r.department])), [rows, show, dept, search]);
+  const { rows: ordered, th } = useSorted(shown, (r, k) => { const f = sums(r); return k === 'name' ? r.name : k === 'attendance' ? r.attendance.present + r.attendance.half_day : f[k as keyof typeof f]; });
   const payable = shown.filter(r => stateOf(r) === 'OPEN'), allOn = payable.length > 0 && payable.every(r => picked.has(r.employee_id));
-  const chosen = toPay.filter(r => picked.has(r.employee_id)), paged = usePaged(shown);
+  const chosen = toPay.filter(r => picked.has(r.employee_id)), paged = usePaged(ordered);
 
   const pay = async (list: PayrollRow[]) => { await flush.current?.(); setPaying(list); };
   const undo = async (r: PayrollRow) => {
@@ -82,9 +89,9 @@ const PayrollMonth: React.FC<{ onRefresh: () => void }> = ({ onRefresh }) => {
       </PageActions>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <Stat label="To pay" value={money(sum(toPay))} hint={plural(toPay.length, 'person', 'people')} active={show === 'OPEN'} onClick={() => setShow(show === 'OPEN' ? '' : 'OPEN')} />
-        <Stat label="Paid" value={money(sum(paid))} hint={plural(paid.length, 'person', 'people')} active={show === 'PAID'} onClick={() => setShow(show === 'PAID' ? '' : 'PAID')} />
-        <Stat label="Needs attention" value={stuck.length} hint={stuck.length ? 'no salary set, or more taken off than earned' : 'nothing'} active={show === 'STUCK'} onClick={() => setShow(show === 'STUCK' ? '' : 'STUCK')} />
+        <Stat label="To pay" value={data ? money(sum(toPay)) : '…'} hint={data ? plural(toPay.length, 'person', 'people') : ' '} active={show === 'OPEN'} onClick={() => setShow(show === 'OPEN' ? '' : 'OPEN')} />
+        <Stat label="Paid" value={data ? money(sum(paid)) : '…'} hint={data ? plural(paid.length, 'person', 'people') : ' '} active={show === 'PAID'} onClick={() => setShow(show === 'PAID' ? '' : 'PAID')} />
+        <Stat label="Needs attention" value={data ? stuck.length : '…'} hint={!data ? ' ' : stuck.length ? 'no salary set, or more taken off than earned' : 'nothing'} active={show === 'STUCK'} onClick={() => setShow(show === 'STUCK' ? '' : 'STUCK')} />
       </div>
       {data && !data.finished && toPay.length > 0 && <Notice>{monthLabel(month)} is not over yet. If you pay now, unpaid absence of the remaining days is settled with the next salary.</Notice>}
 
@@ -97,13 +104,12 @@ const PayrollMonth: React.FC<{ onRefresh: () => void }> = ({ onRefresh }) => {
           <table className="data-table">
             <thead><tr>
               {mayPay && <th className="w-10"><input type="checkbox" aria-label="Select everyone who can be paid" className="w-4 h-4 accent-primary-600" disabled={!payable.length} checked={allOn} onChange={() => setPicked(allOn ? new Set() : new Set(payable.map(r => r.employee_id)))} /></th>}
-              <th>Name</th><th>Attendance</th><th className="num">Salary</th><th className="num">Added</th><th className="num">Taken off</th><th className="num">Net pay</th><th><span className="sr-only">Actions</span></th>
+              {th('name', 'Name')}{th('attendance', 'Attendance')}{th('salary', 'Salary', 'num')}{th('plus', 'Added', 'num')}{th('minus', 'Taken off', 'num')}{th('net', 'Net pay', 'num')}<th><span className="sr-only">Actions</span></th>
             </tr></thead>
             <tbody>
               {paged.rows.map(r => {
-                const st = stateOf(r), f = r.paid ? slipLines(r.paid) : null, a = r.attendance, on = open === r.employee_id;
-                const plus = f ? f.added - f.earned : total(r.allowances) + r.overtime + r.bonus, minus = f ? f.taken : r.pf_deduction + total(r.other_deductions) + r.deduction + r.loan;
-                const days = [a.absent && `${a.absent} absent`, a.unpaid_leave && `${a.unpaid_leave} unpaid leave`, a.late && `${a.late} late`].filter(Boolean).join(', ');
+                const st = stateOf(r), f = r.paid ? slipLines(r.paid) : null, a = r.attendance, on = open === r.employee_id, { plus, minus } = sums(r);
+                const days = [a.absent && `${a.absent} absent`, a.unpaid_leave && `${a.unpaid_leave} unpaid leave`, a.late && `${a.late} late`].filter(Boolean).join(', '), more = a.days_off_worked;
                 return (
                   <React.Fragment key={r.employee_id}>
                     <tr className={on ? 'bg-slate-50' : ''}>
@@ -115,7 +121,7 @@ const PayrollMonth: React.FC<{ onRefresh: () => void }> = ({ onRefresh }) => {
                         </button>
                         {r.increment_due && !r.salary_missing && <span className="block text-xs text-amber-800 pl-4">Yearly raise is due</span>}
                       </td>
-                      <td className="text-sm">{r.no_attendance ? <span className="text-slate-500">not recorded</span> : <>{a.present + a.half_day} of {a.working_days} days{days && <span className="block text-xs text-rose-700">{days}</span>}</>}</td>
+                      <td className="text-sm">{r.no_attendance ? <span className="text-slate-500">not recorded</span> : <>{a.present + a.half_day} of {a.working_days} days{days && <span className="block text-xs text-rose-700">{days}</span>}{more > 0 && <span className="block text-xs text-slate-500">{more} more on days off</span>}</>}</td>
                       <td className="num whitespace-nowrap">{r.salary_missing && !r.paid ? <span className="text-rose-700 font-semibold">Not set</span> : <>{money(f ? f.earned : r.earned_base)}{(f ? f.partial : r.earned_base !== r.base_salary) && <span className="block text-xs text-slate-500">of {money(f ? f.base : r.base_salary)}</span>}</>}</td>
                       <td className="num whitespace-nowrap">{plus ? money(plus) : '—'}</td><td className="num whitespace-nowrap">{minus ? money(minus) : '—'}</td>
                       <td className={`num whitespace-nowrap font-semibold ${!r.paid && r.net < 0 ? 'text-rose-700' : 'text-slate-900'}`}>{r.salary_missing && !r.paid ? '—' : money(f ? f.net : r.net)}{!r.paid && r.changed.length > 0 && <span className="block text-xs font-normal text-amber-800">changed by hand</span>}</td>

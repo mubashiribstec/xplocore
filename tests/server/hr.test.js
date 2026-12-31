@@ -294,6 +294,15 @@ d('payroll', () => {
     expect((await pay(month, 'omar')).net).toBe(44000);
     await query('UPDATE settings SET attendance_start_date = NULL'); await settings.load();
   });
+  it('nothing is taken off for a day off, whatever was entered for it', async () => {
+    await query("UPDATE settings SET attendance_start_date = '2030-01-01'"); await settings.load();
+    await record('omar', '2026-03-07', '10:00', '13:00', { status: 'HALF-DAY' }); await record('omar', '2026-03-08', '09:00', '17:00');
+    for (const [date, status] of [['2026-03-14', 'ABSENT'], ['2026-03-15', 'ON-LEAVE']]) await send('post', '/attendance', 'admin', { employee_id: ids.omarEmp, date, status }, 201);
+    const row = await pay(month, 'omar');
+    expect(row.attendance).toMatchObject({ present: 0, half_day: 0, absent: 0, on_leave: 0, days_off_worked: 1.5, working_days: 22 });
+    expect(row).toMatchObject({ unpaid_days: 0, net: 44000 });
+    await query('UPDATE settings SET attendance_start_date = NULL'); await settings.load();
+  });
   it('drafts are kept, everybody is paid in one step, and the amount is rounded', async () => {
     await set({ salary_rounding: '100' });
     expect(await send('put', `/payroll/${month}/${ids.saraEmp}`, 'hr', { bonus: 1230, notes: 'Eid' }, 200)).toMatchObject({ net: 61200, rounding: -30 });

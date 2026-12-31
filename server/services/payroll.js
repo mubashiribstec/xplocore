@@ -153,7 +153,7 @@ const preview = async (conn, user, ym) => {
       return {
         employee_id: e.id, name: e.name, department: e.department, joining_date: e.joining_date, leaving_date: e.leaving_date, ...(can(user, 'hr.private') ? { bank_account: e.bank_account } : {}),
         self: isSelf(user, { employee_id: e.id, user_id: e.user_id }) && !user.isAdmin, base_salary: w.base, salary_missing: w.base <= 0, ...w,
-        attendance: { present: a.present, late: a.late, half_day: a.half_day, on_leave: a.on_leave, unpaid_leave: a.unpaid_leave, absent: a.absent, working_days: a.month_working_days, hours: a.hours },
+        attendance: { present: a.present, late: a.late, half_day: a.half_day, on_leave: a.on_leave, unpaid_leave: a.unpaid_leave, absent: a.absent, working_days: a.month_working_days, days_off_worked: a.days_off_worked, hours: a.hours },
         suggested_deduction: w.suggested.deduction, total_pf: pfBy.get(e.id) || 0, paid: m.paid.has(e.id) ? slipsOut([m.paid.get(e.id)])[0] : null
       };
     })
@@ -207,7 +207,7 @@ const pay = async (conn, user, body) => {
     overtime_hours: w.overtime > 0 ? a.overtime + a.overtime_off : 0,
     breakdown: JSON.stringify({
       allowances: w.allowances, deductions: w.other_deductions, pf_label: settings.get().pf_label || 'Provident fund', carry: w.carry, loans: taken,
-      attendance: { present: a.present, late: a.late, half_day: a.half_day, on_leave: a.on_leave, absent: a.absent, working_days: a.month_working_days, employed_days: a.employed_days, hours: a.hours, late_days: a.late_days },
+      attendance: { present: a.present, late: a.late, half_day: a.half_day, on_leave: a.on_leave, absent: a.absent, working_days: a.month_working_days, employed_days: a.employed_days, days_off_worked: a.days_off_worked, hours: a.hours, late_days: a.late_days },
       ...(emp.role ? { job_title: emp.role } : {}), ...(emp.department ? { department: emp.department } : {})
     }),
     notes: String(w.notes || '').slice(0, 255) || null, payment_date: paidOn, month_year: label, month: ym, paid_by: user.id,

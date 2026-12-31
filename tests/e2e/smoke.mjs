@@ -3,7 +3,7 @@
 // screen or Content-Security-Policy violation.
 //
 //   BASE_URL=http://127.0.0.1:3000 node tests/e2e/smoke.mjs
-//   ONLY=staff,phone …      run only these parts (screens, search, work, settings, staff, phone)
+//   ONLY=staff,phone …      run only these parts (screens, search, work, settings, staff, phone, look)
 //
 // After the first start (password, licence, sample data) the parts run side by side.
 // Needs a fresh database (admin / admin) and LICENSE_SECRET matching the server.
@@ -176,7 +176,7 @@ try {
   };
   await ctx.close();
 
-  const tabs = ['home', 'my-assets', 'my-payslips', 'reports', 'announcements', 'employees', 'org-chart', 'attendance', 'notifications', 'leaves', 'salaries', 'dashboard', 'items', 'kits',
+  const tabs = ['home', 'my-assets', 'my-payslips', 'reports', 'announcements', 'employees', 'staff-overview', 'org-chart', 'attendance', 'notifications', 'leaves', 'salaries', 'dashboard', 'items', 'kits',
     'purchases', 'purchases/reorder', 'requests', 'stock-checks', 'budgets', 'gate_pass', 'movements', 'maintenance', 'sales', 'departments', 'suppliers', 'licenses',
     'user-mgmt', 'roles', 'lists', 'audit-logs', 'system-health', 'settings', 'account'];
   // ------------------------------------------------------------ every screen, on two pages at once
@@ -582,7 +582,32 @@ try {
   check(!problems.some(p => p.includes('phone ')), 'every screen fits on a phone');
   await mctx.close();
   };
-  const parts = { screens: screensPart, search: searchPart, work: workPart, settings: settingsPart, staff: staffPart, phone: phonePart };
+  // ------------------------------------------------------------ dark background, and forms that ask before they are lost
+  const lookPart = async () => {
+  const p = await adminPage('dark');
+  await p.getByRole('button', { name: 'Your account' }).click();
+  await p.getByRole('menuitemradio', { name: 'Dark background' }).or(p.getByRole('menuitem', { name: 'Dark background' })).first().click();
+  check(await p.evaluate(() => document.documentElement.dataset.mode) === 'dark', 'the background turns dark');
+  for (const t of tabs) { await openTab(p, t); await a11y(p, `dark ${t}`); await shot(p, `d-${t.replace('/', '-')}`); }
+  await p.reload(); await p.getByText(/./).first().waitFor();
+  check(await p.evaluate(() => document.documentElement.dataset.mode) === 'dark', 'and stays dark after a reload');
+  check(!problems.some(x => x.includes('a11y dark ')), 'every screen is readable on a dark background');
+
+  step('a half-filled form is not lost by a slip');
+  await openTab(p, 'suppliers');
+  await p.getByRole('button', { name: /supplier/i }).first().click();
+  const form = p.getByRole('dialog').first(), question = p.getByRole('dialog', { name: 'Leave without saving?' });
+  await form.getByRole('textbox').first().fill('Half a name');
+  await p.keyboard.press('Escape'); await question.waitFor();
+  await a11y(p, 'leave without saving');
+  await question.getByRole('button', { name: 'Stay here' }).click(); await question.waitFor({ state: 'detached' });
+  check(await form.getByRole('textbox').first().inputValue() === 'Half a name', 'Escape asks first, and staying keeps the text');
+  await p.goBack(); await question.waitFor();
+  await question.getByRole('button', { name: 'Leave without saving' }).click(); await form.waitFor({ state: 'detached' });
+  check(true, 'so does the Back button, and leaving closes the form');
+  await p.context().close();
+  };
+  const parts = { screens: screensPart, look: lookPart, search: searchPart, work: workPart, settings: settingsPart, staff: staffPart, phone: phonePart };
   await Promise.all(Object.entries(parts).filter(([k]) => !ONLY.length || ONLY.includes(k)).map(([k, run]) => run().catch(e => problems.push(`${k} stopped: ${e.message.split('\n').slice(0, 3).join(' ')}`))));
 } catch (e) {
   problems.push(`smoke test stopped: ${e.message.split('\n')[0]}`);

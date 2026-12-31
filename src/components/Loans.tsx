@@ -9,7 +9,7 @@ import { matchesSearch, plural } from '../lib/text.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
 import { confirmDialog, promptDialog } from './Confirm.tsx';
 import Modal from './Modal.tsx';
-import { Button, Card, EmptyRow, EmptyState, Field, Menu, MonthPicker, Notice, PageActions, SearchBox, StatusBadge, SubmitButton, TableWrap, Tabs, inputCls, money, usePaged } from './ui.tsx';
+import { Button, Card, EmptyRow, EmptyState, Field, Menu, MonthPicker, Notice, PageActions, SearchBox, StatusBadge, SubmitButton, TableWrap, Tabs, inputCls, money, usePaged, useSorted } from './ui.tsx';
 
 export const loanName = (l: Pick<Loan, 'kind'>) => (l.kind === 'LOAN' ? 'Loan' : 'Advance');
 const nextMonth = () => { const d = new Date(); return monthKey(new Date(d.getFullYear(), d.getMonth() + 1, 1)); };
@@ -145,7 +145,7 @@ export const LoansPanel: React.FC<{ onCount?: (waiting: number) => void }> = ({ 
   const waiting = rows?.filter(l => l.status === 'PENDING').length || 0;
   const shown = view ?? (waiting ? 'waiting' : 'open');
   const list = useMemo(() => (rows || []).filter(l => (shown === 'waiting' ? l.status === 'PENDING' : shown === 'open' ? l.status === 'ACTIVE' : !['PENDING', 'ACTIVE'].includes(l.status)) && matchesSearch(search, [l.employee_name, l.id, l.reason])), [rows, shown, search]);
-  const paged = usePaged(list);
+  const { rows: ordered, th } = useSorted(list, (l, k) => (k === 'name' ? l.employee_name : k === 'kind' ? loanName(l) : k === 'date' ? String(l.created_at) : k === 'amount' ? Number(l.amount) : k === 'open' ? Number(l.balance) : l.status)), paged = usePaged(ordered);
   const total = list.reduce((s, l) => s + Number(l.balance || 0), 0);
 
   const act = async (fn: () => Promise<unknown>, done: string) => { try { await fn(); toast.success(done); await load(); } catch (e: any) { toast.error(e.message || 'That did not work', { duration: 7000 }); } };
@@ -176,7 +176,7 @@ export const LoansPanel: React.FC<{ onCount?: (waiting: number) => void }> = ({ 
         ) : (
           <TableWrap label="Advances and loans">
             <table className="data-table">
-              <thead><tr><th>Person</th><th>Kind</th><th>Date</th><th className="num">Amount</th><th className="num">From each salary</th><th className="num">Still open</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
+              <thead><tr>{th('name', 'Person')}{th('kind', 'Kind')}{th('date', 'Date')}{th('amount', 'Amount', 'num')}<th className="num">From each salary</th>{th('open', 'Still open', 'num')}<th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>
                 {paged.rows.map(l => (
                   <tr key={l.id}>

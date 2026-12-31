@@ -32,7 +32,7 @@ const and = (f) => (f ? { sql: ` AND ${f.sql}`, params: f.params } : { sql: '', 
 const REPORTS = {
   attendance: {
     title: 'Attendance', group: 'Staff', feature: 'attendance', perm: 'hr.attendance', hint: 'Per person for the period',
-    columns: [text('name', 'Name'), text('department', 'Department'), num('working_days', 'Working days'), num('present', 'Present'), num('late', 'Late'),
+    columns: [text('name', 'Name'), text('department', 'Department'), num('working_days', 'Working days'), num('present', 'Present'), num('days_off_worked', 'On days off'), num('late', 'Late'),
       num('half_day', 'Half days'), num('on_leave', 'Leave'), num('unpaid_leave', 'Unpaid leave'), num('absent', 'Absent'), num('unpaid_days', 'Days not paid'), num('hours', 'Hours'), num('extra', 'Overtime hours')],
     rows: ({ user, from, to, department }) => withConn(async conn => (await summaryFor(conn, from, to, { scopeUser: user, department }))
       .filter(r => r.is_active || r.records > 0).map(r => ({ ...r, extra: Math.round((r.overtime + r.overtime_off) * 10) / 10 })))

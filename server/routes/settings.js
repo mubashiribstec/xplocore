@@ -14,6 +14,7 @@ const { audit } = require('../audit');
 const { matches } = require('../filetype');
 const { h, bad, HttpError, writeLimiter } = require('../http');
 const { can, requirePerm } = require('../authz/permissions');
+const { isOn } = require('../authz/features');
 
 // GET /settings is public: the sign-in page needs the branding. Everything else
 // is only returned to signed-in callers, and the mail and licence details only
@@ -33,6 +34,26 @@ const getLogo = (_req, res) => {
   // The page asks for /settings/logo?v=<file name>, so a new logo is a new address.
   res.setHeader('Cache-Control', 'public, max-age=604800');
   fs.createReadStream(file).pipe(res);
+};
+/** Width of a square PNG that is large enough to stand for the software on a phone, otherwise 0. */
+const iconSize = (file) => {
+  if (!file || path.extname(file) !== '.png') return 0;
+  const head = Buffer.alloc(24);
+  try { const fd = fs.openSync(file, 'r'); fs.readSync(fd, head, 0, 24, 0); fs.closeSync(fd); } catch (_) { return 0; }
+  const w = head.readUInt32BE(16);
+  return head.toString('latin1', 1, 4) === 'PNG' && w === head.readUInt32BE(20) && w >= 192 ? w : 0;
+};
+/** Lets phones and browsers install the software like an app, under the name the company gave it. */
+const getManifest = (_req, res) => {
+  const s = settings.get(), logo = s.company_logo && path.join(LOGO_DIR, path.basename(s.company_logo)), size = iconSize(logo), name = s.software_name || 'XploCore';
+  const icons = size ? [{ src: `/api/settings/logo?v=${encodeURIComponent(s.company_logo)}`, sizes: `${size}x${size}`, type: 'image/png' }]
+    : [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }, { src: '/icon-mask.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }];
+  const page = (id, title, feature) => (isOn(feature) ? [{ name: title, url: `/#/${id}` }] : []);
+  res.setHeader('Cache-Control', 'no-cache');
+  res.type('application/manifest+json').send(JSON.stringify({
+    name, short_name: name.slice(0, 12), id: '/', start_url: '/', scope: '/', display: 'standalone', background_color: '#f8fafc', theme_color: '#ffffff', icons,
+    shortcuts: [...page('attendance', 'Attendance', 'attendance'), ...page('leaves', 'Leave', 'leave'), ...page('my-assets', 'My assets', 'assets')]
+  }));
 };
 const uploadLogo = multer({
   storage: multer.diskStorage({
@@ -120,4 +141,4 @@ router.post('/smtp/test', writeLimiter, admin, h(async (req, res) => {
 
 router.get('/system-info', requirePerm(['system.settings', 'system.audit']), h(async (req, res) => res.json(await health(req))));
 
-module.exports = { router, preLicenseRouter, getSettings, getLogo, LOGO_DIR };
+module.exports = { router, preLicenseRouter, getSettings, getLogo, getManifest, LOGO_DIR };

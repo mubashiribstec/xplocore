@@ -93,7 +93,7 @@ export const printPayslip = (h: SalaryHistory, fmt: (n: number) => string) => {
   const f = slipLines(h), b = h.breakdown || {}, a = b.attendance || {}, s = settingsNow();
   const col = (title: string, rows: [string, number][], total: string, sum: number) => `<table class="amounts"><thead><tr><th>${title}</th><th class="right">Amount</th></tr></thead><tbody>${
     rows.map(([k, v]) => html`<tr><td>${k}</td><td class="right">${fmt(v)}</td></tr>`).join('') || '<tr><td>None</td><td></td></tr>'}</tbody><tfoot><tr><th>${total}</th><th class="right">${html`${fmt(sum)}`}</th></tr></tfoot></table>`;
-  const days = ([['Working days', a.working_days], ['Present', a.present], ['Late', a.late], ['Half days', a.half_day], ['Leave', a.on_leave], ['Unpaid leave', a.unpaid_leave], ['Absent', a.absent]] as [string, number | undefined][]).filter(([, v]) => v);
+  const days = ([['Working days', a.working_days], ['Present', a.present], ['Late', a.late], ['Half days', a.half_day], ['Leave', a.on_leave], ['Unpaid leave', a.unpaid_leave], ['Absent', a.absent], ['Worked on days off', a.days_off_worked]] as [string, number | undefined][]).filter(([, v]) => v);
   const loans = (b.loans || []).filter(l => Number(l.balance) > 0);
   return printPaper({
     title: `Payslip ${h.employee_name} ${h.month_year}`, heading: 'Payslip', sub: h.month ? monthLabel(h.month) : h.month_year,

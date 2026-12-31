@@ -8,6 +8,7 @@ import { onlyChanges } from '../lib/changes.ts';
 import { labelOf, listsChanged, optionsOf } from '../lib/lists.ts';
 import { matchesSearch, plural } from '../lib/text.ts';
 import { go } from '../lib/route.ts';
+import { LIST_PAGES } from '../nav.ts';
 import { confirmDialog } from './Confirm.tsx';
 import { FormField } from './FieldControl.tsx';
 import Modal from './Modal.tsx';
@@ -16,8 +17,8 @@ import PageSkeleton from './Skeleton.tsx';
 import { Button, Card, EmptyState, IconButton, Notice, SearchBox, StatusBadge, dayNames, inputCls, money } from './ui.tsx';
 
 interface ListDef {
-  id: string; title: string; icon: string; group: string; hint: string; one: string;
-  table: string; permission: string; feature?: string;
+  id: string; title: string; icon: string; group: string; permission: string; feature?: string;       // from LIST_PAGES
+  hint: string; one: string; table: string;
   fields: (row: any) => FieldDef[];
   blank: () => any;
   name: (row: any) => string;
@@ -34,15 +35,16 @@ const slug = (s: string) => s.trim().toUpperCase().replace(/[^\p{L}\p{N}]+/gu, '
 const NAME: FieldDef = { key: 'label', label: 'Name', type: 'text', required: true, max: 100 };
 const ACTIVE: FieldDef = { key: 'active', label: 'In use', type: 'bool', hint: 'Switched off: stays on old records but can no longer be chosen' };
 
-/** The dropdown lists all work alike; only leave types have more to set. */
-const dropdown = (category: LookupCategory, id: string, title: string, icon: string, group: string, one: string, hint: string, more: Partial<ListDef> = {}): ListDef => ({
-  id, title, icon, group, one, hint, table: 'lookup_options', permission: 'system.lists', ordered: true,
+const page = (id: keyof typeof LIST_PAGES) => ({ id, ...LIST_PAGES[id] });
+/** The dropdown lists all work alike; only leave types and asset categories have more to set. */
+const dropdown = (category: LookupCategory, id: keyof typeof LIST_PAGES, one: string, hint: string, more: Partial<ListDef> = {}): ListDef => ({
+  ...page(id), one, hint, table: 'lookup_options', ordered: true,
   fields: () => [{ ...NAME, wide: true }, ACTIVE],
   blank: () => ({ category, label: '', active: true, color: 'slate' }),
   only: r => r.category === category, name: r => r.label, newId: r => `${category}-${slug(r.label)}`.slice(0, 60), ...more
 });
-const ownFields = (entity: 'employees' | 'items', id: string, title: string, group: string, hint: string): ListDef => ({
-  id, title, icon: 'fa-pen-ruler', group, one: 'field', hint, table: 'custom_fields', permission: 'system.lists', ordered: true,
+const ownFields = (entity: 'employees' | 'items', id: keyof typeof LIST_PAGES, hint: string): ListDef => ({
+  ...page(id), one: 'field', hint, table: 'custom_fields', ordered: true,
   fields: r => [
     { ...NAME, wide: true, placeholder: entity === 'employees' ? 'For example Blood group' : 'For example Room number' },
     { key: 'type', label: 'Kind', type: 'choice', options: [['TEXT', 'Text'], ['NUMBER', 'Number'], ['DATE', 'Date'], ['CHOICE', 'Choice from a list'], ['YESNO', 'Yes or no']] },
@@ -58,8 +60,7 @@ const ownFields = (entity: 'employees' | 'items', id: string, title: string, gro
 });
 
 const LISTS: ListDef[] = [
-  dropdown('LEAVE_TYPE', 'leave-types', 'Leave types', 'fa-calendar-alt', 'Working time', 'leave type', 'Kinds of leave, how many days a year and how many unused days move to the next year', {
-    feature: 'leave',
+  dropdown('LEAVE_TYPE', 'leave-types', 'leave type', 'Kinds of leave, how many days a year and how many unused days move to the next year', {
     fields: () => [
       { ...NAME, wide: true },
       { key: 'default_days', label: 'Days a year', type: 'number', step: 0.5, max: 366, hint: 'Empty: the number from Settings' },
@@ -71,7 +72,7 @@ const LISTS: ListDef[] = [
     line: r => [r.default_days === null || r.default_days === undefined || r.default_days === '' ? (r.value === 'UNPAID' ? 'no limit' : 'days from Settings') : `${plural(r.default_days, 'day')} a year`, Number(r.carry_forward_max) > 0 && `up to ${plural(r.carry_forward_max, 'day')} move on`, Number(r.notice_days) > 0 && `${plural(r.notice_days, 'day')} notice`].filter(Boolean).join(' · ')
   }),
   {
-    id: 'holidays', title: 'Holidays', icon: 'fa-umbrella-beach', group: 'Working time', one: 'holiday', hint: 'Days off for everyone. They are not counted as absence or leave.', table: 'holidays', permission: 'hr.calendar',
+    ...page('holidays'), one: 'holiday', hint: 'Days off for everyone. They are not counted as absence or leave.', table: 'holidays',
     fields: () => [
       { key: 'date', label: 'Date', type: 'date', required: true }, NAME,
       { key: 'type', label: 'Kind', type: 'choice', options: optionsOf('HOLIDAY_TYPE') },
@@ -81,9 +82,9 @@ const LISTS: ListDef[] = [
     name: r => r.label, line: r => `${formatDate(r.date)} · ${labelOf('HOLIDAY_TYPE', r.type)}${r.recurring ? ' · every year' : ''}`,
     newId: r => `HOL-${r.date}`, facet: { label: 'Year', of: r => (r.recurring ? '' : toYmd(r.date).slice(0, 4)), first: () => todayYmd().slice(0, 4) }
   },
-  dropdown('HOLIDAY_TYPE', 'holiday-types', 'Kinds of holiday', 'fa-tag', 'Working time', 'kind', 'Offered when a holiday is added'),
+  dropdown('HOLIDAY_TYPE', 'holiday-types', 'kind', 'Offered when a holiday is added'),
   {
-    id: 'shifts', title: 'Shifts', icon: 'fa-clock', group: 'Working time', one: 'shift', hint: 'For people whose hours differ from the company working time in Settings', table: 'shifts', permission: 'hr.calendar', feature: 'attendance',
+    ...page('shifts'), one: 'shift', hint: 'For people whose hours differ from the company working time in Settings', table: 'shifts',
     fields: () => [
       { ...NAME, wide: true, placeholder: 'For example Night shift' },
       { key: 'start_time', label: 'From', type: 'time', required: true }, { key: 'end_time', label: 'To', type: 'time', required: true, hint: 'Earlier than the start: the shift ends the next day' },
@@ -93,20 +94,20 @@ const LISTS: ListDef[] = [
     blank: () => ({ label: '', start_time: '09:00', end_time: '17:00', grace_minutes: 15, working_days: '1,2,3,4,5', color: 'indigo' }),
     name: r => r.label, line: r => `${formatClock(r.start_time)}–${formatClock(r.end_time)} · ${dayNames(r.working_days)} · late after ${r.grace_minutes ?? 0} min`, newId: r => `SHIFT-${slug(r.label)}`
   },
-  dropdown('JOB_TITLE', 'job-titles', 'Job titles', 'fa-briefcase', 'Staff', 'job title', 'Suggested when a staff member is added'),
-  dropdown('DOC_TYPE', 'document-types', 'Kinds of document', 'fa-file-lines', 'Staff', 'kind', 'For papers kept with a staff record'),
-  dropdown('LEAVING_REASON', 'leaving-reasons', 'Reasons for leaving', 'fa-door-open', 'Staff', 'reason', 'Offered when a staff member leaves'),
+  dropdown('JOB_TITLE', 'job-titles', 'job title', 'Suggested when a staff member is added'),
+  dropdown('DOC_TYPE', 'document-types', 'kind', 'For papers kept with a staff record'),
+  dropdown('LEAVING_REASON', 'leaving-reasons', 'reason', 'Offered when a staff member leaves'),
   {
-    id: 'letters', title: 'Letters', icon: 'fa-envelope-open-text', group: 'Staff', one: 'letter', hint: 'Texts that can be printed for a staff member', table: 'letter_templates', permission: 'system.lists', ordered: true,
+    ...page('letters'), one: 'letter', hint: 'Texts that can be printed for a staff member', table: 'letter_templates', ordered: true,
     fields: () => [
       { key: 'name', label: 'Name', type: 'text', required: true, max: 100, wide: true },
       { key: 'body', label: 'Text', type: 'area', required: true, wide: true, rows: 14, hint: 'These words are replaced when printing: {{name}} {{job_title}} {{department}} {{joining_date}} {{leaving_date}} {{service}} {{salary}} {{national_id}} {{company}}' }, ACTIVE
     ],
     blank: () => ({ name: '', body: '', active: true }), name: r => r.name, line: r => String(r.body || '').replace(/\s+/g, ' ').slice(0, 90), newId: () => `LET-${Date.now().toString(36).toUpperCase()}`
   },
-  ownFields('employees', 'staff-fields', 'Own staff fields', 'Staff', 'Extra details you want to keep about people'),
+  ownFields('employees', 'staff-fields', 'Extra details you want to keep about people'),
   {
-    id: 'salary-parts', title: 'Allowances and deductions', icon: 'fa-coins', group: 'Pay', one: 'entry', hint: 'Added to or taken from the salary every month, for example house rent, tax or provident fund', table: 'salary_components', permission: 'hr.salaries.edit', feature: 'payroll', ordered: true,
+    ...page('salary-parts'), one: 'entry', hint: 'Added to or taken from the salary every month, for example house rent, tax or provident fund', table: 'salary_components', ordered: true,
     fields: r => [
       { ...NAME, wide: true, placeholder: 'For example House rent' },
       { key: 'kind', label: 'Effect', type: 'choice', options: [['EARNING', 'Added to the pay'], ['DEDUCTION', 'Taken from the pay']] },
@@ -117,9 +118,8 @@ const LISTS: ListDef[] = [
     blank: () => ({ label: '', kind: 'EARNING', method: 'FIXED', amount: '', applies_to: 'ALL', active: true }), name: r => r.label,
     line: r => `${r.kind === 'DEDUCTION' ? 'minus' : 'plus'} ${r.method === 'PERCENT' ? `${Number(r.amount)} % of the salary` : money(r.amount)} · ${r.applies_to === 'ALL' ? 'everyone' : 'selected people'}`, newId: () => `SC-${Date.now().toString(36).toUpperCase()}`
   },
-  dropdown('PAYMENT_METHOD', 'payment-methods', 'Ways to pay', 'fa-money-check', 'Pay', 'way to pay', 'Offered when salaries are paid', { feature: 'payroll' }),
-  dropdown('ASSET_CATEGORY', 'asset-categories', 'Asset categories', 'fa-cube', 'Assets', 'category', 'Groups in the asset register, each with its own stock reminder and loss of value', {
-    feature: 'assets',
+  dropdown('PAYMENT_METHOD', 'payment-methods', 'way to pay', 'Offered when salaries are paid'),
+  dropdown('ASSET_CATEGORY', 'asset-categories', 'category', 'Groups in the asset register, each with its own stock reminder and loss of value', {
     fields: () => [
       { ...NAME, wide: true },
       { key: 'min_stock', label: 'Remind when this many or fewer are in stock', type: 'number', max: 100000, hint: 'Empty: no reminder' },
@@ -128,10 +128,10 @@ const LISTS: ListDef[] = [
     blank: () => ({ category: 'ASSET_CATEGORY', label: '', min_stock: '', depreciation: '', active: true, color: 'slate' }),
     line: r => [filled(r.min_stock) && `reminder at ${r.min_stock} in stock`, filled(r.depreciation) && `loses ${Number(r.depreciation)} % a year`].filter(Boolean).join(' · ')
   }),
-  dropdown('LOCATION', 'locations', 'Locations', 'fa-location-dot', 'Assets', 'location', 'Suggested as the place of an asset', { feature: 'assets' }),
-  dropdown('BUDGET_CATEGORY', 'budget-categories', 'Kinds of budget', 'fa-wallet', 'Assets', 'kind', 'Offered when a budget is added', { feature: 'purchasing' }),
-  dropdown('ISSUE_TYPE', 'issue-types', 'Kinds of fault', 'fa-screwdriver-wrench', 'Assets', 'kind', 'Offered on maintenance tickets', { feature: 'maintenance' }),
-  { ...ownFields('items', 'asset-fields', 'Own asset fields', 'Assets', 'Extra details you want to keep about assets'), feature: 'assets' }
+  dropdown('LOCATION', 'locations', 'location', 'Suggested as the place of an asset'),
+  dropdown('BUDGET_CATEGORY', 'budget-categories', 'kind', 'Offered when a budget is added'),
+  dropdown('ISSUE_TYPE', 'issue-types', 'kind', 'Offered on maintenance tickets'),
+  ownFields('items', 'asset-fields', 'Extra details you want to keep about assets')
 ];
 
 const EntryForm: React.FC<{ def: ListDef; row: any; onSaved: () => void; onClose: () => void }> = ({ def, row, onSaved, onClose }) => {

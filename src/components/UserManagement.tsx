@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { Department, Employee, PermissionCatalog, Role, Shift, User } from '../types.ts';
 import { apiService } from '../api.ts';
 import { can, isAdmin } from '../lib/permissions.ts';
+import { useOpened } from '../lib/route.ts';
 import { useStore } from '../lib/store.tsx';
 import { formatAgo, formatClock, todayYmd, toYmd } from '../lib/dates.ts';
 import { onlyChanges } from '../lib/changes.ts';
@@ -150,7 +151,7 @@ const FILTERS: [string, string, (u: User) => boolean][] = [
 const isOnline = (u: User) => !!u.online_at && Date.now() - new Date(u.online_at).getTime() < 5 * 60_000;
 
 /** Logins. Salary and probation live on the staff record and are never changed from here. */
-const UserManagement: React.FC<{ currentUser: User }> = ({ currentUser }) => {
+const UserManagement: React.FC<{ currentUser: User; sub?: string }> = ({ currentUser, sub }) => {
   const { refresh } = useStore();
   const [lists, setLists] = useState<Lists | null>(null);
   const [failed, setFailed] = useState('');
@@ -171,6 +172,7 @@ const UserManagement: React.FC<{ currentUser: User }> = ({ currentUser }) => {
   useEffect(() => { load(); }, [load]);
 
   const users = lists?.users;
+  useOpened(sub, s => { const user = users!.find(u => u.id === s); if (s === 'new') setOpen({ user: null }); else if (user) setOpen({ user }); else toast.error('This account was not found'); }, !!users);
   const roleName = useCallback((id?: string) => lists?.roles.find(r => r.id === id)?.label || id || '', [lists]);
   const shown = useMemo(() => {
     const test = FILTERS.find(([k]) => k === filter)![2];

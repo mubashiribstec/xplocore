@@ -1,11 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { InventoryItem, MaintenanceLog } from '../types.ts';
 import { apiService } from '../api.ts';
 import { addDaysYmd, formatDate, monthKey, todayYmd, toYmd } from '../lib/dates.ts';
 import { labelOf } from '../lib/lists.ts';
 import { can } from '../lib/permissions.ts';
-import { dropSub, go } from '../lib/route.ts';
+import { go, useOpened } from '../lib/route.ts';
 import { isGone } from '../lib/stock.ts';
 import { failed, useLists, useRemove } from '../lib/store.tsx';
 import { matchesSearch, plural } from '../lib/text.ts';
@@ -107,12 +107,10 @@ const Maintenance: React.FC<{ sub?: string }> = ({ sub }) => {
   const { maintenance_logs: tickets, items, ready } = useLists('maintenance_logs', 'items');
   const [part, setPart] = useState<'tickets' | 'services'>('tickets');
   const [form, setForm] = useState<{ ticket?: MaintenanceLog; status?: MaintenanceLog['status'] } | null>(null);
-  useEffect(() => {
-    if (!sub || !ready) return;
-    if (sub === 'services') { setPart('services'); return; }
-    const t = tickets.find(x => String(x.id) === sub);
-    if (t) setForm({ ticket: t }); else { toast.error(`Ticket ${sub} was not found`); dropSub(); }
-  }, [sub, ready]); // eslint-disable-line react-hooks/exhaustive-deps -- only when the address changes
+  useOpened(sub, s => {
+    const ticket = tickets.find(x => String(x.id) === s);
+    if (s === 'services') setPart('services'); else if (s === 'new') setForm({}); else if (ticket) setForm({ ticket }); else toast.error(`Ticket ${s} was not found`);
+  }, ready);
   const late = items.filter(i => !isGone(i) && i.next_maintenance && toYmd(i.next_maintenance) <= todayYmd()).length;
   if (!ready) return <PageSkeleton />;
   return (
@@ -123,7 +121,7 @@ const Maintenance: React.FC<{ sub?: string }> = ({ sub }) => {
       </PageActions>
       <Tabs<'tickets' | 'services'> label="Maintenance" value={part} onChange={setPart} options={[{ value: 'tickets', label: 'Repairs', icon: 'fa-screwdriver-wrench' }, { value: 'services', label: 'Regular services', icon: 'fa-clipboard-check', count: late }]} />
       {part === 'tickets' ? <Tickets tickets={tickets} items={items} onEdit={(ticket, status) => setForm({ ticket, status })} /> : <Services items={items} />}
-      {form && <TicketForm ticket={form.ticket} status={form.status} onClose={() => { setForm(null); dropSub(); }} />}
+      {form && <TicketForm ticket={form.ticket} status={form.status} onClose={() => setForm(null)} />}
     </div>
   );
 };

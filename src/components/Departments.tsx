@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Department } from '../types.ts';
 import { apiService } from '../api.ts';
 import { can } from '../lib/permissions.ts';
+import { useOpened } from '../lib/route.ts';
 import { failed, useLists, useRemove, useSave, useStore } from '../lib/store.tsx';
 import { matchesSearch } from '../lib/text.ts';
 import { FormField } from './FieldControl.tsx';
@@ -38,12 +39,13 @@ const DepartmentForm: React.FC<{ department?: Department; onClose: () => void }>
   );
 };
 
-const Departments: React.FC = () => {
+const Departments: React.FC<{ sub?: string }> = ({ sub }) => {
   const { departments, employees, ready } = useLists('departments', 'employees'), { changed } = useStore(), remove = useRemove('departments');
   const [search, setSearch] = useState(''), [form, setForm] = useState<{ department?: Department } | null>(null), [importing, setImporting] = useState(false);
   const staff = useMemo(() => { const m = new Map<string, number>(); for (const e of employees) if (e.is_active !== false) m.set(e.department, (m.get(e.department) || 0) + 1); return m; }, [employees]);
   const count = can('hr.view'), budget = can(['inv.budget', 'inv.costs', 'hr.departments']);
   const { rows, th } = useSorted(departments.filter(d => matchesSearch(search, [d.name, d.manager, d.head])), (d, k) => (k === 'staff' ? staff.get(d.name) || 0 : k === 'budget' ? Number(d.budget_allocated) || 0 : (d as any)[k]), 'name'), paged = usePaged(rows);
+  useOpened(sub, s => { setForm({ department: s === 'new' ? undefined : departments.find(x => String(x.id) === s) }); }, ready);
   if (!ready) return <PageSkeleton />;
   return (
     <div className="space-y-5">

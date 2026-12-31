@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import toast from 'react-hot-toast';
 import { GatePassRecord } from '../types.ts';
 import { apiService } from '../api.ts';
 import { formatClock, formatDate, formatDateTime, todayYmd, toYmd } from '../lib/dates.ts';
 import { printGatePass } from '../lib/papers.ts';
 import { can } from '../lib/permissions.ts';
-import { dropSub, go } from '../lib/route.ts';
+import { go, useOpened } from '../lib/route.ts';
 import { failed, useLists, useRemove, useStore } from '../lib/store.tsx';
 import { matchesSearch } from '../lib/text.ts';
 import GatePassForm from './GatePassForm.tsx';
@@ -22,7 +22,10 @@ const GatePasses: React.FC<{ sub?: string }> = ({ sub }) => {
   const manage = can('inv.move'), nLate = passes.filter(late).length;
   const list = passes.filter(p => (show === 'all' || (show === 'late' ? late(p) : outside(p))) && matchesSearch(search, [p.id, p.itemName, p.itemId, p.personName, p.contact, p.reason]));
   const { rows, th } = useSorted(list, (p, k) => (p as any)[k], 'date', true), paged = usePaged(rows);
-  useEffect(() => { if (sub && ready) { const p = passes.find(x => x.id === sub); if (p) { setShow('all'); setSearch(p.id); } else toast.error(`Gate pass ${sub} was not found`); dropSub(); } }, [sub, ready]); // eslint-disable-line react-hooks/exhaustive-deps -- only when the address changes
+  useOpened(sub, s => {
+    const p = passes.find(x => x.id === s);
+    if (s === 'new') { if (manage) setForm({}); } else if (p) { setShow('all'); setSearch(p.id); } else toast.error(`Gate pass ${s} was not found`);
+  }, ready);
   const back = async (p: GatePassRecord) => { try { await apiService.closeGatePass(p.id); toast.success(`${p.itemName} is back`); await changed('gate_passes'); } catch (e) { failed(e); } };
   if (!ready) return <PageSkeleton />;
   return (

@@ -264,10 +264,6 @@ const listQuery = (m, req) => {
     const s = searchWhere([...(SEARCHABLE[m] || []), ...(m === 'employees' && can(req.user, 'hr.private') ? ['national_id', 'custom'] : [])], q.search);
     if (s) add(s.sql, ...s.params);
   }
-  if (q.status && cols.includes('status')) {
-    const list = String(q.status).split(',');
-    add(`\`status\` IN (${list.map(() => '?').join(',')})`, ...list);
-  }
   const dc = DATE_COLUMN[m];
   if (dc && q.from) add(`\`${dc}\` >= ?`, String(q.from));
   if (dc && q.to) add(`\`${dc}\` <= ?`, String(q.to).length === 10 && m === 'movements' ? `${q.to} 23:59:59` : String(q.to));

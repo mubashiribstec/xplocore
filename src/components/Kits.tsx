@@ -4,7 +4,7 @@ import { InventoryItem, ItemStatus } from '../types.ts';
 import { apiService } from '../api.ts';
 import { todayYmd } from '../lib/dates.ts';
 import { can } from '../lib/permissions.ts';
-import { go } from '../lib/route.ts';
+import { go, useOpened } from '../lib/route.ts';
 import { isGone, isInStock } from '../lib/stock.ts';
 import { failed, useLists, useStore } from '../lib/store.tsx';
 import { matchesSearch, plural } from '../lib/text.ts';
@@ -16,7 +16,7 @@ import PageSkeleton from './Skeleton.tsx';
 import { Button, Card, EmptyState, Field, IconButton, Menu, PageActions, Row, RowList, SearchBox, StatusBadge, SubmitButton, inputCls, money } from './ui.tsx';
 
 /** Things that belong together and are handed out in one go, for example laptop, dock and bag. */
-const Kits: React.FC = () => {
+const Kits: React.FC<{ sub?: string }> = ({ sub }) => {
   const { items, ready } = useLists('items'), { changed } = useStore(), manage = can('inv.manage');
   const [search, setSearch] = useState(''), [name, setName] = useState<string | null>(null), { run, menu, first, label, dialogs } = useAssetActions();
   const inside = (kit: InventoryItem) => items.filter(i => i.kit_parent_id === kit.id && !isGone(i));
@@ -30,6 +30,7 @@ const Kits: React.FC = () => {
     if (!item) return;
     try { await apiService.update('items', item.id, { kit_parent_id: kit?.id || null }); toast.success(kit ? `${item.name} added` : `${item.name} taken out`); await changed('items'); } catch (err) { failed(err); }
   });
+  useOpened(sub, s => { if (s === 'new' && manage) setName(''); }, ready);
   if (!ready) return <PageSkeleton />;
   return (
     <div className="space-y-5">

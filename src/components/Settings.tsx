@@ -19,12 +19,12 @@ type Def = SettingsForm['fields'][number];
 const LICENCE = { id: 'licence', title: 'Licence', icon: 'fa-key', hint: 'System ID and activation key' };
 
 /** One setting: explanation on the left, control on the right. */
-const Row: React.FC<{ def: Def; value: any; error?: string; disabled: boolean; changed: boolean; onChange: (v: any) => void }> = ({ def, value, error, disabled, changed, onChange }) => {
+const Row: React.FC<{ def: Def; value: any; error?: string; disabled: boolean; changed: boolean; pointed?: boolean; onChange: (v: any) => void }> = ({ def, value, error, disabled, changed, pointed, onChange }) => {
   const id = `set-${def.key}`, note = `${id}-note`, group = isGroup(def.type), standard = def.default ?? '';
   const differs = !['secret', 'colour', 'icon', 'zone'].includes(def.type) && standard !== '' && String(value ?? '') !== String(standard) && !(def.type === 'text' || def.type === 'area');
   const shown = def.type === 'choice' ? def.options?.find(([v]) => v === String(standard))?.[1] : def.type === 'bool' ? (standard ? 'on' : 'off') : def.type === 'days' ? 'Monday to Friday' : `${standard}${def.unit ? ` ${def.unit}` : ''}`;
   return (
-    <div className={`px-5 py-4 grid gap-x-8 gap-y-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-start ${disabled ? 'opacity-50' : ''}`} role={group ? 'group' : undefined} aria-labelledby={group ? `${id}-l` : undefined}>
+    <div id={`row-${def.key}`} className={`px-5 py-4 grid gap-x-8 gap-y-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-start scroll-mt-24 ${disabled ? 'opacity-50' : ''} ${pointed ? 'bg-amber-50 ring-2 ring-inset ring-amber-300' : ''}`} role={group ? 'group' : undefined} aria-labelledby={group ? `${id}-l` : undefined}>
       <div className={def.type === 'bool' ? 'flex md:block items-center justify-between gap-4' : ''}>
         <div>
           {group ? <span id={`${id}-l`} className="text-sm font-semibold text-slate-800">{def.label}</span> : <label htmlFor={id} className="text-sm font-semibold text-slate-800">{def.label}</label>}
@@ -141,12 +141,16 @@ const Settings: React.FC<{ settings: SystemSettings; section: string; onSaved: (
     return () => window.removeEventListener('beforeunload', warn);
   }, [count]);
 
+  /** An address such as settings/attendance/grace_minutes points at one setting, as the search does. */
+  const [part, point] = section.split('/');
+  useEffect(() => { if (form && point) { setSearch(''); requestAnimationFrame(() => document.getElementById(`row-${point}`)?.scrollIntoView({ block: 'center' })); } }, [form, part, point]);
+
   if (!admin) return <div className="space-y-5 max-w-3xl"><DataCards /></div>;       // may only create backups
   if (!form) return <PageSkeleton />;
 
   const value = (k: string) => (k in edits ? edits[k] : stored[k]);
   const groups = [...form.groups.filter(g => feature(g.feature)), LICENCE];
-  const here = groups.find(g => g.id === section) || groups[0];
+  const here = groups.find(g => g.id === part) || groups[0];
   const found = search.trim() ? form.fields.filter(f => matchesSearch(search, [f.label, f.hint, groups.find(g => g.id === f.group)?.title, f.options?.map(o => o[1]).join(' ')]) && groups.some(g => g.id === f.group)) : null;
   const inGroup = (id: string) => form.fields.filter(f => f.group === id);
   const change = (k: string, v: any) => { setEdits(e => ({ ...e, [k]: v })); setErrors(({ [k]: _, ...rest }) => rest); };
@@ -167,7 +171,7 @@ const Settings: React.FC<{ settings: SystemSettings; section: string; onSaved: (
       if (f) { setErrors({ [f.key]: e.message.replace(`${f.label}: `, '') }); setSearch(''); go('settings', f.group); }
     } finally { setBusy(false); }
   };
-  const rows = (defs: Def[]) => <div className="divide-y divide-slate-100">{defs.map(f => <Row key={f.key} def={f} value={value(f.key)} error={errors[f.key]} changed={f.key in changes} disabled={!!f.needs && !value(f.needs)} onChange={v => change(f.key, v)} />)}</div>;
+  const rows = (defs: Def[]) => <div className="divide-y divide-slate-100">{defs.map(f => <Row key={f.key} def={f} value={value(f.key)} error={errors[f.key]} changed={f.key in changes} pointed={f.key === point} disabled={!!f.needs && !value(f.needs)} onChange={v => change(f.key, v)} />)}</div>;
 
   return (
     <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] gap-6 items-start">

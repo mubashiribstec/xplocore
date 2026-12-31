@@ -48,6 +48,8 @@ module.exports = {
       ['expires_at', 'DATETIME'], ['ip', V(64)], ['user_agent', V(255)], ['remember', 'BOOLEAN DEFAULT FALSE']
     ]);
     await ensureIndex(conn, 'sessions', 'idx_sessions_user', 'user_id');
+    await ensureIndex(conn, 'audit_logs', 'idx_audit_logs_time', 'timestamp');
+    await ensureIndex(conn, 'notifications', 'idx_notifications_time', 'recipient_id, timestamp');
     await ensureTable(conn, 'login_attempts', [
       ['username', `${V(80)} PRIMARY KEY`], ['failures', 'INT DEFAULT 0'], ['last_at', 'DATETIME'], ['locked_until', 'DATETIME']
     ]);

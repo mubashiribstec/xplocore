@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { Announcement } from '../types.ts';
 import { apiService } from '../api.ts';
 import { formatDate, formatDateTime, parseDate, todayYmd, toYmd } from '../lib/dates.ts';
+import { useOpened } from '../lib/route.ts';
 import { can } from '../lib/permissions.ts';
 import { matchesSearch, plural, statusText } from '../lib/text.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
@@ -34,6 +35,7 @@ const AnnouncementsBoard: React.FC<{ sub?: string }> = ({ sub: focus }) => {
   const paged = usePaged(list, 20), found = !!focus && list.some(a => a.id === focus);
   useEffect(() => { if (found) document.getElementById(`a-${focus}`)?.scrollIntoView({ block: 'center' }); }, [found, focus]);
 
+  useOpened(focus, s => (s === 'new' && write ? setForm(formOf()) : false));
   const act = async (fn: () => Promise<unknown>, done: string) => { try { await fn(); toast.success(done); await load(); } catch (e: any) { toast.error(e.message || 'That did not work', { duration: 7000 }); } };
   const remove = async (a: Announcement) => { if (await confirmDialog({ title: 'Delete this announcement?', body: a.title, tone: 'danger', confirmLabel: 'Delete' })) act(() => apiService.del('announcements', a.id), 'Announcement deleted'); };
   const audience = (a: Announcement) => (a.audience === 'DEPT' ? a.audience_value : a.audience === 'ROLE' ? names.roles.find(r => r[0] === a.audience_value)?.[1] || statusText(a.audience_value) : 'Everyone');

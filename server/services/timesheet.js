@@ -2,7 +2,7 @@
 const settings = require('../settings');
 const { bad } = require('../http');
 const { employeeScope, isSelf } = require('../authz/scope');
-const { orgToday, eachDay, naiveMinutes, monthRange } = require('../time');
+const { orgToday, eachDay, dayOfWeek, naiveMinutes, monthRange } = require('../time');
 const { UNPAID, loadShifts, shiftOf, loadHolidays, isWorkingDay } = require('./people');
 
 /** What the attendance entries of a period add up to: days, hours, overtime, absences. Only reads. */
@@ -39,9 +39,15 @@ const ofPeople = (people) => {
 const attendanceStart = async (conn, people) => {
   const set = ymd(settings.get().attendance_start_date);
   if (set) return () => set;
-  const only = ofPeople(people);
-  const first = byPerson(await conn.query(`SELECT user_id, employee_id, MIN(date) AS d FROM attendance WHERE 1 = 1${only.sql} GROUP BY user_id, employee_id`, only.params));
-  return (p) => first(p).map(r => ymd(r.d)).sort()[0] || null;
+  // One query per id: each is answered from its index alone, however many years there are.
+  const read = async (column) => {
+    const ids = people.map(p => p[column]).filter(Boolean);
+    if (!ids.length) return new Map();
+    const only = ids.length > 500 ? 'IS NOT NULL' : `IN (${ids.map(() => '?').join(',')})`;
+    return new Map((await conn.query(`SELECT ${column} AS id, MIN(date) AS d FROM attendance WHERE ${column} ${only} GROUP BY ${column}`, ids.length > 500 ? [] : ids)).map(r => [r.id, ymd(r.d)]));
+  };
+  const users = await read('user_id'), staff = await read('employee_id');
+  return (p) => [users.get(p.user_id), staff.get(p.employee_id)].filter(Boolean).sort()[0] || null;
 };
 
 // ------------------------------------------------------------------ summary
@@ -70,7 +76,7 @@ const summaryFor = async (conn, from, to, { scopeUser = null, employeeIds = null
     `SELECT user_id, employee_id, start_date, end_date, leave_type, half_day FROM leave_requests WHERE status = 'APPROVED' AND start_date <= ? AND end_date >= ?${only.sql}`, [to, from, ...only.params]
   ));
   const startOf = await attendanceStart(conn, people);
-  const days = eachDay(from, to);
+  const days = eachDay(from, to).map(d => ({ d, weekday: dayOfWeek(d), holiday: holidays.has(d) }));
   const latesPerHalf = Number(s0.lates_per_half_day || 0), overtimeAfter = Number(s0.overtime_after ?? 30);
 
   return people.map(p => {
@@ -89,8 +95,8 @@ const summaryFor = async (conn, from, to, { scopeUser = null, employeeIds = null
     // One code per day for the calendar grid:
     // P present, L late, D half-day, V paid leave, U unpaid leave, A absent, H holiday, O day off, '' nothing yet.
     const codes = {};
-    for (const d of days) {
-      const working = isWorkingDay(d, shift, holidays);
+    for (const { d, weekday, holiday } of days) {
+      const working = !holiday && shift.days.has(weekday);
       if (working) s.month_working_days++;
       const employed = !(joined && d < joined) && !(left && d > left);
       if (employed) { s.employed_calendar_days++; if (working) s.employed_days++; }
@@ -106,7 +112,7 @@ const summaryFor = async (conn, from, to, { scopeUser = null, employeeIds = null
           if (extra > 0 && extra >= overtimeAfter) over += extra;
         }
       }
-      const offCode = holidays.has(d) ? 'H' : (working ? '' : 'O');
+      const offCode = holiday ? 'H' : (working ? '' : 'O');
       if (!employed || d > today) { codes[d] = offCode; continue; }
       if (status === 'PRESENT' || status === 'LATE') {
         s.present++; if (status === 'LATE') s.late++; if (working) s.working_days++;

@@ -3,7 +3,7 @@ import { InventoryItem, PersonalBudget } from '../types.ts';
 import { formatDate, monthLabel, toYmd } from '../lib/dates.ts';
 import { labelOf, optionsOf } from '../lib/lists.ts';
 import { can } from '../lib/permissions.ts';
-import { go } from '../lib/route.ts';
+import { go, useOpened } from '../lib/route.ts';
 import { settingsNow } from '../lib/settings.ts';
 import { useLists, useRemove, useSave } from '../lib/store.tsx';
 import { matchesSearch, plural } from '../lib/text.ts';
@@ -59,11 +59,12 @@ const Charged: React.FC<{ budget: PersonalBudget; items: InventoryItem[]; onClos
 };
 
 /** Limits for buying. What was spent is counted from the assets charged to each budget. */
-const Budgets: React.FC = () => {
+const Budgets: React.FC<{ sub?: string }> = ({ sub }) => {
   const { budgets, items, departments, ready } = useLists('budgets', 'items', 'departments'), remove = useRemove('budgets');
   const [search, setSearch] = useState(''), [form, setForm] = useState<{ budget?: PersonalBudget } | null>(null), [open, setOpen] = useState<PersonalBudget | null>(null);
   const dept = (b: PersonalBudget) => departments.find(d => d.id === b.department_id)?.name || '', manage = can('inv.budget');
   const { rows, th } = useSorted(budgets.filter(b => matchesSearch(search, [b.person_name, labelOf('BUDGET_CATEGORY', b.category), dept(b), b.notes])), (b, k) => (k === 'left' ? left(b) : k === 'department' ? dept(b) : ['total_limit', 'spent_amount'].includes(k) ? Number((b as any)[k]) || 0 : (b as any)[k]), 'person_name'), paged = usePaged(rows);
+  useOpened(sub, s => { if (s === 'new' && manage) setForm({}); }, ready);
   if (!ready) return <PageSkeleton />;
   const over = budgets.filter(b => used(b) > 1).length;
   return (

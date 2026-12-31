@@ -3,7 +3,7 @@
 // screen or Content-Security-Policy violation.
 //
 //   BASE_URL=http://127.0.0.1:3000 node tests/e2e/smoke.mjs
-//   ONLY=staff,phone …      run only these parts (screens, work, settings, staff, phone)
+//   ONLY=staff,phone …      run only these parts (screens, search, work, settings, staff, phone)
 //
 // After the first start (password, licence, sample data) the parts run side by side.
 // Needs a fresh database (admin / admin) and LICENSE_SECRET matching the server.
@@ -194,6 +194,48 @@ try {
   await page.context().close();
   }));
   check(!problems.some(p => p.startsWith('screen')), `${tabs.length} screens opened without errors`);
+  };
+
+  // ------------------------------------------------------------ the search in the top bar
+  const searchPart = async () => {
+  const page = await adminPage('search');
+  const field = page.getByRole('combobox', { name: 'Search' }), hit = (name) => page.getByRole('option', { name }).first();
+  const find = async (text) => { await page.keyboard.press('Control+k'); await field.fill(text); };
+  step('search: the keyboard is enough');
+  await find('latitude 5540'); await hit(/Latitude 5540/).waitFor();
+  await a11y(page, 'search'); await shot(page, 'x-search');
+  await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowUp'); await page.keyboard.press('Enter');
+  const asset = page.getByRole('dialog', { name: 'Asset' });
+  await asset.getByText('Latitude 5540').first().waitFor();
+  check(/#\/items\/.+/.test(page.url()), 'Enter opened the asset');
+  await page.keyboard.press('Escape'); await asset.waitFor({ state: 'detached' });
+  const tag = (await api(page, 'GET', '/items?search=Welcome%20kit')).body[0].id;
+  await page.keyboard.press('Control+k'); await field.pressSequentially(tag.toLowerCase()); await page.keyboard.press('Enter');
+  await asset.getByText('Welcome kit').first().waitFor();
+  check(page.url().endsWith(tag), 'a scanned tag opens its asset, also when Enter comes before the answer');
+  await page.keyboard.press('Escape');
+
+  step('search: every quick action opens its form');
+  const failed = [];
+  for (const [text, name] of [['apply leave', 'Apply for leave'], ['ask equipment', 'Ask for equipment'], ['broken', 'Report a problem'], ['hire', 'Add a staff member'], ['tell everyone', 'Post an announcement'], ['add asset', 'Add an asset'],
+    ['barcode', 'Scan a label'], ['buy', 'Order something'], ['ticket', 'Open a repair ticket'], ['gate pass', 'Write a gate pass'], ['count', 'Start a stock check'], ['new login', 'Create an account'], ['vendor', 'Add a supplier']]) {
+    await find(text); await hit(name).click();
+    const opened = await page.getByRole('dialog').first().waitFor({ timeout: 4000 }).then(() => settled(page)).then(() => page.getByRole('dialog').first().getByRole('heading').count()).catch(() => 0);
+    if (!opened) failed.push(name); else { await page.keyboard.press('Escape'); await page.getByRole('dialog').first().waitFor({ state: 'detached' }); }
+  }
+  check(!failed.length, `quick actions work${failed.length ? `, except: ${failed.join(', ')}` : ''}`);
+
+  step('search: records open where they belong');
+  for (const [text, name, title] of [['techhub', /^TechHub/, /TechHub|supplier/i], ['design suite', /^Design Suite/, /licence/i], ['@sara', /@sara/, /Sara/]]) {
+    await find(text.replace('@', '')); await hit(name).click();
+    if (!await page.getByRole('dialog', { name: title }).waitFor({ timeout: 5000 }).then(() => true).catch(() => false)) problems.push(`search: "${text}" did not open`);
+    await page.keyboard.press('Escape'); await page.getByRole('dialog').first().waitFor({ state: 'detached' });
+  }
+  await find('late after'); await hit(/^Late after/).click(); await page.getByLabel('Late after').waitFor(); await settled(page);
+  check(await page.getByLabel('Late after').isVisible() && page.url().endsWith('settings/attendance/grace_minutes'), 'a setting is found and shown');
+  await shot(page, 'x-search-setting');
+  await find('qqqq'); await page.getByText('Nothing found for').waitFor(); await page.keyboard.press('Escape');
+  await page.context().close();
   };
 
   // ------------------------------------------------------------ daily work of an administrator
@@ -434,6 +476,10 @@ try {
   check(!problems.some(p => p.startsWith('staff GET')), 'the API refuses staff access to accounts, payroll, assets, audit log and backup');
   check(await sp.evaluate(() => document.body.innerHTML.includes('Sara &lt;b&gt;Khan')), 'a name containing HTML is shown as text');
 
+  await sp.keyboard.press('Control+k'); await sp.getByRole('combobox', { name: 'Search' }).fill('latitude'); await sp.getByText('Nothing found for').waitFor();
+  check(await sp.getByRole('option').count() === 0, 'the search shows staff no assets of the company');
+  await sp.keyboard.press('Escape');
+
   step('report a broken asset and ask for something');
   await openTab(sp, 'my-assets');
   await a11y(sp, 'my assets');
@@ -536,7 +582,7 @@ try {
   check(!problems.some(p => p.includes('phone ')), 'every screen fits on a phone');
   await mctx.close();
   };
-  const parts = { screens: screensPart, work: workPart, settings: settingsPart, staff: staffPart, phone: phonePart };
+  const parts = { screens: screensPart, search: searchPart, work: workPart, settings: settingsPart, staff: staffPart, phone: phonePart };
   await Promise.all(Object.entries(parts).filter(([k]) => !ONLY.length || ONLY.includes(k)).map(([k, run]) => run().catch(e => problems.push(`${k} stopped: ${e.message.split('\n').slice(0, 3).join(' ')}`))));
 } catch (e) {
   problems.push(`smoke test stopped: ${e.message.split('\n')[0]}`);

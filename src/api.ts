@@ -1,4 +1,4 @@
-import { Announcement, AssetAbout, AssetRequest, AttendanceCorrection, AttendanceRecord, AttendanceSummary, AuditLogEntry, ContactDetails, CustomField, DaySheetData, Department, DeviceSession, EmployeeDocument, Holiday, HomeData, ImportResult, InventoryItem, LeaveBalance, LeaveCalendar, LeaveRequest, Letter, LetterTemplate, LicenseSeat, Loan, LoanPayment, LookupOption, Notification, OwnAsset, PayrollPreview, PermissionCatalog, PersonBalances, ReportInfo, ReportResult, Role, SalaryHistory, SalaryOverview, SettingsForm, Shift, StockCheckLine, SystemInfo, SystemSettings, User } from './types.ts';
+import { Announcement, AssetAbout, AssetRequest, AttendanceCorrection, AttendanceRecord, AttendanceSummary, AuditLogEntry, ContactDetails, CustomField, DaySheetData, Department, DeviceSession, EmployeeDocument, Holiday, HomeData, ImportResult, InventoryItem, LeaveBalance, LeaveCalendar, LeaveRequest, Letter, LetterTemplate, LicenseSeat, Loan, LoanPayment, LookupOption, Notification, OwnAsset, PayrollPreview, PermissionCatalog, PersonBalances, ReportInfo, ReportResult, Role, SalaryHistory, SalaryOverview, SettingsForm, Shift, StockCheckLine, SystemInfo, SystemSettings, User, SearchGroup } from './types.ts';
 import type { Session } from './lib/permissions.ts';
 import { datetimeLocal } from './lib/dates.ts';
 
@@ -122,6 +122,9 @@ export const apiService = {
   getSystemInfo(): Promise<SystemInfo> { return request('GET', 'system-info'); },
   testSmtp(to: string) { return request('POST', 'smtp/test', { body: { to } }); },
   factoryReset(password: string) { return request('POST', 'admin/factory-reset', { body: { password, confirm: 'RESET' } }); },
+
+  /** People, assets, requests, papers, settings…: everything the person may see. */
+  search(q: string): Promise<SearchGroup[]> { return request('GET', `search${qs({ q })}`); },
 
   // ------------------------------------------------------------------ generic data
   async get<T>(path: string, params: Record<string, unknown> = {}): Promise<T[]> {

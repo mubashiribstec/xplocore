@@ -201,8 +201,9 @@ const REPORTS = {
 // Some titles are chosen in Settings, such as the name of the provident fund.
 const named = (x, fallback) => (x.setting && settings.get()[x.setting]) || fallback;
 router.use('/reports', requirePerm('reports.view'));
-router.get('/reports', (req, res) => res.json(Object.entries(REPORTS)
-  .filter(([, r]) => can(req.user, r.perm) && (!r.feature || isOn(r.feature))).map(([id, r]) => ({ id, title: named(r, r.title), hint: r.hint, group: r.group, ahead: !!r.ahead, now: !!r.now }))));
+const reportsFor = (user) => Object.entries(REPORTS).filter(([, r]) => can(user, r.perm) && (!r.feature || isOn(r.feature)))
+  .map(([id, r]) => ({ id, title: named(r, r.title), hint: r.hint, group: r.group, ahead: !!r.ahead, now: !!r.now }));
+router.get('/reports', (req, res) => res.json(reportsFor(req.user)));
 
 router.get('/reports/:id', h(async (req, res) => {
   const report = Object.hasOwn(REPORTS, req.params.id) ? REPORTS[req.params.id] : null;
@@ -228,4 +229,4 @@ router.get('/reports/:id', h(async (req, res) => {
   res.json({ id: req.params.id, title: named(report, report.title), columns, rows, totals, from, to, department });
 }));
 
-module.exports = { router };
+module.exports = { router, reportsFor };

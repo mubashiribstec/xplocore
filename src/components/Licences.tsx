@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { License, LicenseSeat } from '../types.ts';
 import { apiService } from '../api.ts';
 import { addDaysYmd, formatDate, todayYmd, toYmd } from '../lib/dates.ts';
+import { useOpened } from '../lib/route.ts';
 import { can } from '../lib/permissions.ts';
 import { settingsNow } from '../lib/settings.ts';
 import { failed, useLists, useRemove, useSave, useStore } from '../lib/store.tsx';
@@ -77,11 +78,12 @@ const Key: React.FC<{ value?: string }> = ({ value }) => {
   return <span className="inline-flex items-center gap-1 font-mono text-xs"><span className="max-w-48 truncate">{show ? value : '••••••••'}</span><IconButton icon={show ? 'fa-eye-slash' : 'fa-eye'} label={show ? 'Hide the key' : 'Show the key'} onClick={() => setShow(!show)} />{show && <IconButton icon="fa-copy" label="Copy the key" onClick={() => { navigator.clipboard.writeText(value).then(() => toast.success('Copied')).catch(() => toast.error('Could not copy')); }} />}</span>;
 };
 
-const Licences: React.FC = () => {
+const Licences: React.FC<{ sub?: string }> = ({ sub }) => {
   const { licenses, ready } = useLists('licenses'), remove = useRemove('licenses');
   const [show, setShow] = useState<'' | 'ended' | 'soon' | 'left'>(''), [search, setSearch] = useState(''), [form, setForm] = useState<{ licence?: License } | null>(null), [seats, setSeats] = useState<License | null>(null);
   const fits = { '': () => true, ended, soon, left: (l: License) => !!l.seats_left };
   const { rows, th } = useSorted(licenses.filter(l => fits[show](l) && matchesSearch(search, [l.softwareName, l.supplier])), (l, k) => (k === 'cost' ? Number(l.cost) || 0 : (l as any)[k]), 'softwareName'), paged = usePaged(rows);
+  useOpened(sub, s => { setForm({ licence: s === 'new' ? undefined : licenses.find(x => String(x.id) === s) }); }, ready);
   if (!ready) return <PageSkeleton />;
   const stat = (k: typeof show, label: string, hint?: string) => <Stat label={label} value={licenses.filter(l => fits[k](l)).length} hint={hint} active={show === k && !!k} onClick={() => setShow(show === k ? '' : k)} />;
   return (

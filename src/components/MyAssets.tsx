@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { AssetRequest, OwnAsset } from '../types.ts';
 import { apiService } from '../api.ts';
 import { formatDate } from '../lib/dates.ts';
+import { useOpened } from '../lib/route.ts';
 import { optionsOf } from '../lib/lists.ts';
 import { feature } from '../lib/permissions.ts';
 import { settingsNow } from '../lib/settings.ts';
@@ -45,11 +46,12 @@ export const AskDialog: React.FC<{ kind: Kind; asset?: OwnAsset; assets: OwnAsse
 };
 
 /** What I have from the company, and what I asked for. */
-const MyAssets: React.FC = () => {
+const MyAssets: React.FC<{ sub?: string }> = ({ sub }) => {
   const [d, setD] = useState<{ assets: OwnAsset[]; requests: AssetRequest[] } | null>(null), [ask, setAsk] = useState<{ kind: Kind; asset?: OwnAsset } | null>(null);
   const load = useCallback(() => apiService.getMyAssets().then(setD).catch(e => { setD({ assets: [], requests: [] }); failed(e); }), []);
   useEffect(() => { load(); }, [load]);
   const [act] = useAsyncAction(async (fn: () => Promise<unknown>, done: string) => { try { await fn(); toast.success(done); await load(); } catch (e) { failed(e); } });
+  useOpened(sub, s => { if (feature('requests') && (s === 'ask' || s === 'problem')) setAsk({ kind: s === 'ask' ? 'ITEM' : 'PROBLEM' }); }, !!d);
   if (!d) return <PageSkeleton />;
   const asks = feature('requests'), confirm = !!settingsNow().confirm_receipt, kits = new Set(d.assets.filter(a => a.is_kit).map(a => a.id)), top = d.assets.filter(a => !a.kit_parent_id || !kits.has(a.kit_parent_id));
   const open = d.requests.filter(r => r.status === 'PENDING' || r.status === 'ACCEPTED'), busyWith = new Map(open.filter(r => r.item_id).map(r => [r.item_id!, r])), waiting = confirm ? top.filter(a => !a.confirmed_at) : [];

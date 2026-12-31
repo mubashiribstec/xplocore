@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ItemStatus, Supplier } from '../types.ts';
 import { apiService } from '../api.ts';
 import { can } from '../lib/permissions.ts';
+import { useOpened } from '../lib/route.ts';
 import { failed, useLists, useRemove, useSave, useStore } from '../lib/store.tsx';
 import { matchesSearch, plural } from '../lib/text.ts';
 import { FormField } from './FieldControl.tsx';
@@ -31,11 +32,12 @@ const SupplierForm: React.FC<{ supplier?: Supplier; onClose: () => void }> = ({ 
   );
 };
 
-const Suppliers: React.FC = () => {
+const Suppliers: React.FC<{ sub?: string }> = ({ sub }) => {
   const { suppliers, items, ready } = useLists('suppliers', 'items'), { changed } = useStore(), remove = useRemove('suppliers');
   const [search, setSearch] = useState(''), [form, setForm] = useState<{ supplier?: Supplier } | null>(null), [importing, setImporting] = useState(false), manage = can('sys.suppliers'), assets = can('inv.view');
   const bought = useMemo(() => { const m = new Map<string, { n: number; order: number }>(); for (const i of items) if (i.supplier) { const x = m.get(i.supplier) || { n: 0, order: 0 }; x.n++; if (i.status === ItemStatus.PURCHASED) x.order++; m.set(i.supplier, x); } return m; }, [items]);
   const { rows, th } = useSorted(suppliers.filter(s => matchesSearch(search, [s.name, s.contact_person, s.email, s.phone, s.category, s.address])), (s, k) => (k === 'bought' ? bought.get(s.name)?.n || 0 : (s as any)[k]), 'name'), paged = usePaged(rows);
+  useOpened(sub, s => { if (manage) setForm({ supplier: s === 'new' ? undefined : suppliers.find(x => String(x.id) === s) }); }, ready);
   if (!ready) return <PageSkeleton />;
   return (
     <div className="space-y-5">

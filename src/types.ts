@@ -724,3 +724,7 @@ export interface ImportResult {
   used_columns: { head: string; column: string }[]; ignored_columns: string[];
 }
 export type ContactDetails = Pick<Employee, 'phone' | 'address' | 'emergency_contact'>;
+
+/** One result of the search: what it opens, and what is shown about it. */
+export interface SearchHit { to: [string, string]; title: string; sub?: string; status?: string; note?: string | null; exact?: boolean }
+export interface SearchGroup { id: string; label: string; icon: string; more: boolean; rows: SearchHit[] }

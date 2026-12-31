@@ -59,12 +59,12 @@ router.get('/audit-logs', requirePerm('system.audit'), h(async (req, res) => {
   const limit = Math.min(1000, Math.max(1, parseInt(req.query.limit, 10) || 200)), page = parseInt(req.query.page, 10) || 0;
   const offset = page ? (page - 1) * limit : Math.max(0, parseInt(req.query.offset, 10) || 0);
   const w = auditWhere(req.query);
-  const rows = rowsOut('audit_logs', await query(
-    `SELECT a.*, u.full_name AS user_name FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id ${w.sql} ORDER BY a.timestamp DESC, a.id DESC LIMIT ? OFFSET ?`, [...w.params, limit, offset]
-  )).map(r => maskDetails(r, req.user));
-  if (!page) return res.json(rows);
-  const total = Number((await query(`SELECT COUNT(*) AS c FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id ${w.sql}`, w.params))[0].c);
-  res.json({ data: rows, total, page, limit });
+  const [found, count] = await Promise.all([
+    query(`SELECT a.*, u.full_name AS user_name FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id ${w.sql} ORDER BY a.timestamp DESC, a.id DESC LIMIT ? OFFSET ?`, [...w.params, limit, offset]),
+    page ? query(`SELECT COUNT(*) AS c FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id ${w.sql}`, w.params) : null
+  ]);
+  const rows = rowsOut('audit_logs', found).map(r => maskDetails(r, req.user));
+  res.json(page ? { data: rows, total: Number(count[0].c), page, limit } : rows);
 }));
 
 // ------------------------------------------------------------------ CSV export

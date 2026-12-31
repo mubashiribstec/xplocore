@@ -6,7 +6,7 @@ import { formatDate, formatDateTime } from '../lib/dates.ts';
 import { labelOf, optionsOf } from '../lib/lists.ts';
 import { printStockCheck } from '../lib/papers.ts';
 import { can } from '../lib/permissions.ts';
-import { go } from '../lib/route.ts';
+import { go, useOpened } from '../lib/route.ts';
 import { failed, useLists, useStore } from '../lib/store.tsx';
 import { matchesSearch, plural, statusText } from '../lib/text.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
@@ -149,7 +149,8 @@ const Check: React.FC<{ id: string }> = ({ id }) => {
 const StockChecks: React.FC<{ sub?: string }> = ({ sub }) => {
   const [list, setList] = useState<StockCheck[] | null>(null), [starting, setStarting] = useState(false);
   useEffect(() => { if (!sub) apiService.get<StockCheck>('stock_checks').then(setList).catch(e => { setList([]); failed(e); }); }, [sub]);
-  if (sub) return <Check key={sub} id={sub} />;
+  useOpened(sub, s => (s === 'new' ? setStarting(true) : false));
+  if (sub && sub !== 'new') return <Check key={sub} id={sub} />;
   if (!list) return <PageSkeleton />;
   const open = list.filter(c => c.status === 'OPEN'), done = list.filter(c => c.status === 'CLOSED');
   return (

@@ -6,6 +6,7 @@ import { can, feature, setSession, seesOthers, Session } from '../../src/lib/per
 import { switchOff, switchOn } from '../../src/lib/access.ts';
 import { stockByCategory, lowStock, isActiveAsset } from '../../src/lib/stock.ts';
 import { buildChart, below, only } from '../../src/lib/orgchart.ts';
+import { beginsWords, matchesSearch } from '../../src/lib/text.ts';
 import { ItemStatus, InventoryItem, LookupOption } from '../../src/types.ts';
 
 describe('dates', () => {
@@ -131,5 +132,24 @@ describe('org chart', () => {
   it('a search keeps the managers above whoever was found', () => {
     const { top } = buildChart([user('a'), user('b', 'a'), user('c', 'b'), user('d', 'a')], []);
     expect(names(only(top, 'name c'))).toEqual([['Name a', [['Name b', ['Name c']]]]]);
+  });
+});
+
+describe('search fields', () => {
+  it('finds every word in any order, without minding accents', () => {
+    expect(matchesSearch('garcia jose', ['José García', 'IT'])).toBe(true);
+    expect(matchesSearch('jose finance', ['José García', 'IT'])).toBe(false);
+    expect(matchesSearch('  ', ['anything'])).toBe(true);
+    expect(matchesSearch('room 12', [{ room: 'Room 12' }])).toBe(true);
+  });
+  it('finds a phone number however it is written, and only in numbers', () => {
+    for (const q of ['03001234567', '300 1234567', '+92-300-123', '(0300)1234567']) expect(matchesSearch(q, ['Sara', '+92 300 1234567']), q).toBe(true);
+    expect(matchesSearch('300-1', ['IBS-AST-003001'])).toBe(false);
+    expect(matchesSearch('99', ['+92 300 1234567'])).toBe(false);
+  });
+  it('compares page names by the beginning of the words', () => {
+    expect(beginsWords('late', ['Letters', 'certificate template'])).toBe(false);
+    expect(beginsWords('late', ['Late after'])).toBe(true);
+    expect(beginsWords('pay sal', ['Pay salaries'])).toBe(true);
   });
 });

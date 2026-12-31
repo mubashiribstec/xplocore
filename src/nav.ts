@@ -70,6 +70,47 @@ export const NAV_GROUPS: NavGroup[] = [
   }
 ];
 
+/** The pages under "Lists and fields"; what each one can do is in components/Lists.tsx. */
+export interface ListPage { title: string; icon: string; group: string; permission: string; feature?: string; words?: string }
+const listPages = <K extends string>(p: Record<K, ListPage>) => p;
+export const LIST_PAGES = listPages({
+  'leave-types': { title: 'Leave types', icon: 'fa-calendar-alt', group: 'Working time', permission: 'system.lists', feature: 'leave', words: 'vacation sick casual allowance days a year carry over' },
+  'holidays': { title: 'Holidays', icon: 'fa-umbrella-beach', group: 'Working time', permission: 'hr.calendar', words: 'public days off calendar' },
+  'holiday-types': { title: 'Kinds of holiday', icon: 'fa-tag', group: 'Working time', permission: 'system.lists' },
+  'shifts': { title: 'Shifts', icon: 'fa-clock', group: 'Working time', permission: 'hr.calendar', feature: 'attendance', words: 'night working hours late grace' },
+  'job-titles': { title: 'Job titles', icon: 'fa-briefcase', group: 'Staff', permission: 'system.lists', words: 'designation position' },
+  'document-types': { title: 'Kinds of document', icon: 'fa-file-lines', group: 'Staff', permission: 'system.lists', words: 'passport contract papers' },
+  'leaving-reasons': { title: 'Reasons for leaving', icon: 'fa-door-open', group: 'Staff', permission: 'system.lists', words: 'resigned' },
+  'letters': { title: 'Letters', icon: 'fa-envelope-open-text', group: 'Staff', permission: 'system.lists', words: 'certificate template offer experience' },
+  'staff-fields': { title: 'Own staff fields', icon: 'fa-pen-ruler', group: 'Staff', permission: 'system.lists', words: 'custom extra columns people' },
+  'salary-parts': { title: 'Allowances and deductions', icon: 'fa-coins', group: 'Pay', permission: 'hr.salaries.edit', feature: 'payroll', words: 'tax house rent provident fund bonus' },
+  'payment-methods': { title: 'Ways to pay', icon: 'fa-money-check', group: 'Pay', permission: 'system.lists', feature: 'payroll', words: 'bank cash cheque' },
+  'asset-categories': { title: 'Asset categories', icon: 'fa-cube', group: 'Assets', permission: 'system.lists', feature: 'assets', words: 'low stock reminder depreciation computers' },
+  'locations': { title: 'Locations', icon: 'fa-location-dot', group: 'Assets', permission: 'system.lists', feature: 'assets', words: 'rooms offices store' },
+  'budget-categories': { title: 'Kinds of budget', icon: 'fa-wallet', group: 'Assets', permission: 'system.lists', feature: 'purchasing' },
+  'issue-types': { title: 'Kinds of fault', icon: 'fa-screwdriver-wrench', group: 'Assets', permission: 'system.lists', feature: 'maintenance', words: 'repair problem' },
+  'asset-fields': { title: 'Own asset fields', icon: 'fa-pen-ruler', group: 'Assets', permission: 'system.lists', feature: 'assets', words: 'custom extra columns equipment' }
+});
+
+/** What people often want to do, offered by the search. Each screen opens the form named in the address. */
+export interface QuickAction { label: string; icon: string; to: [string, string]; permission?: string | string[]; feature?: string; words?: string }
+export const ACTIONS: QuickAction[] = [
+  { label: 'Apply for leave', icon: 'fa-calendar-plus', to: ['leaves', 'new'], permission: 'hr.leaves', words: 'vacation sick day off request' },
+  { label: 'Ask for equipment', icon: 'fa-hand', to: ['my-assets', 'ask'], feature: 'requests', words: 'need laptop phone request' },
+  { label: 'Report a problem', icon: 'fa-screwdriver-wrench', to: ['my-assets', 'problem'], feature: 'requests', words: 'broken damaged repair' },
+  { label: 'Add a staff member', icon: 'fa-user-plus', to: ['employees', 'new'], permission: 'hr.employees.manage', words: 'new employee hire person' },
+  { label: 'Pay salaries', icon: 'fa-money-bill-wave', to: ['salaries', ''], permission: 'hr.salaries', words: 'payroll month' },
+  { label: 'Post an announcement', icon: 'fa-bullhorn', to: ['announcements', 'new'], permission: 'hr.announce', feature: 'announcements', words: 'news policy tell everyone' },
+  { label: 'Add an asset', icon: 'fa-plus', to: ['items', 'new'], permission: 'inv.manage', words: 'new item equipment register' },
+  { label: 'Scan a label', icon: 'fa-qrcode', to: ['items', 'scan'], permission: 'inv.view', words: 'qr code barcode camera' },
+  { label: 'Order something', icon: 'fa-shopping-cart', to: ['purchases', 'new'], permission: 'inv.procure', feature: 'purchasing', words: 'buy purchase new order' },
+  { label: 'Open a repair ticket', icon: 'fa-tools', to: ['maintenance', 'new'], permission: 'inv.maintenance', words: 'fault broken maintenance new' },
+  { label: 'Write a gate pass', icon: 'fa-ticket-alt', to: ['gate_pass', 'new'], permission: 'inv.move', feature: 'gatepass', words: 'take out new' },
+  { label: 'Start a stock check', icon: 'fa-clipboard-check', to: ['stock-checks', 'new'], permission: 'inv.stockcheck', feature: 'stockcheck', words: 'count inventory' },
+  { label: 'Create an account', icon: 'fa-user-shield', to: ['user-mgmt', 'new'], permission: 'hr.users', words: 'new login user' },
+  { label: 'Add a supplier', icon: 'fa-truck-loading', to: ['suppliers', 'new'], permission: 'sys.suppliers', words: 'new vendor' }
+];
+
 /** Reached from the menu at the top right. */
 const EXTRA: NavItem[] = [{ id: 'account', icon: 'fa-user', label: 'My account', words: 'profile password two-step devices phone address' }];
 
@@ -78,4 +119,4 @@ export const TAB_BY_ID: Record<string, NavItem> = Object.fromEntries(ALL_TABS.ma
 /** Screens that moved: old bookmarks and links in e-mails still work. */
 export const MOVED: Record<string, [string, string]> = { reorder: ['purchases', 'reorder'] };
 /** May the signed-in person open this screen? */
-export const mayOpen = (t?: NavItem) => !!t && can(t.permission) && feature(t.feature);
+export const mayOpen = (t?: Pick<NavItem, 'permission' | 'feature'>) => !!t && can(t.permission) && feature(t.feature);

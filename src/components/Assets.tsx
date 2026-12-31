@@ -6,7 +6,7 @@ import { formatDate } from '../lib/dates.ts';
 import { tagOf } from '../lib/labels.ts';
 import { labelOf } from '../lib/lists.ts';
 import { can } from '../lib/permissions.ts';
-import { go } from '../lib/route.ts';
+import { go, useOpened } from '../lib/route.ts';
 import { isGone, isInStock, isWithPerson } from '../lib/stock.ts';
 import { failed, useLists, useStore } from '../lib/store.tsx';
 import { matchesSearch, plural } from '../lib/text.ts';
@@ -35,6 +35,7 @@ const Assets: React.FC<{ sub?: string }> = ({ sub }) => {
     && matchesSearch(search, [i.name, i.id, i.serial, i.assignedTo, labelOf('ASSET_CATEGORY', i.category), i.model, i.location, i.department, i.supplier, i.custom])), [register, show, f, search]);
   const { rows, th } = useSorted(list, (i, k) => (k === 'where' ? where(i) : k === 'cost' ? Number(i.cost) || 0 : (i as any)[k]), 'name'), paged = usePaged(rows);
   useEffect(() => { setPicked(new Set()); }, [show, f, search]);
+  useOpened(sub, s => { if (s === 'scan') setDialog('scan'); else if (s !== 'new') return false; else if (can(['inv.manage', 'inv.procure'])) setDialog('new'); });
   const chosen = useMemo(() => register.filter(i => picked.has(i.id)), [register, picked]);
   const toggle = (ids: string[], on: boolean) => setPicked(p => { const n = new Set(p); ids.forEach(id => (on ? n.add(id) : n.delete(id))); return n; });
   const found = (code: string) => {
@@ -99,7 +100,7 @@ const Assets: React.FC<{ sub?: string }> = ({ sub }) => {
         <p className="px-5 py-3 border-t border-slate-100 text-xs text-slate-500">{plural(rows.length, 'asset')}{prices && rows.length > 0 && `, bought for ${money(rows.reduce((s, i) => s + (Number(i.cost) || 0), 0))}`}</p>
       </Card>
 
-      {sub && <AssetWindow key={sub} id={sub} onClose={() => go('items')} />}
+      {sub && !['new', 'scan'].includes(sub) && <AssetWindow key={sub} id={sub} onClose={() => go('items')} />}
       {dialog === 'new' && <AssetForm onClose={() => setDialog(null)} />}
       {dialog === 'scan' && <ScanDialog title="Find an asset by its label" onCode={found} onClose={() => setDialog(null)} />}
       {dialog === 'import' && <ImportDialog module="items" title="Import assets" onClose={() => setDialog(null)} onDone={() => { changed('items'); }} />}

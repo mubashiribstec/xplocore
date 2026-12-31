@@ -5,7 +5,7 @@ import { apiService } from '../api.ts';
 import { daysBetween, formatDate, todayYmd, toYmd } from '../lib/dates.ts';
 import { labelOf } from '../lib/lists.ts';
 import { can } from '../lib/permissions.ts';
-import { go } from '../lib/route.ts';
+import { go, useOpened } from '../lib/route.ts';
 import { isActiveAsset, stockByCategory } from '../lib/stock.ts';
 import { failed, useLists, useStore } from '../lib/store.tsx';
 import { matchesSearch, plural } from '../lib/text.ts';
@@ -101,6 +101,7 @@ const Purchases: React.FC<{ sub?: string }> = ({ sub }) => {
   const { items, budgets, ready } = useLists('items', 'budgets');
   const [form, setForm] = useState<{ seed?: Partial<InventoryItem>; quantity?: number } | null>(null), part = sub === 'reorder' ? 'reorder' : 'orders';
   const list = useMemo(() => orders(items, new Map(budgets.map(b => [b.id, b.person_name]))), [items, budgets]), low = useMemo(() => stockByCategory(items).filter(s => s.low).length, [items]);
+  useOpened(sub, s => (s === 'new' ? setForm({}) : false), ready);
   if (!ready) return <PageSkeleton />;
   return (
     <div className="space-y-5">

@@ -10,6 +10,7 @@ import { MOVED, TAB_BY_ID, mayOpen } from './nav.ts';
 import { Button, EmptyState, Notice } from './components/ui.tsx';
 import Sidebar from './components/Sidebar.tsx';
 import Topbar from './components/Topbar.tsx';
+import Search from './components/Search.tsx';
 import LicenseBanner from './components/LicenseBanner.tsx';
 import PageSkeleton from './components/Skeleton.tsx';
 import ErrorBoundary from './components/ErrorBoundary.tsx';
@@ -86,7 +87,8 @@ const Frame: React.FC<WorkspaceProps> = ({ session, settings, onSettings, onSess
     const onHash = () => { read(); window.scrollTo(0, 0); };
     read();
     window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
+    window.addEventListener('xplocore:address', read);
+    return () => { window.removeEventListener('hashchange', onHash); window.removeEventListener('xplocore:address', read); };
   }, []);
   useEffect(() => { document.title = `${TAB_BY_ID[tab].label} · ${settings.software_name || 'XploCore'}`; }, [tab, settings.software_name]);
   useEffect(() => {
@@ -106,7 +108,7 @@ const Frame: React.FC<WorkspaceProps> = ({ session, settings, onSettings, onSess
       case 'account': return <Account session={session} onSession={s => { onSession(s); refresh(['directory', 'employees']); }} />;
       case 'attendance': return <AttendanceModule currentUser={me} settings={settings} />;
       case 'leaves': return <LeaveModule currentUser={me} sub={sub} />;
-      case 'user-mgmt': return <UserManagement currentUser={me} />;
+      case 'user-mgmt': return <UserManagement currentUser={me} sub={sub} />;
       case 'settings': return <Settings settings={settings} section={sub} onSaved={onSettings} />;
       default: { const Screen = SCREENS[tab]; return <Screen sub={sub} />; }
     }
@@ -122,7 +124,7 @@ const Frame: React.FC<WorkspaceProps> = ({ session, settings, onSettings, onSess
       <a href="#main" onClick={e => { e.preventDefault(); document.getElementById('main')?.focus(); }} className="sr-only focus:not-sr-only focus:fixed focus:z-50 focus:top-3 focus:left-3 focus:px-4 focus:py-2 focus:rounded-xl focus:bg-primary-600 focus:text-white">Skip to the page</a>
       <Sidebar settings={settings} tab={tab} onOpen={go} badges={{ notifications: unread, purchases: low, requests: asked }} open={menuOpen} onClose={closeMenu} onWidth={setNarrow} />
       <div className={`transition-[padding] duration-200 ${narrow ? 'lg:pl-[4.5rem]' : 'lg:pl-64'}`}>
-        <Topbar session={session} unread={unread} onMenu={() => setMenuOpen(true)} onOpen={go} onSignOut={onSignOut} />
+        <Topbar session={session} unread={unread} onMenu={() => setMenuOpen(true)} onOpen={go} onSignOut={onSignOut}><Search /></Topbar>
         <main id="main" tabIndex={-1} className="outline-none p-4 sm:p-6 lg:p-8 max-w-[1500px] mx-auto">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 min-h-11">
             <h1 className="text-xl sm:text-2xl font-bold text-slate-800 poppins">{TAB_BY_ID[tab].label}</h1>

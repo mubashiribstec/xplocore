@@ -10,6 +10,8 @@ interface ModalProps {
   /** Accessible label for the close button. */
   closeLabel?: string;
   size?: 'sm' | 'md' | 'lg';
+  /** Without the line at the top and near the top of the page; the title is only read out. The content needs its own way to close. */
+  bare?: boolean;
 }
 
 const WIDTH = { sm: 'sm:max-w-md', md: 'sm:max-w-2xl', lg: 'sm:max-w-4xl' };
@@ -43,7 +45,7 @@ window.addEventListener('hashchange', () => { onMark = marked(); });
  * closes it. Clicking the backdrop does not, so a slip of the mouse cannot
  * throw away a half-filled form.
  */
-const Modal: React.FC<ModalProps> = ({ title, onClose, children, dismissable = true, closeLabel = 'Close', size = 'md' }) => {
+const Modal: React.FC<ModalProps> = ({ title, onClose, children, dismissable = true, closeLabel = 'Close', size = 'md', bare }) => {
   const panel = useRef<HTMLDivElement>(null);
   const latestClose = useRef(onClose);
   latestClose.current = onClose;
@@ -79,12 +81,13 @@ const Modal: React.FC<ModalProps> = ({ title, onClose, children, dismissable = t
 
   // Drawn on top of the whole page, so no parent can clip it or cover it with the menu.
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
+    <div className={`fixed inset-0 z-50 flex items-end justify-center sm:p-4 ${bare ? 'sm:items-start sm:pt-[10dvh]' : 'sm:items-center'}`}>
       <div className="absolute inset-0 bg-slate-900/60" aria-hidden="true"></div>
       <div
-        ref={panel} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
+        ref={panel} role="dialog" aria-modal="true" aria-labelledby={bare ? undefined : titleId} aria-label={bare ? title : undefined} tabIndex={-1}
         className={`relative bg-white w-full ${WIDTH[size]} rounded-t-2xl sm:rounded-2xl shadow-2xl animate-modalSlideIn ${size === 'sm' ? 'max-h-[92dvh]' : 'h-[94dvh] sm:h-auto sm:max-h-[90dvh]'} flex flex-col overflow-hidden outline-none`}
       >
+        {bare ? children : <>
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
           <h2 id={titleId} className="text-lg font-bold text-slate-800 poppins">{title}</h2>
           <button type="button" onClick={onClose} aria-label={closeLabel} title={closeLabel} className="w-10 h-10 shrink-0 rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition flex items-center justify-center">
@@ -92,6 +95,7 @@ const Modal: React.FC<ModalProps> = ({ title, onClose, children, dismissable = t
           </button>
         </div>
         <div className="p-5 sm:p-6 overflow-y-auto custom-scrollbar">{children}</div>
+        </>}
       </div>
     </div>,
     document.body

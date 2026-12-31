@@ -5,7 +5,7 @@ import { apiService } from '../api.ts';
 import { can, getSession, isAdmin } from '../lib/permissions.ts';
 import { labelOf, lookupsOf, optionsOf } from '../lib/lists.ts';
 import { daysBetween, formatDate, todayYmd, ymdLocal } from '../lib/dates.ts';
-import { dropSub, go } from '../lib/route.ts';
+import { go, useOpened } from '../lib/route.ts';
 import { settingsNow } from '../lib/settings.ts';
 import { useLists } from '../lib/store.tsx';
 import { matchesSearch, plural } from '../lib/text.ts';
@@ -53,7 +53,7 @@ const LeaveModule: React.FC<{ currentUser: User; sub?: string }> = ({ currentUse
   const [search, setSearch] = useState('');
   const [whose, setWhose] = useState<'ALL' | 'MINE'>('ALL');
   const view: View = sub === 'calendar' ? 'calendar' : sub === 'allowances' && approver ? 'allowances' : 'requests';
-  useEffect(() => { if (sub === 'new') { setForm({}); dropSub(); } }, [sub]);
+  useOpened(sub, s => (s === 'new' ? setForm({}) : false));
 
   const load = useCallback(async () => {
     try {

@@ -1,10 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Employee } from '../types.ts';
 import { apiService } from '../api.ts';
 import { formatDate, todayYmd, toYmd } from '../lib/dates.ts';
 import { can } from '../lib/permissions.ts';
-import { go } from '../lib/route.ts';
+import { go, useOpened } from '../lib/route.ts';
 import { failed, useLists, useRemove, useSave, useStore } from '../lib/store.tsx';
 import { matchesSearch, plural } from '../lib/text.ts';
 import EmployeeDetails from './EmployeeDetails.tsx';
@@ -25,8 +25,8 @@ const StaffDialog: React.FC<{ person?: Employee; onClose: () => void }> = ({ per
 const Staff: React.FC<{ sub?: string }> = ({ sub }) => {
   const { employees, departments, directory: allUsers, ready } = useLists('employees', 'departments', 'directory'), { changed } = useStore(), remove = useRemove('employees');
   const [form, setForm] = useState<{ person?: Employee } | null>(null), one = sub ? employees.find(e => e.id === sub) : undefined;
-  useEffect(() => { if (ready && sub && !one) { toast.error(`${sub} was not found`); go('employees'); } }, [ready, sub, one]);
   const manage = can('hr.employees.manage'), today = todayYmd();
+  useOpened(sub, s => { if (s === 'new') { if (manage) setForm({}); } else if (!one) toast.error(`${s} was not found`); else return false; }, ready);
   const [show, setShow] = useState<Show>('HERE');
   const [search, setSearch] = useState(''), [dept, setDept] = useState('');
   const [importing, setImporting] = useState(false);

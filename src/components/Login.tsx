@@ -30,7 +30,7 @@ const Login: React.FC<{ onLogin: (session: Session) => void; settings: SystemSet
   const back = () => { setAskCode(false); setCode(''); setError(''); setPassword(''); };
 
   return (
-    <main className="min-h-dvh flex items-center justify-center bg-slate-100 p-4">
+    <main className="min-h-dvh flex items-center justify-center bg-page p-4">
       <div className="w-full max-w-md lg:max-w-4xl bg-white rounded-2xl shadow-lg border border-slate-200 overflow-hidden animate-fadeIn lg:grid lg:grid-cols-2">
         <div className="bg-linear-to-br from-primary-700 to-primary-800 text-white p-8 lg:p-12 flex flex-col justify-center items-center lg:items-start text-center lg:text-left">
           <BrandMark settings={settings} onDark className="w-16 h-16 text-3xl" />

@@ -11,12 +11,12 @@ export const BrandMark: React.FC<{ settings: SystemSettings; className?: string;
       <img src={apiService.logoUrl(logo)} alt="" className="max-w-full max-h-full object-contain" onError={() => setBroken(logo)} />
     </span>
   );
-  return <span className={`${className} shrink-0 rounded-xl flex items-center justify-center text-xl ${onDark ? 'bg-white/15 text-white' : 'bg-primary-600 text-white'}`}><i className={`fas ${settings.software_logo || 'fa-user-shield'}`} aria-hidden="true"></i></span>;
+  return <span className={`${className} shrink-0 rounded-xl flex items-center justify-center text-xl ${onDark ? 'bg-[#fff]/15 text-white' : 'bg-primary-600 text-white'}`}><i className={`fas ${settings.software_logo || 'fa-user-shield'}`} aria-hidden="true"></i></span>;
 };
 
 /** Page shown before someone is signed in, or while something must be done first. */
 export const Gate: React.FC<{ settings: SystemSettings; title: string; intro?: React.ReactNode; wide?: boolean; children: React.ReactNode }> = ({ settings, title, intro, wide, children }) => (
-  <main className="min-h-dvh flex items-center justify-center bg-slate-100 p-4">
+  <main className="min-h-dvh flex items-center justify-center bg-page p-4">
     <div className={`w-full ${wide ? 'max-w-xl' : 'max-w-md'} bg-white rounded-2xl shadow-lg border border-slate-200 overflow-hidden animate-fadeIn`}>
       <div className="px-6 sm:px-8 pt-7 flex items-center gap-3">
         <BrandMark settings={settings} />

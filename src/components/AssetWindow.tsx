@@ -47,7 +47,7 @@ const History: React.FC<{ item: InventoryItem }> = ({ item }) => {
     <ol className="relative border-l border-slate-200 ml-2 space-y-5">
       {list.map(m => (
         <li key={m.id} className="pl-5 relative">
-          <span className="absolute -left-[5px] top-1.5 w-2.5 h-2.5 rounded-full bg-slate-300 ring-4 ring-[#fff]" aria-hidden="true"></span>
+          <span className="absolute -left-[5px] top-1.5 w-2.5 h-2.5 rounded-full bg-slate-300 ring-4 ring-(color:--surface)" aria-hidden="true"></span>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><StatusBadge status={m.status} /><span className="text-xs text-slate-500">{formatDateTime(m.date)}</span></div>
           <p className="text-sm text-slate-800 mt-1">{m.from && m.to && m.from !== m.to ? `${m.from} → ${m.to}` : m.to || m.from || m.employee}</p>{m.note && <p className="text-xs text-slate-500">{m.note}</p>}
         </li>

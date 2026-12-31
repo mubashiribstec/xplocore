@@ -5,6 +5,7 @@ import { apiService, onOtherTabSignIn, StartData } from './api.ts';
 import { Session, setSession } from './lib/permissions.ts';
 import { DEFAULT_SETTINGS, keepSettings } from './lib/settings.ts';
 import { keepLists } from './lib/lists.ts';
+import { companyLook } from './lib/look.ts';
 import { ConfirmHost } from './components/Confirm.tsx';
 import { Button, Notice } from './components/ui.tsx';
 import { Gate } from './components/Brand.tsx';
@@ -22,7 +23,7 @@ const ToastLimit: React.FC = () => {
   useEffect(() => { toasts.filter(t => t.visible).slice(MAX_TOASTS).forEach(t => toast.dismiss(t.id)); }, [toasts]);
   return null;
 };
-const Spinner = () => <div className="h-dvh flex items-center justify-center bg-slate-100" role="status" aria-label="Loading"><div className="w-10 h-10 border-4 border-primary-600 border-t-transparent rounded-full animate-spin"></div></div>;
+const Spinner = () => <div className="h-dvh flex items-center justify-center bg-page" role="status" aria-label="Loading"><div className="w-10 h-10 border-4 border-primary-600 border-t-transparent rounded-full animate-spin"></div></div>;
 
 const resetToken = () => (window.location.pathname === '/reset' ? new URLSearchParams(window.location.search).get('token') : null);
 
@@ -38,6 +39,7 @@ const App: React.FC = () => {
   const take = useCallback((d: StartData) => {
     setSession(d.session);
     keepSettings(d.settings);
+    companyLook(d.settings.default_theme);
     keepLists(d.lookups, d.custom_fields);
     setData(d);
   }, []);
@@ -45,7 +47,7 @@ const App: React.FC = () => {
     try { take(await apiService.start()); setOffline(''); }
     catch (e: any) { setOffline(e.message || 'The server did not answer'); }
   }, [take]);
-  const setSettings = useCallback((s: SystemSettings) => { setData(d => { const settings = { ...d!.settings, ...s }; keepSettings(settings); return { ...d!, settings }; }); }, []);
+  const setSettings = useCallback((s: SystemSettings) => { setData(d => { const settings = { ...d!.settings, ...s }; keepSettings(settings); return { ...d!, settings }; }); if (s.default_theme) companyLook(s.default_theme); }, []);
   const changeSession = useCallback((s: Session) => { setSession(s); setData(d => ({ ...d!, session: s })); }, []);
   const signOut = useCallback(async () => {
     await apiService.logout();
@@ -95,7 +97,7 @@ const App: React.FC = () => {
   return (
     <>
       {screen()}
-      <Toaster position="bottom-right" toastOptions={{ duration: 3500, removeDelay: 200, className: 'app-toast' }} /><ToastLimit /><ConfirmHost />
+      <Toaster position="bottom-right" toastOptions={{ duration: 3500, removeDelay: 200, className: 'app-toast', style: { background: 'var(--surface)', color: 'var(--color-slate-800)', border: '1px solid var(--color-slate-200)' } }} /><ToastLimit /><ConfirmHost />
     </>
   );
 };

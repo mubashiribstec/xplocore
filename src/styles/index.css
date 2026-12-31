@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./dark.css";
 
 /* Colour utilities that are built at runtime from values stored in the database
    (role, lookup, shift and announcement colours, status chips). */
@@ -32,18 +33,18 @@
 }
 
 @layer base {
-  :root, [data-theme="indigo"] { --p-50: var(--color-indigo-50); --p-100: var(--color-indigo-100); --p-200: var(--color-indigo-200); --p-300: var(--color-indigo-300); --p-400: var(--color-indigo-400); --p-500: var(--color-indigo-500); --p-600: var(--color-indigo-600); --p-700: var(--color-indigo-700); --p-800: var(--color-indigo-800); --p-900: var(--color-indigo-900); }
-  [data-theme="rose"] { --p-50: var(--color-rose-50); --p-100: var(--color-rose-100); --p-200: var(--color-rose-200); --p-300: var(--color-rose-300); --p-400: var(--color-rose-400); --p-500: var(--color-rose-500); --p-600: var(--color-rose-600); --p-700: var(--color-rose-700); --p-800: var(--color-rose-800); --p-900: var(--color-rose-900); }
-  [data-theme="emerald"] { --p-50: var(--color-emerald-50); --p-100: var(--color-emerald-100); --p-200: var(--color-emerald-200); --p-300: var(--color-emerald-300); --p-400: var(--color-emerald-400); --p-500: var(--color-emerald-500); --p-600: var(--color-emerald-600); --p-700: var(--color-emerald-700); --p-800: var(--color-emerald-800); --p-900: var(--color-emerald-900); }
-  [data-theme="amber"] { --p-50: var(--color-amber-50); --p-100: var(--color-amber-100); --p-200: var(--color-amber-200); --p-300: var(--color-amber-300); --p-400: var(--color-amber-400); --p-500: var(--color-amber-500); --p-600: var(--color-amber-600); --p-700: var(--color-amber-700); --p-800: var(--color-amber-800); --p-900: var(--color-amber-900); }
-  [data-theme="blue"] { --p-50: var(--color-blue-50); --p-100: var(--color-blue-100); --p-200: var(--color-blue-200); --p-300: var(--color-blue-300); --p-400: var(--color-blue-400); --p-500: var(--color-blue-500); --p-600: var(--color-blue-600); --p-700: var(--color-blue-700); --p-800: var(--color-blue-800); --p-900: var(--color-blue-900); }
-  [data-theme="violet"] { --p-50: var(--color-violet-50); --p-100: var(--color-violet-100); --p-200: var(--color-violet-200); --p-300: var(--color-violet-300); --p-400: var(--color-violet-400); --p-500: var(--color-violet-500); --p-600: var(--color-violet-600); --p-700: var(--color-violet-700); --p-800: var(--color-violet-800); --p-900: var(--color-violet-900); }
-  [data-theme="cyan"] { --p-50: var(--color-cyan-50); --p-100: var(--color-cyan-100); --p-200: var(--color-cyan-200); --p-300: var(--color-cyan-300); --p-400: var(--color-cyan-400); --p-500: var(--color-cyan-500); --p-600: var(--color-cyan-600); --p-700: var(--color-cyan-700); --p-800: var(--color-cyan-800); --p-900: var(--color-cyan-900); }
-  [data-theme="teal"] { --p-50: var(--color-teal-50); --p-100: var(--color-teal-100); --p-200: var(--color-teal-200); --p-300: var(--color-teal-300); --p-400: var(--color-teal-400); --p-500: var(--color-teal-500); --p-600: var(--color-teal-600); --p-700: var(--color-teal-700); --p-800: var(--color-teal-800); --p-900: var(--color-teal-900); }
-  [data-theme="slate"] { --p-50: var(--color-slate-50); --p-100: var(--color-slate-100); --p-200: var(--color-slate-200); --p-300: var(--color-slate-300); --p-400: var(--color-slate-400); --p-500: var(--color-slate-500); --p-600: var(--color-slate-600); --p-700: var(--color-slate-700); --p-800: var(--color-slate-800); --p-900: var(--color-slate-900); }
+  :root, [data-theme="indigo"] { --p-50: var(--color-indigo-50); --p-100: var(--color-indigo-100); --p-200: var(--color-indigo-200); --p-300: var(--color-indigo-300); --p-400: var(--color-indigo-400); --p-500: var(--color-indigo-500); --p-600: var(--color-indigo-600); --p-700: var(--color-indigo-700); --p-800: var(--color-indigo-800); --p-900: var(--color-indigo-900); --b-600: var(--background-color-indigo-600); --b-700: var(--background-color-indigo-700); --b-800: var(--background-color-indigo-800); }
+  [data-theme="rose"] { --p-50: var(--color-rose-50); --p-100: var(--color-rose-100); --p-200: var(--color-rose-200); --p-300: var(--color-rose-300); --p-400: var(--color-rose-400); --p-500: var(--color-rose-500); --p-600: var(--color-rose-600); --p-700: var(--color-rose-700); --p-800: var(--color-rose-800); --p-900: var(--color-rose-900); --b-600: var(--background-color-rose-600); --b-700: var(--background-color-rose-700); --b-800: var(--background-color-rose-800); }
+  [data-theme="emerald"] { --p-50: var(--color-emerald-50); --p-100: var(--color-emerald-100); --p-200: var(--color-emerald-200); --p-300: var(--color-emerald-300); --p-400: var(--color-emerald-400); --p-500: var(--color-emerald-500); --p-600: var(--color-emerald-600); --p-700: var(--color-emerald-700); --p-800: var(--color-emerald-800); --p-900: var(--color-emerald-900); --b-600: var(--background-color-emerald-600); --b-700: var(--background-color-emerald-700); --b-800: var(--background-color-emerald-800); }
+  [data-theme="amber"] { --p-50: var(--color-amber-50); --p-100: var(--color-amber-100); --p-200: var(--color-amber-200); --p-300: var(--color-amber-300); --p-400: var(--color-amber-400); --p-500: var(--color-amber-500); --p-600: var(--color-amber-600); --p-700: var(--color-amber-700); --p-800: var(--color-amber-800); --p-900: var(--color-amber-900); --b-600: var(--background-color-amber-600); --b-700: var(--background-color-amber-700); --b-800: var(--background-color-amber-800); }
+  [data-theme="blue"] { --p-50: var(--color-blue-50); --p-100: var(--color-blue-100); --p-200: var(--color-blue-200); --p-300: var(--color-blue-300); --p-400: var(--color-blue-400); --p-500: var(--color-blue-500); --p-600: var(--color-blue-600); --p-700: var(--color-blue-700); --p-800: var(--color-blue-800); --p-900: var(--color-blue-900); --b-600: var(--background-color-blue-600); --b-700: var(--background-color-blue-700); --b-800: var(--background-color-blue-800); }
+  [data-theme="violet"] { --p-50: var(--color-violet-50); --p-100: var(--color-violet-100); --p-200: var(--color-violet-200); --p-300: var(--color-violet-300); --p-400: var(--color-violet-400); --p-500: var(--color-violet-500); --p-600: var(--color-violet-600); --p-700: var(--color-violet-700); --p-800: var(--color-violet-800); --p-900: var(--color-violet-900); --b-600: var(--background-color-violet-600); --b-700: var(--background-color-violet-700); --b-800: var(--background-color-violet-800); }
+  [data-theme="cyan"] { --p-50: var(--color-cyan-50); --p-100: var(--color-cyan-100); --p-200: var(--color-cyan-200); --p-300: var(--color-cyan-300); --p-400: var(--color-cyan-400); --p-500: var(--color-cyan-500); --p-600: var(--color-cyan-600); --p-700: var(--color-cyan-700); --p-800: var(--color-cyan-800); --p-900: var(--color-cyan-900); --b-600: var(--background-color-cyan-600); --b-700: var(--background-color-cyan-700); --b-800: var(--background-color-cyan-800); }
+  [data-theme="teal"] { --p-50: var(--color-teal-50); --p-100: var(--color-teal-100); --p-200: var(--color-teal-200); --p-300: var(--color-teal-300); --p-400: var(--color-teal-400); --p-500: var(--color-teal-500); --p-600: var(--color-teal-600); --p-700: var(--color-teal-700); --p-800: var(--color-teal-800); --p-900: var(--color-teal-900); --b-600: var(--background-color-teal-600); --b-700: var(--background-color-teal-700); --b-800: var(--background-color-teal-800); }
+  [data-theme="slate"] { --p-50: var(--color-slate-50); --p-100: var(--color-slate-100); --p-200: var(--color-slate-200); --p-300: var(--color-slate-300); --p-400: var(--color-slate-400); --p-500: var(--color-slate-500); --p-600: var(--color-slate-600); --p-700: var(--color-slate-700); --p-800: var(--color-slate-800); --p-900: var(--color-slate-900); --b-600: var(--background-color-slate-600); --b-700: var(--background-color-slate-700); --b-800: var(--background-color-slate-800); }
 
   :focus-visible { outline: 2px solid var(--p-600); outline-offset: 2px; }
-  body { font-family: var(--font-sans); overflow-x: hidden; background-color: #f8fafc; }
+  body { font-family: var(--font-sans); overflow-x: hidden; background-color: var(--page); }
   h1, h2, h3, h4, .poppins { font-family: var(--font-poppins); }
   /* Tailwind 4 no longer sets a pointer on buttons. */
   button:not(:disabled), [role="button"]:not(:disabled) { cursor: pointer; }
@@ -51,7 +52,7 @@
 
 .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
 .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
-.custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+.custom-scrollbar::-webkit-scrollbar-thumb { background: var(--color-slate-300); border-radius: 10px; }
 
 /* One look for every table (see TableWrap in components/ui.tsx). */
 @layer components {
@@ -64,8 +65,8 @@
   /* Scrolls sideways; a shadow at the edge shows that there is more. */
   .table-wrap {
     overflow-x: auto;
-    background: linear-gradient(to right, #fff 30%, transparent) left / 32px 100% no-repeat local, linear-gradient(to left, #fff 30%, transparent) right / 32px 100% no-repeat local,
-      linear-gradient(to right, rgb(15 23 42 / .14), transparent) left / 12px 100% no-repeat scroll, linear-gradient(to left, rgb(15 23 42 / .14), transparent) right / 12px 100% no-repeat scroll, #fff;
+    background: linear-gradient(to right, var(--surface) 30%, transparent) left / 32px 100% no-repeat local, linear-gradient(to left, var(--surface) 30%, transparent) right / 32px 100% no-repeat local,
+      linear-gradient(to right, var(--edge), transparent) left / 12px 100% no-repeat scroll, linear-gradient(to left, var(--edge), transparent) right / 12px 100% no-repeat scroll, var(--surface);
   }
 }
 /* Phones: each row becomes a card. The first cell is its title, the column names

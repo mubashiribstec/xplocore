@@ -18,6 +18,12 @@ export default tseslint.config(
     languageOptions: { sourceType: 'module', globals: { ...globals.node, ...globals.browser } }
   },
   {
+    // Runs in the browser before the bundle.
+    files: ['public/**/*.js'],
+    languageOptions: { sourceType: 'script', globals: globals.browser },
+    rules: { 'no-unused-vars': ['error', { caughtErrors: 'none' }] }
+  },
+  {
     // Frontend: TypeScript + React.
     files: ['src/**/*.{ts,tsx}', 'tests/src/**/*.ts'],
     extends: [...tseslint.configs.recommended],

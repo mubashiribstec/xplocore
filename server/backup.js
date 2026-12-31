@@ -269,4 +269,4 @@ const restore = (file) => alone(RESTORING, async () => {
   }
 });
 
-module.exports = { DIR, FOLDERS, KINDS, NEVER, SETUP, last, list, fileOf, remove, create, daily, restore, isRestoring, tables, recordTables };
+module.exports = { DIR, KINDS, last, list, fileOf, remove, create, daily, restore, isRestoring, tables, recordTables };

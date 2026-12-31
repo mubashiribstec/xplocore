@@ -84,6 +84,12 @@ d('from order to person and back', () => {
     expect((await item(a)).confirmed_at).toBeNull();
     await set({ confirm_receipt: false });
   });
+  it('whoever had an asset hears that it was sold or written off', async () => {
+    const a = await mk();
+    await act(a, 'assign', { employee_id: ids.saraEmp });
+    await act(a, 'dispose', { mode: 'SCRAPPED' });
+    expect((await lastAlert('sara')).message).toBe(`Laptop (${a}) was marked as scrapped. It is no longer on your list.`);
+  });
   it('sold and lost assets close what was open about them, and can come back', async () => {
     const a = await mk();
     const t = await ticket({ itemId: a, still_used: true }), g = await send('post', '/gate_passes', 'admin', { type: 'OUT', itemId: a, personName: 'Courier' }, 201);
@@ -406,16 +412,25 @@ d('licences, files and one asset in detail', () => {
   });
   it('invoices and warranty cards are kept with the asset', async () => {
     const id = await mk({ name: 'Beamer', department: 'IT' }), pdf = Buffer.from('%PDF-1.4 test');
-    const up = (who, buf, type) => api('post', `/items/${id}/documents`, who).field('title', 'Invoice').attach('file', buf, { filename: 'invoice.pdf', contentType: type });
+    const up = (who, buf, type) => api('post', `/items/${id}/documents`, who).field('title', 'Invoice').attach('file', buf, { filename: 'Rechnung für علی.pdf', contentType: type });
     expect((await up('sara', pdf, 'application/pdf')).status).toBe(403);
     expect((await up('admin', Buffer.from('<script>'), 'application/pdf')).status).toBe(400);
     expect((await up('admin', pdf, 'application/pdf')).status).toBe(201);
     const { files, item: shown } = await get(`/items/${id}/about`);
     expect([shown.id, files.length, files[0].title]).toEqual([id, 1, 'Invoice']);
     expect((await api('get', `/item-documents/${files[0].id}`, 'desk')).status).toBe(403);       // another department
-    expect((await api('get', `/item-documents/${files[0].id}`, 'admin')).body.toString()).toContain('%PDF');
+    const file = await api('get', `/item-documents/${files[0].id}`, 'admin');
+    expect([file.headers['content-type'], file.body.toString()]).toEqual(['application/pdf', '%PDF-1.4 test']);
+    expect(files[0].original_filename).toBe('Rechnung für علی.pdf');
+    expect(file.headers['content-disposition']).toContain(`filename*=UTF-8''${encodeURIComponent('Rechnung für علی.pdf')}`);
     await send('delete', `/item-documents/${files[0].id}`, 'admin', undefined, 200);
     expect((await get(`/items/${id}/about`)).files).toEqual([]);
+  });
+  it('the browser may keep a picture until it is replaced', async () => {
+    const id = await mk(), png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const { image } = (await api('post', `/items/${id}/image`, 'admin').attach('file', png, { filename: 'x.png', contentType: 'image/png' })).body;
+    const cache = async (v) => (await api('get', `/items/${id}/image?v=${v}`, 'admin')).headers['cache-control'];
+    expect([await cache(image), await cache('older.png')]).toEqual(['private, max-age=604800, immutable', 'private, no-cache']);
   });
   it('staff may open only what they have themselves', async () => {
     const a = await mk({ cost: 999 });

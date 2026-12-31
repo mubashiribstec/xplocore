@@ -411,12 +411,14 @@ const recountAround = async (conn, dates) => {
 /** Who is away in a month. Approvers see their people with the kind of leave; others only who and when, if that is switched on. */
 const calendar = async (conn, user, ym) => {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(ym))) throw bad('Month must be YYYY-MM');
-  const { from, to } = monthRange(ym), full = isApprover(user), show = settings.get().leave_visible || 'NONE';
+  const { from, to } = monthRange(ym), show = settings.get().leave_visible || 'NONE';
   const base = `SELECT l.id, l.user_id, l.employee_id, l.username, l.start_date, l.end_date, l.half_day, l.status, l.leave_type, COALESCE(e.department, u.department) AS department
      FROM leave_requests l LEFT JOIN employees e ON e.id = l.employee_id LEFT JOIN users u ON u.id = l.user_id WHERE l.start_date <= ? AND l.end_date >= ?`;
   const mine = personScope(user, 'l');
   const rows = Array.from(await conn.query(`${base} AND l.status IN ('PENDING', 'APPROVED')${mine ? ` AND ${mine.sql}` : ''} ORDER BY l.username, l.start_date`, [to, from, ...(mine ? mine.params : [])]));
-  if (!full && show !== 'NONE') {
+  // The kind of leave is only for the person and for those who decide about it.
+  const kindFor = new Set(isApprover(user) ? rows.map(r => r.id) : []);
+  if (mine && show !== 'NONE') {
     const seen = new Set(rows.map(r => r.id)), deps = user.departments.length ? user.departments : [''];
     const more = await conn.query(
       `${base} AND l.status = 'APPROVED'${show === 'ALL' ? '' : ` AND COALESCE(e.department, u.department) IN (${deps.map(() => '?').join(',')})`} ORDER BY l.username, l.start_date`, [to, from, ...(show === 'ALL' ? [] : deps)]);
@@ -425,7 +427,7 @@ const calendar = async (conn, user, ym) => {
   const holidays = await loadHolidays(conn);
   return {
     month: ym, from, to, holidays: eachDay(from, to).filter(d => holidays.has(d)),
-    rows: rows.map(({ user_id, employee_id, leave_type, half_day, ...r }) => ({ ...r, half_day: !!half_day, person: employee_id || user_id, self: isSelf(user, { user_id, employee_id }), leave_type: full || isSelf(user, { user_id, employee_id }) ? leave_type : null }))
+    rows: rows.map(({ user_id, employee_id, leave_type, half_day, ...r }) => ({ ...r, half_day: !!half_day, person: employee_id || user_id, self: isSelf(user, { user_id, employee_id }), leave_type: kindFor.has(r.id) || isSelf(user, { user_id, employee_id }) ? leave_type : null }))
   };
 };
 

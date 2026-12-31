@@ -107,4 +107,4 @@ const remove = async (conn, user, id) => {
   await conn.query('DELETE FROM stock_checks WHERE id = ?', [id]);
 };
 
-module.exports = { start, scan, mark, close, remove, checkScope, findItem };
+module.exports = { start, scan, mark, close, remove, checkScope };

@@ -333,9 +333,7 @@ export const apiService = {
   },
   async downloadItemDocument(d: { id: string; original_filename: string }) { saveBlob(await request<Blob>('GET', `item-documents/${enc(d.id)}`, { blob: true }), d.original_filename); },
   deleteItemDocument(id: string) { return this.del('item-documents', id); },
-  fetchItemImage(itemId: string, bust?: string | number): Promise<Blob> {
-    return request<Blob>('GET', `items/${enc(itemId)}/image${bust ? `?v=${enc(String(bust))}` : ''}`, { blob: true });
-  },
+  itemImageUrl(itemId: string, image: string) { return `${API_BASE}/items/${enc(itemId)}/image?v=${enc(image)}`; },
   uploadItemImage(itemId: string, file: File): Promise<{ image: string }> {
     const form = new FormData();
     form.append('file', file);

@@ -212,4 +212,4 @@ const teamToday = async (conn, user) => {
   return out;
 };
 
-module.exports = { minutesWorked, plannedMinutes, summaryFor, monthlySummary, daySheet, teamToday };
+module.exports = { minutesWorked, summaryFor, monthlySummary, daySheet, teamToday };

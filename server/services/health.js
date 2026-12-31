@@ -36,7 +36,7 @@ const CHECKS = {
     if (!req) return null;                                       // asked from the command line
     const local = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(req.hostname);
     return req.secure ? { title: 'Connection', text: 'Encrypted (https).' } : local ? { title: 'Connection', text: 'Opened on the server itself.' }
-      : { state: 'advice', title: 'Connection', text: 'Not encrypted: whoever is in the same network can read passwords. Put a web server with a certificate in front; the installation guide shows how.' };
+      : { state: 'advice', title: 'Connection', text: 'Not encrypted: whoever is in the same network can read passwords. The installer switches encryption on (--domain); the installation guide shows how.' };
   },
   async backup() {
     const on = settings.get().backup_daily !== false, newest = (await backup.list())[0], to = ['settings', 'data'];

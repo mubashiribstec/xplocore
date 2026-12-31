@@ -79,4 +79,4 @@ const personWhere = (p, alias = '') => {
   return { sql: `(${parts.join(' OR ')})`, params };
 };
 
-module.exports = { UNPAID, hm, loadShifts, shiftOf, defaultShift, loadHolidays, isWorkingDay, resolvePerson, lockPerson, personWhere };
+module.exports = { UNPAID, loadShifts, shiftOf, defaultShift, loadHolidays, isWorkingDay, resolvePerson, lockPerson, personWhere };

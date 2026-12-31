@@ -11,6 +11,7 @@ const safeName = (s) => String(s).replace(/[^A-Za-z0-9_-]/g, '_');
 
 /** Receives one file into the folder `dirOf(req)` names. Check permissions before this runs. */
 const fileUpload = (dirOf) => multer({
+  defParamCharset: 'utf8',                                   // browsers send file names like that
   storage: multer.diskStorage({
     destination: (req, _file, cb) => { const dir = dirOf(req); fs.mkdirSync(dir, { recursive: true }); cb(null, dir); },
     filename: (_req, file, cb) => cb(null, `${Date.now()}-${crypto.randomBytes(4).toString('hex')}-${file.originalname.replace(/[^A-Za-z0-9._-]/g, '_').slice(-100)}`)
@@ -32,8 +33,7 @@ const keepUpload = async (file, save) => {
 };
 const sendFile = (res, filePath, { original_filename, mime_type }) => {
   if (!fs.existsSync(filePath)) return res.status(410).json({ error: 'File missing on disk' });
-  res.setHeader('Content-Type', mime_type || 'application/octet-stream');
-  res.setHeader('Content-Disposition', `attachment; filename="${String(original_filename || 'document').replace(/[^A-Za-z0-9._ -]/g, '_')}"`);
+  res.attachment(original_filename || 'document').setHeader('Content-Type', mime_type || 'application/octet-stream');
   return fs.createReadStream(filePath).pipe(res);
 };
 const newFileId = (prefix) => `${prefix}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;

@@ -273,6 +273,6 @@ const deleteAccount = async (conn, actor, id) => {
 };
 
 module.exports = {
-  validatePassword, assertMayControl, accessBeyond, followName, syncEmployee, syncLeavingDate, assertMayEditLinkedStaff, syncAccount,
+  validatePassword, assertMayControl, followName, syncEmployee, syncLeavingDate, assertMayEditLinkedStaff, syncAccount,
   createAccount, updateAccount, deleteAccount
 };

@@ -26,6 +26,17 @@ const requestId = (req, res, next) => {
   next();
 };
 
+/** Nobody may keep the server busy by sending a request forever. Only a backup may take long to arrive (takeTime). */
+const UPLOAD_MS = 5 * 60 * 1000;
+const limitUpload = (req, res, next) => {
+  if (Number(req.headers['content-length']) > 0 || req.headers['transfer-encoding']) {
+    req.uploadLimit = setTimeout(() => { if (!req.complete) req.destroy(); }, UPLOAD_MS).unref();
+    res.once('close', () => clearTimeout(req.uploadLimit));
+  }
+  next();
+};
+const takeTime = (req, _res, next) => { clearTimeout(req.uploadLimit); next(); };
+
 // MariaDB error codes that mean "the client sent something invalid".
 const DB_CLIENT_ERRORS = {
   1062: [409, 'A record with the same unique value already exists'],
@@ -45,6 +56,9 @@ const errorHandler = (err, req, res, _next) => {
   if (err && err.expose && err.status) {
     return res.status(err.status).json({ error: err.message, ...(err.extra || {}) });
   }
+  // An upload that broke off, or an address with characters that make no sense.
+  if (err && (err.name === 'MulterError' || /^(Unexpected end of form|Malformed part header|Multipart: )/.test(err.message))) return res.status(400).json({ error: 'The file did not arrive completely. Please try again.' });
+  if (err && err.status >= 400 && err.status < 500) return res.status(err.status).json({ error: 'This request is not valid' });
   const mapped = err && DB_CLIENT_ERRORS[err.errno];
   if (mapped) return res.status(mapped[0]).json({ error: mapped[1] });
   // Unknown failure: log the detail, never send SQL / stack traces to the client.
@@ -92,6 +106,6 @@ const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, c => (
 ));
 
 module.exports = {
-  HttpError, bad, forbidden, notFound, conflict, h, requestId, errorHandler,
+  HttpError, bad, forbidden, notFound, conflict, h, requestId, limitUpload, takeTime, errorHandler,
   loginLimiter, loginIpLimiter, forgotLimiter, writeLimiter, escapeHtml
 };

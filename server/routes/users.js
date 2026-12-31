@@ -12,7 +12,8 @@ const { CATALOG, IMPLIES, can, requirePerm } = require('../authz/permissions');
 const { FEATURES, switchedOff } = require('../authz/features');
 const { newResetToken } = require('../auth/reset');
 const { bumpUserCache, overridesOf, jsonList } = require('../auth/middleware');
-const { SAFE_USER_COLUMNS, publicBaseUrl, attemptKey, clearFailures } = require('./auth');
+const { attemptKey, clearFailures } = require('../auth/passwords');
+const { SAFE_USER_COLUMNS, publicBaseUrl } = require('./auth');
 
 const router = express.Router();
 

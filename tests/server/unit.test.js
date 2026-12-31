@@ -9,8 +9,8 @@ const { can, expand, IMPLIES, MODULES, ALL_PERMISSIONS } = require('../../server
 const { personScope, employeeScope, itemScope, isSelf } = require('../../server/authz/scope');
 const time = require('../../server/time');
 const { classify } = require('../../server/services/attendance');
-const { parseCsv } = require('../../server/routes/admin');
-const { csvCell } = require('../../server/csv');
+const { csvCell, parseCsv, textOf } = require('../../server/csv');
+const { parseNumber } = require('../../server/services/importer');
 const { hashResetToken, newResetToken } = require('../../server/auth/reset');
 const totp = require('../../server/auth/totp');
 const { seal, unseal, isSealed } = require('../../server/secret');
@@ -130,6 +130,17 @@ describe('CSV', () => {
     const { headers, rows } = parseCsv('﻿name,note\r\n"Khan, Sara","line1\nline2"\r\n\r\nBob,"say ""hi"""\n');
     expect(headers).toEqual(['name', 'note']);
     expect(rows).toEqual([{ name: 'Khan, Sara', note: 'line1\nline2' }, { name: 'Bob', note: 'say "hi"' }]);
+  });
+  it('reads what spreadsheet programs of other countries save', () => {
+    const want = { headers: ['name', 'cost'], rows: [{ name: 'Café, Bar', cost: '1.234,50' }] };
+    expect(parseCsv('name;cost\nCafé, Bar;1.234,50\n')).toEqual(want);
+    expect(parseCsv(textOf(Buffer.from('name;cost\nCaf\xe9, Bar;1.234,50', 'latin1')))).toEqual(want);
+    expect(parseCsv(textOf(Buffer.from('\ufeffname\tcost\r\nCafé, Bar\t1.234,50\r\n', 'utf16le')))).toEqual(want);
+    expect(textOf(Buffer.from('\ufeffعلی'))).toBe('علی');
+  });
+  it('understands amounts however they are written, and refuses what is not clear', () => {
+    for (const [typed, n] of [['1,234.56', 1234.56], ['1.234,56', 1234.56], ['1234,5', 1234.5], ['12,50', 12.5], ['Rs. 1,25,000/-', 125000], ['1 250 000', 1250000], ['-3,000', -3000], ['75', 75]]) expect(parseNumber(typed), typed).toBe(n);
+    for (const typed of ['12,3456', '1,2,3', 'ten', '1.2.3']) expect(() => parseNumber(typed), typed).toThrow(/not a number/);
   });
 });
 

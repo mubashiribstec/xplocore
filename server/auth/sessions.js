@@ -41,7 +41,7 @@ const tokenOf = (req) => {
   const header = String(req.headers.authorization || '');
   if (header.startsWith('Bearer ')) return { token: header.slice(7).trim(), viaCookie: false };
   const hit = String(req.headers.cookie || '').split(';').map(p => p.trim()).find(p => p.startsWith(`${COOKIE}=`));
-  return hit ? { token: decodeURIComponent(hit.slice(COOKIE.length + 1)), viaCookie: true } : { token: '', viaCookie: false };
+  return { token: hit ? hit.slice(COOKIE.length + 1) : '', viaCookie: !!hit };              // the token has no characters that would need decoding
 };
 
 /** The live session of a token, or null. Real use extends it; background polling does not. */
@@ -73,4 +73,4 @@ const listFor = (userId) => query(
   'SELECT id, created_at, last_seen_at, ip, user_agent, remember FROM sessions WHERE user_id = ? AND expires_at > UTC_TIMESTAMP() ORDER BY last_seen_at DESC', [userId]
 );
 
-module.exports = { COOKIE, create, setCookie, clearCookie, tokenOf, find, end, endAll, listFor, forget };
+module.exports = { create, setCookie, clearCookie, tokenOf, find, end, endAll, listFor, forget };

@@ -284,6 +284,50 @@ d('audit trail', () => {
   });
 });
 
+d('what the last audit found', () => {
+  it('a password that has to be typed again cannot be guessed there', async () => {
+    await set({ lockout_attempts: 3 });
+    const change = (current_password) => api('post', '/me', 'omar').send({ email: 'omar@example.com', current_password });
+    expect((await change('')).status).toBe(400);                        // nothing typed is not a guess
+    for (const p of ['one', 'two', 'three']) expect((await change(p)).status).toBe(400);
+    const r = await change(PW);
+    expect([r.status, r.body.error]).toEqual([429, expect.stringMatching(/Too many wrong passwords/)]);
+    expect((await signIn({ username: 'omar' })).status).toBe(429);
+    await send('post', `/users/${ids.omar}/unlock`, 'admin', {}, 200);
+    await set({ lockout_attempts: 10 });
+    expect((await one("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'LOGIN-FAILED' AND user_id = ? AND details LIKE '%asked again%'", [ids.omar])).n).toBe(3);
+  });
+  it('what is hidden cannot be found out by sorting or searching', async () => {
+    await send('post', '/roles', 'admin', { id: 'LOOKER', label: 'Looker', permissions: 'hr.view,inv.view,system.audit', scope: 'ALL' }, 201);
+    await mkUser('look', { username: 'looker', full_name: 'Aaa Looker', role: 'LOOKER' });
+    await send('post', '/employees', 'admin', { name: 'Zed Rich', base_salary: 900000, national_id: '99887-1' }, 201);
+    const names = async (who, q) => { const r = await api('get', `/employees?${q}`, who); expect(r.status).toBe(200); return r.body.map(e => e.name); };
+    expect((await names('admin', 'sort=base_salary&dir=desc'))[0]).toBe('Zed Rich');
+    expect(await names('look', 'sort=base_salary&dir=desc')).toEqual(await names('look', ''));
+    expect([await names('admin', 'search=99887'), await names('look', 'search=99887')]).toEqual([['Zed Rich'], []]);
+    const f = await send('post', '/custom_fields', 'admin', { entity: 'items', label: 'Safe code', private: true }, 201);
+    const it = await send('post', '/items', 'admin', { name: 'Office safe', cost: 777, custom: { [f.id]: 'opensesame' } }, 201);
+    const found = async (who) => (await api('get', '/items?search=opensesame', who)).body.map(i => i.id);
+    expect([await found('admin'), await found('look')]).toEqual([[it.id], []]);
+    const log = async (who) => (await api('get', '/audit-logs?page=1&search=900000', who)).body.total;
+    expect(await log('admin')).toBeGreaterThan(0);
+    expect(await log('look')).toBe(0);
+  });
+  it('a deleted department is no longer in anybody\'s care', async () => {
+    const dep = await send('post', '/departments', 'admin', { name: 'Annex' }, 201);
+    await send('put', `/users/${ids.mgr}`, 'admin', { scope_departments: ['Annex', 'Store'] }, 200);
+    await send('delete', `/departments/${dep.id}`, 'admin', undefined, 200);
+    expect((await api('get', '/me', 'mgr')).body.departments).toEqual(['IT', 'Store']);
+    await send('put', `/users/${ids.mgr}`, 'admin', { scope_departments: [] }, 200);
+  });
+  it('answers malformed requests instead of failing', async () => {
+    expect((await api('get', '/items/%E0%A4%A/about', 'admin')).status).toBe(400);
+    expect((await request(app).get('/api/me').set('Cookie', 'xplocore_session=%E0%A4%A')).status).toBe(401);
+    const id = (await one('SELECT id FROM items LIMIT 1')).id;
+    expect((await api('post', `/items/${id}/image`, 'admin').attach('wrong', Buffer.from('x'), { filename: 'x.png', contentType: 'image/png' })).status).toBe(400);
+  });
+});
+
 d('uploads', () => {
   it('refuses files that are not what they claim to be', async () => {
     const id = (await one('SELECT id FROM items LIMIT 1')).id;

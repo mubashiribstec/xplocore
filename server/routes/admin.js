@@ -3,18 +3,18 @@ const express = require('express');
 const fs = require('fs');
 const crypto = require('crypto');
 const path = require('path');
-const bcrypt = require('bcrypt');
 const multer = require('multer');
 const ExcelJS = require('exceljs');
 const config = require('../config');
 const { query, withTx } = require('../db');
 const { rowsOut } = require('../schema');
 const { audit } = require('../audit');
-const { toCsv } = require('../csv');
-const { h, bad, forbidden, notFound, writeLimiter } = require('../http');
+const { toCsv, textOf, parseCsv } = require('../csv');
+const { h, bad, forbidden, notFound, takeTime, writeLimiter } = require('../http');
 const { MODULES, can, requirePerm } = require('../authz/permissions');
 const { bumpUserCache } = require('../auth/middleware');
 const sessions = require('../auth/sessions');
+const { confirmPassword } = require('../auth/passwords');
 const { words } = require('../search');
 const custom = require('../services/custom');
 const { listQuery, shapeRows, createRecord, updateRecord, mayUse, SALARY_FIELDS, PRIVATE_FIELDS } = require('./crud');
@@ -27,7 +27,7 @@ const { SAFE_USER_COLUMNS } = require('./auth');
 const router = express.Router();
 
 // ------------------------------------------------------------------ audit log
-const PAY_TABLES = new Set(['salary_history', 'loans', 'loan_payments', 'payroll_adjustments', 'employee_components']);
+const PAY_TABLES = new Set(['salary_history', 'salary_rates', 'loans', 'loan_payments', 'payroll_adjustments', 'employee_components']);
 /** Amounts and private details stay hidden from readers who may not see them elsewhere. */
 const maskDetails = (row, user) => {
   let d = row.details;
@@ -40,7 +40,10 @@ const maskDetails = (row, user) => {
   }
   return { ...row, details: d };
 };
-const auditWhere = (q) => {
+const auditWhere = (q, user) => {
+  // What is masked for the reader cannot be found by searching for it either.
+  const pay = can(user, 'hr.salaries.view'), masked = [...(pay ? [] : PAY_TABLES), ...(pay && can(user, 'hr.private') ? [] : ['employees'])];
+  const inDetails = masked.length ? `(a.details LIKE ? AND a.table_name NOT IN (${masked.map(t => `'${t}'`).join(', ')}))` : 'a.details LIKE ?';
   const where = [], params = [], add = (sql, ...v) => { where.push(sql); params.push(...v); };
   if (q.table) add('a.table_name = ?', String(q.table));
   if (q.user) add('a.user_id = ?', String(q.user));
@@ -50,14 +53,14 @@ const auditWhere = (q) => {
   if (q.to) add('a.timestamp <= ?', String(q.to).length === 10 ? `${q.to} 23:59:59` : String(q.to));
   for (const w of words(q.search)) {
     const l = `%${w.replace(/[\\%_]/g, c => `\\${c}`)}%`;
-    add('(u.full_name LIKE ? OR a.action LIKE ? OR a.table_name LIKE ? OR a.record_id LIKE ? OR a.details LIKE ? OR a.ip LIKE ?)', l, l, l, l, l, l);
+    add(`(u.full_name LIKE ? OR a.action LIKE ? OR a.table_name LIKE ? OR a.record_id LIKE ? OR ${inDetails} OR a.ip LIKE ?)`, l, l, l, l, l, l);
   }
   return { sql: where.length ? `WHERE ${where.join(' AND ')}` : '', params };
 };
 router.get('/audit-logs', requirePerm('system.audit'), h(async (req, res) => {
   const limit = Math.min(1000, Math.max(1, parseInt(req.query.limit, 10) || 200)), page = parseInt(req.query.page, 10) || 0;
   const offset = page ? (page - 1) * limit : Math.max(0, parseInt(req.query.offset, 10) || 0);
-  const w = auditWhere(req.query);
+  const w = auditWhere(req.query, req.user);
   const [found, count] = await Promise.all([
     query(`SELECT a.*, u.full_name AS user_name FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id ${w.sql} ORDER BY a.timestamp DESC, a.id DESC LIMIT ? OFFSET ?`, [...w.params, limit, offset]),
     page ? query(`SELECT COUNT(*) AS c FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id ${w.sql}`, w.params) : null
@@ -81,11 +84,11 @@ router.get('/:module/export', h(async (req, res, next) => {
   let rows, extra = [];
   if (m === 'users') rows = rowsOut('users', await query(`SELECT ${SAFE_USER_COLUMNS} FROM users ORDER BY full_name`));
   else if (m === 'audit_logs') {
-    const w = auditWhere(req.query);
+    const w = auditWhere(req.query, req.user);
     rows = rowsOut(m, await query(`SELECT a.*, u.full_name AS user_name FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id ${w.sql} ORDER BY a.timestamp DESC LIMIT 50000`, w.params))
       .map(r => maskDetails(r, req.user)).map(r => ({ ...r, details: r.details && typeof r.details === 'object' ? JSON.stringify(r.details) : r.details }));
   } else {
-    const { whereSql, orderSql, params } = listQuery(m, req);
+    const { whereSql, orderSql, params } = await listQuery(m, req);
     rows = await shapeRows(m, await query(`SELECT * FROM \`${m}\` ${whereSql} ${orderSql} LIMIT 50000`, params), req.user);
     // Own fields become columns of their own.
     if (custom.ENTITIES.includes(m)) {
@@ -104,31 +107,6 @@ router.get('/:module/export', h(async (req, res, next) => {
 const IMPORTABLE = new Set(['employees', 'users', 'departments', 'items', 'budgets', 'suppliers', 'licenses', 'holidays']);
 const IMPORT_DENY = { employees: ['user_id'], items: ['image'], budgets: ['spent_amount'], users: ['permission_overrides', 'scope_departments'] };
 const MAX_IMPORT_ROWS = 5000;
-
-const parseCsv = (text) => {
-  const rows = []; let row = [], cur = '', inQ = false;
-  const s = String(text).replace(/^\uFEFF/, '');
-  for (let i = 0; i < s.length; i++) {
-    const ch = s[i];
-    if (inQ) {
-      if (ch === '"' && s[i + 1] === '"') { cur += '"'; i++; }
-      else if (ch === '"') inQ = false;
-      else cur += ch;
-    } else if (ch === '"') inQ = true;
-    else if (ch === ',') { row.push(cur); cur = ''; }
-    else if (ch === '\n' || ch === '\r') {
-      if (ch === '\r' && s[i + 1] === '\n') i++;
-      row.push(cur); cur = '';
-      if (row.some(c => c !== '')) rows.push(row);
-      row = [];
-    } else cur += ch;
-  }
-  row.push(cur);
-  if (row.some(c => c !== '')) rows.push(row);
-  if (!rows.length) return { headers: [], rows: [] };
-  const headers = rows[0].map(x => x.trim());
-  return { headers, rows: rows.slice(1).map(arr => Object.fromEntries(headers.map((k, i) => [k, arr[i] ?? '']))) };
-};
 
 const pad = (n) => String(n).padStart(2, '0');
 const parseXlsx = async (buf) => {
@@ -155,7 +133,7 @@ const parseXlsx = async (buf) => {
   return { headers: headers.filter(Boolean), rows };
 };
 
-const uploadSheet = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
+const uploadSheet = multer({ defParamCharset: 'utf8', storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
 
 // Whoever may edit a list and holds "Import" may load a sheet into it.
 const mayImport = (req, _res, next) => {
@@ -185,7 +163,7 @@ router.post('/:module/import', writeLimiter, mayImport, (req, res, next) => {
       const name = String(req.file.originalname || '').toLowerCase();
       if (name.endsWith('.xls')) throw new Error('Old .xls files are not supported — save as .xlsx or .csv');
       parsed = name.endsWith('.xlsx') || name.endsWith('.xlsm') || String(req.file.mimetype).includes('spreadsheetml')
-        ? await parseXlsx(req.file.buffer) : parseCsv(req.file.buffer.toString('utf8'));
+        ? await parseXlsx(req.file.buffer) : parseCsv(textOf(req.file.buffer));
     } else if (req.body?.csv) parsed = parseCsv(req.body.csv);
     else throw new Error('Upload a file or send CSV text');
   } catch (e) { throw bad(`Could not read the file: ${e.message}`); }
@@ -265,11 +243,8 @@ router.post('/:module/import', writeLimiter, mayImport, (req, res, next) => {
 
 // ------------------------------------------------------------------ backup / restore
 const onlyAdmin = (msg) => (req, _res, next) => next(req.user.isAdmin ? undefined : forbidden(msg));
-/** For steps that replace or delete everything: whoever sits at an unlocked computer must also know the password. */
-const checkPassword = async (req) => {
-  const me = (await query('SELECT password FROM users WHERE id = ?', [req.user.id]))[0];
-  if (!me || !(await bcrypt.compare(String(req.body?.password || ''), me.password || ''))) throw bad('Password is incorrect');
-};
+/** For steps that replace or delete everything. */
+const checkPassword = (req) => confirmPassword(req, req.body?.password, 'Password is incorrect');
 const mayBackup = requirePerm('system.backup');
 
 router.get('/backups', mayBackup, h(async (_req, res) => res.json(await backup.list())));
@@ -300,13 +275,14 @@ const mayRestore = onlyAdmin('Only an administrator can restore a backup');
 router.post('/backups/:name/restore', writeLimiter, mayRestore, h(async (req, res) => res.json(await restoreFrom(req, await backup.fileOf(req.params.name), req.params.name))));
 // A file from another computer. It is only read once we know an administrator is sending it.
 const uploadBackup = multer({
+  defParamCharset: 'utf8',
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => fs.mkdir(backup.DIR, { recursive: true }, e => cb(e, backup.DIR)),
     filename: (_req, _file, cb) => cb(null, `upload-${crypto.randomBytes(6).toString('hex')}.part`)
   }),
   limits: { files: 1, fileSize: 50 * 1024 ** 3 }
 });
-router.post('/restore', writeLimiter, mayRestore, uploadBackup.single('file'), h(async (req, res) => {
+router.post('/restore', writeLimiter, mayRestore, takeTime, uploadBackup.single('file'), h(async (req, res) => {
   if (!req.file) throw bad('Choose a backup file');
   let done;
   try { done = await restoreFrom(req, req.file.path, String(req.file.originalname).slice(0, 80)); } finally { await fs.promises.rm(req.file.path, { force: true }); }
@@ -338,4 +314,4 @@ router.post('/admin/factory-reset', writeLimiter, h(async (req, res) => {
   res.json({ success: true });
 }));
 
-module.exports = { router, parseCsv };
+module.exports = { router };

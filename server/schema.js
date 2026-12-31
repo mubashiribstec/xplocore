@@ -135,4 +135,4 @@ const updateSql = (table, row, id) => {
   };
 };
 
-module.exports = { loadSchema, hasTable, columnsOf, kindOfColumn, cleanRow, rowOut, rowsOut, insertSql, updateSql, INSTANT_COLUMNS };
+module.exports = { loadSchema, hasTable, columnsOf, kindOfColumn, cleanRow, rowsOut, insertSql, updateSql };

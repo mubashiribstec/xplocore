@@ -329,6 +329,7 @@ const dispose = async (conn, user, id, body = {}, { exceptTicket = '' } = {}) =>
   }
   await conn.query("UPDATE gate_passes SET status = 'CLOSED' WHERE itemId = ? AND status = 'OPEN'", [id]);
   await addMovement(conn, user, item, { from: where(item), to: mode === 'SOLD' ? patch.buyerName : mode === 'LOST' ? 'Lost' : 'Scrap', employee: item.assignedTo, status: mode, note: body.note });
+  await tellHolder(conn, user, item.assigned_employee_id, `${called(item)} was marked as ${SAYS[mode]}. It is no longer on your list.`);
 };
 /** Undo a sale or write-off made by mistake, or put back what was found again. */
 const restore = async (conn, user, id, body = {}) => {
@@ -487,6 +488,6 @@ const closeGatePass = async (conn, user, id) => {
 };
 
 module.exports = {
-  ITEM_IMG_DIR, STATUS, GONE, IN_STOCK, WITH_PERSON, valueToday, docDir, where, called, shapeBudgets, budgetPeriod, addMovement, lockItem, openTicket, itemHooks, maintenanceHooks, gatePassHooks,
+  ITEM_IMG_DIR, GONE, IN_STOCK, WITH_PERSON, valueToday, docDir, where, shapeBudgets, budgetPeriod, addMovement, openTicket, itemHooks, maintenanceHooks, gatePassHooks,
   receive, assign, giveBack, confirmReceipt, dispose, restore, serviced, closeGatePass
 };

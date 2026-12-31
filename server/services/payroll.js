@@ -234,4 +234,4 @@ const removePayslip = async (conn, user, id) => {
   return slip;
 };
 
-module.exports = { slipsOut, preview, saveDraft, pay, removePayslip, lockStaff, employedIn };
+module.exports = { slipsOut, preview, saveDraft, pay, removePayslip, lockStaff };

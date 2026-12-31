@@ -91,7 +91,7 @@ const Assets: React.FC<{ sub?: string }> = ({ sub }) => {
                 <tr key={i.id} className={picked.has(i.id) ? 'bg-primary-50/50' : ''}>
                   <td><input type="checkbox" aria-label={`Choose ${i.name} ${i.id}`} className="w-4 h-4 accent-primary-600 align-middle" checked={picked.has(i.id)} onChange={e => toggle([i.id], e.target.checked)} /></td>
                   <td><button type="button" onClick={() => go('items', i.id)} className="flex items-center gap-3 text-left group">
-                    <span className="w-10 h-10 shrink-0 rounded-lg bg-slate-100 text-slate-500 overflow-hidden flex items-center justify-center">{i.image ? <ItemImage itemId={i.id} version={i.image} className="w-full h-full object-cover" alt="" fallback={<i className="fas fa-cube" aria-hidden="true"></i>} /> : <i className={`fas ${i.is_kit ? 'fa-cubes-stacked' : 'fa-cube'}`} aria-hidden="true"></i>}</span>
+                    <span className="w-10 h-10 shrink-0 rounded-lg bg-slate-100 text-slate-500 overflow-hidden flex items-center justify-center">{i.image ? <ItemImage itemId={i.id} image={i.image} className="w-full h-full object-cover" alt="" fallback={<i className="fas fa-cube" aria-hidden="true"></i>} /> : <i className={`fas ${i.is_kit ? 'fa-cubes-stacked' : 'fa-cube'}`} aria-hidden="true"></i>}</span>
                     <span><span className="block font-semibold text-slate-800 group-hover:text-primary-700">{i.name}</span><span className="block text-xs text-slate-500">{[i.id, i.serial, i.kit_parent_id && 'part of a kit'].filter(Boolean).join(' · ')}</span></span>
                   </button></td>
                   <td>{i.category ? labelOf('ASSET_CATEGORY', i.category) : '—'}</td><td><StatusBadge status={i.status} /></td>

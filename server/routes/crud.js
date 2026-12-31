@@ -24,7 +24,7 @@ const salaries = require('../services/salaries');
 const { slipsOut } = require('../services/payroll');
 
 const SEARCHABLE = {
-  employees: ['id', 'name', 'email', 'phone', 'department', 'role'],
+  employees: ['id', 'name', 'email', 'phone', 'department', 'role', 'national_id', 'custom'],
   items: ['id', 'name', 'model', 'serial', 'category', 'location', 'assignedTo', 'department', 'supplier', 'custom'],
   suppliers: ['name', 'contact_person', 'email', 'phone', 'category'],
   departments: ['name', 'manager', 'head'],
@@ -175,17 +175,20 @@ const readFilter = (m, mod, user) => {
 };
 
 const COST_FIELDS = { items: ['cost', 'salePrice'], maintenance_logs: ['cost'] };
+/** Columns this caller may not see. They are not sent, and the list cannot be sorted or searched by them either. */
+const hiddenColumns = (m, user) => [
+  ...(m !== 'employees' || can(user, 'hr.salaries.view') ? [] : SALARY_FIELDS),
+  ...(m !== 'employees' || can(user, 'hr.private') ? [] : PRIVATE_FIELDS),
+  // Everybody reads the department names, but not what a department may spend.
+  ...(m !== 'departments' || can(user, ['inv.budget', 'inv.costs', 'hr.departments']) ? [] : ['budget_allocated']),
+  ...(can(user, 'inv.costs') ? [] : COST_FIELDS[m] || [])
+];
 /** Values as JSON, without what this caller may not see. */
 const shapeRows = async (m, rows, user) => {
   if (m === 'salary_history') return slipsOut(rows);
-  const out = rowsOut(m, rows);
-  if (m === 'employees') {
-    const hide = [...(can(user, 'hr.salaries.view') ? [] : SALARY_FIELDS), ...(can(user, 'hr.private') ? [] : PRIVATE_FIELDS)];
-    for (const r of out) if (!isSelf(user, { user_id: r.user_id, employee_id: r.id })) for (const k of hide) delete r[k];
-  }
-  // Everybody reads the department names, but not what a department may spend.
-  if (m === 'departments' && !can(user, ['inv.budget', 'inv.costs', 'hr.departments'])) for (const r of out) delete r.budget_allocated;
-  if (COST_FIELDS[m] && !can(user, 'inv.costs')) for (const r of out) for (const k of COST_FIELDS[m]) delete r[k];
+  const out = rowsOut(m, rows), hide = hiddenColumns(m, user);
+  // Everybody may see their own salary and private details.
+  if (hide.length) for (const r of out) if (m !== 'employees' || !isSelf(user, { user_id: r.user_id, employee_id: r.id })) for (const k of hide) delete r[k];
   if (m === 'roles') {
     if (!can(user, ['system.roles', 'hr.users'])) return out.map(({ id, label, color }) => ({ id, label, color }));
     const used = Object.fromEntries((await query('SELECT role, COUNT(*) AS c FROM users WHERE is_active = TRUE GROUP BY role')).map(r => [r.role, Number(r.c)]));
@@ -257,11 +260,12 @@ const removeRecord = async (conn, req, m, id) => {
 
 // ------------------------------------------------------------------ routes
 /** Everything a list request can ask for, as WHERE parts and an ORDER BY. */
-const listQuery = (m, req) => {
-  const q = req.query, cols = columnsOf(m), { where, params } = readFilter(m, MODULES[m], req.user);
+const listQuery = async (m, req) => {
+  const q = req.query, cols = columnsOf(m), hide = hiddenColumns(m, req.user), { where, params } = readFilter(m, MODULES[m], req.user);
   const add = (sql, ...values) => { where.push(sql); params.push(...values); };
   if (q.search) {
-    const s = searchWhere([...(SEARCHABLE[m] || []), ...(m === 'employees' && can(req.user, 'hr.private') ? ['national_id', 'custom'] : [])], q.search);
+    if (custom.ENTITIES.includes(m) && (await custom.fieldsOf(m)).some(f => custom.hidden(f, req.user))) hide.push('custom');
+    const s = searchWhere((SEARCHABLE[m] || []).filter(k => !hide.includes(k)), q.search);
     if (s) add(s.sql, ...s.params);
   }
   const dc = DATE_COLUMN[m];
@@ -274,7 +278,7 @@ const listQuery = (m, req) => {
   if (q.is_active !== undefined && cols.includes('is_active')) add('`is_active` = ?', q.is_active === '1' || q.is_active === 'true' ? 1 : 0);
   // Entries from before 2.0 only carry the asset's name.
   if (m === 'movements' && q.item_id) add('(item_id = ? OR (item_id IS NULL AND item = (SELECT name FROM items WHERE id = ?)))', String(q.item_id), String(q.item_id));
-  const sort = cols.includes(String(q.sort)) ? `\`${q.sort}\` ${q.dir === 'desc' ? 'DESC' : 'ASC'}, id` : ORDER[m];
+  const sort = cols.includes(String(q.sort)) && !hide.includes(q.sort) ? `\`${q.sort}\` ${q.dir === 'desc' ? 'DESC' : 'ASC'}, id` : ORDER[m];
   return { whereSql: where.length ? `WHERE ${where.join(' AND ')}` : '', orderSql: sort ? `ORDER BY ${sort}` : '', params };
 };
 
@@ -306,7 +310,7 @@ for (const [m, mod] of Object.entries(MODULES)) {
   const allow = (perm) => (req, _res, next) => next(mayUse(m, req.user, perm) ? undefined : forbidden());
 
   router.get(`/${m}`, allow(mod.read), h(async (req, res) => {
-    const { whereSql, orderSql, params } = listQuery(m, req);
+    const { whereSql, orderSql, params } = await listQuery(m, req);
     if (req.query.page === undefined) return res.json(await shapeRows(m, await query(`SELECT * FROM \`${m}\` ${whereSql} ${orderSql} LIMIT ${MAX_ROWS}`, params), req.user));
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
     const limit = Math.min(500, Math.max(1, parseInt(req.query.limit, 10) || 50));

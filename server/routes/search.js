@@ -42,7 +42,7 @@ const TABLES = {
 const fromTable = (m) => async (user, q) => {
   const t = TABLES[m];
   if (!mayUse(m, user, MODULES[m].read) || !can(user, t.perm)) return null;
-  const { whereSql, params } = listQuery(m, { user, query: { search: q } }), whole = q.trim();
+  const { whereSql, params } = await listQuery(m, { user, query: { search: q } }), whole = q.trim();
   const hit = t.exact.map(c => `\`${c}\` = ?`).join(' OR ') || '0';
   const order = ['exact_hit DESC', t.last, ...(t.name ? [`\`${t.name}\` LIKE ? DESC`, `\`${t.name}\``] : [t.order])].filter(Boolean).join(', ');
   const rows = await query(

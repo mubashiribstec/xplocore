@@ -248,6 +248,12 @@ d('leave', () => {
     expect(rows[0]).toMatchObject({ username: 'Bilal Boss', leave_type: null, self: false });
     expect((await get(`/leave-calendar?month=${month}`, 'omar')).rows).toHaveLength(0);
     expect((await get(`/leave-calendar?month=${month}`, 'hr')).rows[0].leave_type).toBe('SICK');
+    // Somebody who decides about the leave of a few people sees at least what their staff see.
+    await ask('hr', { user_id: ids.omar, start_date: mon, end_date: mon, leave_type: 'SICK', approve: true });
+    const seen = async () => (await get(`/leave-calendar?month=${month}`, 'boss')).rows.map(r => [r.username, r.leave_type]).sort();
+    expect(await seen()).toEqual([['Bilal Boss', 'SICK']]);
+    await set({ leave_visible: 'ALL' });
+    expect(await seen()).toEqual([['Bilal Boss', 'SICK'], ['Omar Sales', null]]);
     await set({ leave_visible: 'NONE' });
   });
 });

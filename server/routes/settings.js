@@ -142,4 +142,4 @@ router.post('/smtp/test', writeLimiter, admin, h(async (req, res) => {
 
 router.get('/system-info', requirePerm(['system.settings', 'system.audit']), h(async (req, res) => res.json(await health(req))));
 
-module.exports = { router, preLicenseRouter, getSettings, getLogo, getManifest, LOGO_DIR };
+module.exports = { router, preLicenseRouter, getSettings, getLogo, getManifest };

@@ -11,6 +11,7 @@ const { h, bad, notFound, HttpError, loginLimiter, loginIpLimiter, forgotLimiter
 const { newResetToken, hashResetToken } = require('../auth/reset');
 const totp = require('../auth/totp');
 const sessions = require('../auth/sessions');
+const { passwordMatches, attemptKey, assertNotLocked, recordFailure, clearFailures, confirmPassword } = require('../auth/passwords');
 const { bumpUserCache, fetchAuthUser, describeUser } = require('../auth/middleware');
 const { allOn } = require('../authz/features');
 const { can } = require('../authz/permissions');
@@ -35,36 +36,8 @@ const sessionPayload = async (me) => {
     must_change_password: me.mustChangePassword, password_expired: me.passwordExpired, two_factor: me.twoFactor, must_set_up_two_factor: me.mustSetUpTwoFactor
   };
 };
-const passwordMatches = async (stored, typed) => {
-  const s = stored || '';
-  return s.startsWith('$2') ? bcrypt.compare(String(typed || ''), s) : (!!s && s === String(typed || ''));
-};
-/** For changes that would let someone at an unlocked computer take over the account. */
-const assertPassword = async (userId, typed) => {
-  const row = (await query('SELECT password FROM users WHERE id = ?', [userId]))[0];
-  // 400, not 401: the session is fine, only the typed password is wrong.
-  if (!row || !(await passwordMatches(row.password, typed))) throw bad('Your current password is not correct');
-};
-
 /** Base URL for links in e-mails. Never derived from the request's Host header. */
 const publicBaseUrl = () => (settings.get().public_url || config.PUBLIC_URL || '').replace(/\/$/, '');
-
-// ---------------------------------------------------------------- wrong passwords
-const attemptKey = (username) => String(username).trim().toLowerCase().slice(0, 80);
-/** Counted for unknown names too, so the answer never tells whether an account exists. */
-const assertNotLocked = async (key) => {
-  const r = (await query('SELECT TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), locked_until) AS s FROM login_attempts WHERE username = ? AND locked_until > UTC_TIMESTAMP()', [key]))[0];
-  if (r) throw new HttpError(429, `Too many wrong passwords. Try again in ${Math.max(1, Math.ceil(Number(r.s) / 60))} minute(s), or ask your administrator to unlock the account.`);
-};
-const recordFailure = async (key) => {
-  const max = Number(settings.get().lockout_attempts) || 0, minutes = Number(settings.get().lockout_minutes) || 15;
-  // Older failures are forgotten once the blocking time has passed.
-  await query(
-    `INSERT INTO login_attempts (username, failures, last_at) VALUES (?, 1, UTC_TIMESTAMP())
-     ON DUPLICATE KEY UPDATE failures = IF(last_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? MINUTE), 1, failures + 1), last_at = UTC_TIMESTAMP()`, [key, minutes]);
-  if (max > 0) await query('UPDATE login_attempts SET locked_until = DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? MINUTE), failures = 0 WHERE username = ? AND failures >= ?', [minutes, key, max]);
-};
-const clearFailures = (key) => query('DELETE FROM login_attempts WHERE username = ?', [key]);
 
 /** A code from the app, or one of the recovery codes (which then is used up). */
 const checkSecondStep = async (user, code) => {
@@ -201,7 +174,7 @@ sessionRouter.post('/me', writeLimiter, h(async (req, res) => {
     const email = body.email.trim();
     if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('Enter a valid e-mail address');
     // Password links go to this address, so changing it needs the password.
-    await assertPassword(me.id, body.current_password);
+    await confirmPassword(req, body.current_password);
     patch.email = email || null;
   }
   // Contact details live on the staff record; people keep their own up to date.
@@ -231,7 +204,7 @@ sessionRouter.post('/logout', h(async (req, res) => {
 
 sessionRouter.post('/users/change-password', writeLimiter, h(async (req, res) => {
   const { currentPassword, newPassword } = req.body || {};
-  await assertPassword(req.user.id, currentPassword);
+  await confirmPassword(req, currentPassword);
   accounts.validatePassword(newPassword, req.user.username);
   if (String(newPassword) === String(currentPassword)) throw bad('New password must be different from the current one');
   await query('UPDATE users SET password = ?, force_password_change = 0, password_changed_at = UTC_TIMESTAMP() WHERE id = ?', [await bcrypt.hash(String(newPassword), 10), req.user.id]);
@@ -264,7 +237,7 @@ const saveRecoveryCodes = async (userId) => {
   return codes;
 };
 sessionRouter.post('/two-factor/setup', writeLimiter, h(async (req, res) => {
-  await assertPassword(req.user.id, req.body?.password);
+  await confirmPassword(req, req.body?.password);
   if (req.user.twoFactor) throw bad('Two-step sign-in is already on');
   const secret = totp.newSecret();
   await query('UPDATE users SET totp_secret = ?, totp_last_step = NULL WHERE id = ?', [seal(secret), req.user.id]);
@@ -281,18 +254,18 @@ sessionRouter.post('/two-factor/enable', writeLimiter, h(async (req, res) => {
   res.json({ success: true, recovery_codes: await saveRecoveryCodes(req.user.id) });
 }));
 sessionRouter.post('/two-factor/recovery-codes', writeLimiter, h(async (req, res) => {
-  await assertPassword(req.user.id, req.body?.password);
+  await confirmPassword(req, req.body?.password);
   if (!req.user.twoFactor) throw bad('Two-step sign-in is off');
   await audit(req, 'UPDATE', 'users', req.user.id, 'new recovery codes');
   res.json({ success: true, recovery_codes: await saveRecoveryCodes(req.user.id) });
 }));
 sessionRouter.post('/two-factor/disable', writeLimiter, h(async (req, res) => {
   if (requiredForMe(req.user)) throw bad('Your administrator requires two-step sign-in');
-  await assertPassword(req.user.id, req.body?.password);
+  await confirmPassword(req, req.body?.password);
   await query('UPDATE users SET totp_enabled = 0, totp_secret = NULL, totp_last_step = NULL, recovery_codes = NULL WHERE id = ?', [req.user.id]);
   bumpUserCache(req.user.id);
   await audit(req, 'UPDATE', 'users', req.user.id, 'two-step sign-in switched off');
   res.json({ success: true });
 }));
 
-module.exports = { publicRouter, sessionRouter, start, SAFE_USER_COLUMNS, shapeUser, publicBaseUrl, attemptKey, clearFailures };
+module.exports = { publicRouter, sessionRouter, start, SAFE_USER_COLUMNS, publicBaseUrl };

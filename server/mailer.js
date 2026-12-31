@@ -14,7 +14,8 @@ const getMailer = () => {
     host: s.smtp_host,
     port: Number(s.smtp_port) || 587,
     secure: !!s.smtp_secure,
-    auth: s.smtp_user ? { user: s.smtp_user, pass: s.smtp_password || '' } : undefined
+    auth: s.smtp_user ? { user: s.smtp_user, pass: s.smtp_password || '' } : undefined,
+    connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 60000          // a wrong address must not keep anybody waiting
   });
   signature = key;
   return transport;

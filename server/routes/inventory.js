@@ -206,7 +206,8 @@ router.get('/items/:itemId/image', h(async (req, res) => {
   if (!fs.existsSync(filePath)) return res.status(410).end();
   const ext = path.extname(filePath).toLowerCase();
   res.setHeader('Content-Type', Object.keys(IMAGE_TYPES).find(k => IMAGE_TYPES[k] === ext) || 'image/jpeg');
-  res.setHeader('Cache-Control', 'private, max-age=300');
+  // The page asks with the file name, which changes with the picture.
+  res.setHeader('Cache-Control', req.query.v === rows[0].image ? 'private, max-age=604800, immutable' : 'private, no-cache');
   fs.createReadStream(filePath).pipe(res);
 }));
 

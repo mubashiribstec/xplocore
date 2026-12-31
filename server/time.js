@@ -59,5 +59,5 @@ const monthRange = (ym) => {
 const longDate = (d) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${String(d).slice(0, 10)}T00:00:00Z`));
 
 module.exports = {
-  isValidZone, orgNow, orgToday, utcNow, parseYmd, fmtYmd, addDays, addMonths, dayOfWeek, eachDay,
+  isValidZone, orgNow, orgToday, utcNow, addDays, addMonths, dayOfWeek, eachDay,
   monthsBetween, naiveMinutes, monthLabel, monthRange, longDate };

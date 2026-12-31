@@ -20,6 +20,15 @@ const notNegative = (data, keys) => {
 };
 
 // ------------------------------------------------------------------ departments, suppliers, budgets, licences
+/** Accounts that look after further departments keep them by name: follow a rename, or take the department away. */
+const changeScopes = async (conn, from, to) => {
+  for (const u of await conn.query('SELECT id, scope_departments FROM users WHERE scope_departments IS NOT NULL')) {
+    const list = jsonList(u.scope_departments);
+    if (!list.includes(from)) continue;
+    const now = list.flatMap(d => (d !== from ? [d] : to ? [to] : []));
+    await conn.query('UPDATE users SET scope_departments = ? WHERE id = ?', [now.length ? JSON.stringify(now) : null, u.id]);
+  }
+};
 const departments = {
   async beforeCreate(conn, req, data) {
     if (!filled(data.name)) throw bad('Department name is required');
@@ -35,10 +44,7 @@ const departments = {
     if (row.name === cur.name) return;
     for (const t of ['users', 'employees', 'items', 'stock_checks', 'requests']) await conn.query(`UPDATE \`${t}\` SET department = ? WHERE department = ?`, [row.name, cur.name]);
     await conn.query("UPDATE announcements SET audience_value = ? WHERE audience = 'DEPT' AND audience_value = ?", [row.name, cur.name]);
-    for (const u of await conn.query('SELECT id, scope_departments FROM users WHERE scope_departments IS NOT NULL')) {
-      const list = jsonList(u.scope_departments);
-      if (list.includes(cur.name)) await conn.query('UPDATE users SET scope_departments = ? WHERE id = ?', [JSON.stringify(list.map(d => (d === cur.name ? row.name : d))), u.id]);
-    }
+    await changeScopes(conn, cur.name, row.name);
     conn.afterCommit.push(() => bumpUserCache());
   },
   async beforeDelete(conn, req, cur) {
@@ -48,6 +54,7 @@ const departments = {
   async afterDelete(conn, req, cur) {
     for (const t of ['users', 'employees', 'items']) await conn.query(`UPDATE \`${t}\` SET department = NULL WHERE department = ?`, [cur.name]);
     await conn.query('UPDATE budgets SET department_id = NULL WHERE department_id = ?', [cur.id]);
+    await changeScopes(conn, cur.name);
     conn.afterCommit.push(() => bumpUserCache());
   }
 };
@@ -306,5 +313,5 @@ const announcements = {
 
 module.exports = {
   departments, suppliers, budgets, licenses, roles, shifts, holidays, lookup_options,
-  custom_fields, letter_templates, salary_components, announcements, USED_IN
+  custom_fields, letter_templates, salary_components, announcements
 };

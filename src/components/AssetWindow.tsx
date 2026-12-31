@@ -25,7 +25,7 @@ const Picture: React.FC<{ item: InventoryItem; onChanged: () => void }> = ({ ite
   const run = async (fn: () => Promise<unknown>, done: string) => { setBusy(true); try { await fn(); toast.success(done); onChanged(); } catch (e) { failed(e); } finally { setBusy(false); } };
   return (
     <div className="relative w-20 h-20 shrink-0">
-      <div className="w-full h-full rounded-xl border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center">{busy ? <i className="fas fa-spinner animate-spin text-slate-500" aria-label="Saving"></i> : item.image ? <ItemImage itemId={item.id} version={item.image} className="w-full h-full object-cover" alt={item.name} fallback={none} /> : none}</div>
+      <div className="w-full h-full rounded-xl border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center">{busy ? <i className="fas fa-spinner animate-spin text-slate-500" aria-label="Saving"></i> : item.image ? <ItemImage itemId={item.id} image={item.image} className="w-full h-full object-cover" alt={item.name} fallback={none} /> : none}</div>
       {edit && !busy && (
         <span className="absolute -bottom-2 -right-2 flex gap-1">
           <label title="Choose a picture" className="w-8 h-8 rounded-full bg-white border border-slate-300 shadow-sm flex items-center justify-center text-slate-600 hover:text-primary-700 cursor-pointer focus-within:ring-2 focus-within:ring-primary-500">

@@ -300,4 +300,4 @@ const closeForgotten = async (conn, remindOnce) => {
   return closed;
 };
 
-module.exports = { STATUSES, classify, checkIn, checkOut, ownDay, prepareManual, assertMayDelete, assertNotPaid, requestChange, decideChange, closeForgotten, onNetwork };
+module.exports = { classify, checkIn, checkOut, ownDay, prepareManual, assertMayDelete, requestChange, decideChange, closeForgotten };

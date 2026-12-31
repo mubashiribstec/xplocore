@@ -85,7 +85,10 @@ const parseDate = (v, usStyle) => {
 };
 const parseNumber = (v) => {
   if (typeof v === 'number') return v;
-  const s = String(v).replace(/^\s*(rs\.?|pkr|usd|inr|aed|[$€£₹])\s*/i, '').replace(/\/-\s*$/, '').replace(/[\s,]/g, '');
+  let s = String(v).replace(/^\s*(rs\.?|pkr|usd|inr|aed|[$€£₹])\s*/i, '').replace(/\/-\s*$/, '').replace(/\s/g, '');
+  // "1.234,56": one or two digits after the last comma can only be a decimal comma. Else commas part thousands (or lakhs).
+  if (/^-?[\d.]*,\d{1,2}$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^-?\d{1,3}(,\d{2,3})*,\d{3}(\.\d+)?$/.test(s)) s = s.replace(/,/g, '');
   if (!/^-?\d+(\.\d+)?$/.test(s)) throw bad(`"${v}" is not a number`);
   return Number(s);
 };
@@ -132,4 +135,4 @@ const template = async (table, fields = []) => {
   return wb.xlsx.writeBuffer();
 };
 
-module.exports = { normalise, template, mapHeaders, parseDate, parseNumber };
+module.exports = { normalise, template, parseDate, parseNumber };

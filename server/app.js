@@ -8,7 +8,7 @@ const compression = require('compression');
 const config = require('./config');
 const { query } = require('./db');
 const settings = require('./settings');
-const { requestId, errorHandler, h, HttpError } = require('./http');
+const { requestId, limitUpload, errorHandler, h, HttpError } = require('./http');
 const { isRestoring } = require('./backup');
 const { authenticate, optionalAuth, requireSafeAccount, licenseGuard } = require('./auth/middleware');
 
@@ -31,7 +31,7 @@ const buildApp = () => {
   app.disable('x-powered-by');
   if (config.TRUST_PROXY) app.set('trust proxy', config.TRUST_PROXY);
 
-  app.use(requestId);
+  app.use(requestId, limitUpload);
   app.use(helmet({
     // Everything is served from this origin: no CDNs, no inline scripts.
     contentSecurityPolicy: {

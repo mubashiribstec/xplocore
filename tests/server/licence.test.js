@@ -66,6 +66,17 @@ describe('an installation with an owner key', () => {
   });
 });
 
+describe('a trial', () => {
+  it('lasts 30 days, and only where the owner makes the keys', () => {
+    expect(lic.trial(inDays(0), 'ABC123')).toEqual({ valid: false, error: null });
+    ownedBy(vendor());
+    expect(lic.trial(inDays(0), 'ABC123')).toMatchObject({ valid: true, trial: true, payload: { expiry: inDays(30) } });
+    expect(lic.trial(inDays(-30), 'ABC123').valid).toBe(true);
+    expect(lic.trial(inDays(-32), 'ABC123')).toMatchObject({ valid: false, error: expect.stringMatching(/trial ended on .*ABC123/) });
+    for (const unknown of [null, undefined]) expect(lic.trial(unknown, 'ABC123').valid).toBe(false);
+  });
+});
+
 describe('owner-key.txt', () => {
   it('is read as people write it, and never half', () => {
     expect(readOwner(`\uFEFF# text\r\n\r\n  ${vendor().line}  \r\nold-keys-until 2027-06-30\r\n`)).toMatchObject({ keys: [expect.anything()], oldUntil: '2027-06-30' });
@@ -100,5 +111,44 @@ describe('owner-key.txt', () => {
     expect(await open()).toBe(200);
     expect((await card()).state).toBe('ok');
     expect((await api('get', '/start')).body.settings).not.toHaveProperty('license_name');
+  });
+
+  const set = async (o) => { const { query } = require('../../server/db'); for (const [k, x] of Object.entries(o)) await query(`UPDATE settings SET ${k} = ? WHERE id = 'GLOBAL'`, [x]); await settings.load(); };
+  it('a new installation works without a key for 30 days', async () => {
+    const { query } = require('../../server/db'), sid = settings.get().system_id, { health } = require('../../server/services/health');
+    expect(settings.get().trial_from).toBe((await query('SELECT DATE(MIN(applied_at)) AS d FROM schema_migrations'))[0].d);
+    await set({ license_key: null, trial_from: inDays(-10) });
+    expect(await open()).toBe(403);                                       // no owner key: it activates itself, as before
+    expect((await api('get', '/start')).body.settings.license_reason).toBe(null);
+    ownedBy(v);
+    expect(await open()).toBe(200);
+    expect((await api('get', '/settings', 'admin')).body).toMatchObject({ license_valid: true, license_trial: true, license_expiry: inDays(20) });
+    expect((await health(null)).checks.find(c => c.title === 'Licence')).toMatchObject({ state: 'advice', text: expect.stringContaining(`System ID ${sid}`) });
+    await set({ trial_from: inDays(-40) });
+    expect(await open()).toBe(403);
+    expect((await api('get', '/start')).body.settings).toMatchObject({ license_valid: false, license_reason: expect.stringContaining('The trial ended') });
+    expect((await activate(v.sign({ sid, expiry: '2099-12-31', name: 'Harbour Foods' }))).status).toBe(200);
+    expect((await api('get', '/settings', 'admin')).body).toMatchObject({ license_valid: true, license_trial: false });
+  });
+  it('a key that an installation made for itself does not turn into a trial', async () => {
+    await set({ license_key: createOwnKey(settings.get().system_id, '2099-12-31'), trial_from: inDays(0) });
+    ownedBy(v);
+    expect(await open()).toBe(403);
+  });
+  it('setting the program up again and restoring the backup does not start another trial', async () => {
+    const backup = require('../../server/backup'), sid = settings.get().system_id, again = async (key) => {
+      await set({ license_key: key, trial_from: inDays(-25) });
+      const b = await backup.create('manual');
+      await set({ license_key: null, trial_from: inDays(0), system_id: 'NEW00001' });                // the same backup on a new installation
+      await backup.restore(await backup.fileOf(b.name));
+      const { trial_from, license_key, system_id } = settings.get();
+      expect({ license_key, system_id }).toEqual({ license_key: null, system_id: 'NEW00001' });
+      await set({ system_id: sid });
+      return trial_from;
+    };
+    ownedBy(v);
+    expect(await again(null)).toBe(inDays(-25));
+    expect(await again(v.sign({ sid, expiry: '2000-01-01' }))).toBe(inDays(-25));
+    expect(await again(v.sign({ sid, expiry: '2099-12-31' }))).toBe(inDays(0));        // had a licence, and waits for the key for the new computer
   });
 });

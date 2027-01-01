@@ -1,6 +1,6 @@
 'use strict';
 const { query, withTx } = require('./db');
-const { verifyLicense } = require('./license');
+const { verifyLicense, trial } = require('./license');
 const { seal, unseal, isSealed } = require('./secret');
 const { FIELDS, addFeatureSwitches } = require('./settings-fields');
 
@@ -39,8 +39,8 @@ const money = (n) => {
 const isLoaded = () => loaded;
 
 const licenseState = () => {
-  const key = get().license_key, v = verifyLicense(key, get().system_id, { stored: true });
-  return { valid: v.valid, expiry: v.payload?.expiry || null, name: v.payload?.name || null, old: !!v.old, reason: v.valid ? 'Active' : key ? v.error : null };
+  const { license_key: key, system_id, trial_from } = get(), v = key ? verifyLicense(key, system_id, { stored: true }) : trial(trial_from, system_id);
+  return { valid: v.valid, expiry: v.payload?.expiry || null, name: v.payload?.name || null, old: !!v.old, trial: !!v.trial, reason: v.valid ? (v.trial ? 'Trial' : 'Active') : v.error };
 };
 
 // --- What each kind of caller may see -------------------------------------------
@@ -52,7 +52,7 @@ const view = (who) => {
   for (const [k, f] of Object.entries(FIELDS)) if (seenBy[who].includes(f.see)) out[k] = f.type === 'secret' ? (get()[k] ? REDACTED : '') : (get()[k] ?? null);
   if (who !== 'public') out.system_id = get().system_id;
   if (who === 'admin') out.license_key = get().license_key;
-  return { ...out, is_db_connected: loaded, license_valid: lic.valid, license_expiry: lic.expiry, license_reason: lic.reason, ...(who === 'admin' && { license_name: lic.name }) };
+  return { ...out, is_db_connected: loaded, license_valid: lic.valid, license_expiry: lic.expiry, license_reason: lic.reason, ...(who === 'admin' && { license_name: lic.name, license_trial: lic.trial }) };
 };
 const brandingView = () => view('public');
 const memberView = () => view('member');

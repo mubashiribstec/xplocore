@@ -8,6 +8,7 @@ const { cleanRow, hasTable } = require('./schema');
 const { backfillAfter } = require('./migrate');
 const { pack, unpack } = require('./archive');
 const { unseal } = require('./secret');
+const { verifyLicense } = require('./license');
 const { orgNow, orgToday } = require('./time');
 const { HttpError, bad, conflict, notFound } = require('./http');
 const { bumpUserCache, bumpRoleCache } = require('./auth/middleware');
@@ -198,7 +199,7 @@ const insertRows = async (conn, table, rows, before) => {
 
 const load = async (conn, file, inbox) => {
   await fs.rm(inbox, { recursive: true, force: true });
-  const keep = (({ system_id, license_key, license_expiry }) => ({ system_id, license_key, license_expiry }))(settings.get()), restored = {};
+  const keep = (({ system_id, license_key, license_expiry, trial_from }) => ({ system_id, license_key, license_expiry, trial_from }))(settings.get()), restored = {};
   let meta;
   for await (const part of contents(file)) {
     if (part.meta) {
@@ -232,8 +233,12 @@ const load = async (conn, file, inbox) => {
   // An older backup lacks what later versions derived from it (staff links, data
   // scopes, newer permissions…): derive it the same way the upgrade does.
   await backfillAfter(conn, Number(meta.schema_version));
-  // The licence belongs to this installation, not to the backup.
-  await conn.query("UPDATE settings SET system_id = ?, license_key = ?, license_expiry = ? WHERE id = 'GLOBAL'", [keep.system_id, keep.license_key, keep.license_expiry]);
+  // The licence belongs to this installation, not to the backup. A trial goes on where it was, so that setting the
+  // program up again does not start another one; whoever had a licence can use the new trial until the next key comes.
+  const from = (await conn.query("SELECT system_id, license_key, trial_from FROM settings WHERE id = 'GLOBAL'"))[0] || {};
+  const had = from.license_key && verifyLicense(from.license_key, from.system_id, { stored: true }).valid;
+  const trial_from = !had && from.trial_from && from.trial_from < keep.trial_from ? from.trial_from : keep.trial_from;
+  await conn.query("UPDATE settings SET system_id = ?, license_key = ?, license_expiry = ?, trial_from = ? WHERE id = 'GLOBAL'", [keep.system_id, keep.license_key, keep.license_expiry, trial_from]);
   // Two-step codes of another installation cannot be read here; without this nobody using them could sign in.
   for (const u of await conn.query('SELECT id, totp_secret FROM users WHERE totp_enabled = TRUE')) {
     if (!unseal(u.totp_secret)) await conn.query('UPDATE users SET totp_enabled = 0, totp_secret = NULL, recovery_codes = NULL WHERE id = ?', [u.id]);

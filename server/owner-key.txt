@@ -1,7 +1,8 @@
 # Who can make licence keys for this software? See "Licence keys" in README.md.
 #
 # Without a line "key" below, every installation activates itself. With one, only
-# keys made with the matching private key count (tools/licence-maker.html makes both).
+# keys made with the matching private key count (tools/licence-maker.html makes both),
+# and a new installation works for 30 days without a key.
 # This is the public half: it can be read by everybody and cannot make keys.
 #
 # key <43 characters>             more than one line is possible

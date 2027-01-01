@@ -10,13 +10,15 @@
  * Own keys, `<payload>.<hmac>`: as long as owner-key.txt names no key, an installation
  * activates itself (cli.js licence --create), with its LICENSE_SECRET. Once there is an
  * owner key they end on the day given there, and no new ones are accepted.
+ *
+ * Trial: where the owner makes the keys, a new installation works without one for a while.
  */
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const config = require('./config');
 
-const FORMAT = 'XPC1';
+const FORMAT = 'XPC1', TRIAL_DAYS = 30;
 
 /** owner-key.txt -> { keys, oldUntil }. A line that cannot be read stops the start: better the previous version than a wrong key. */
 const readOwner = (text) => {
@@ -85,10 +87,17 @@ const verifyLicense = (licenseKey, systemId, { stored = false } = {}) => {
   return { valid: true, payload, old };
 };
 
+/** The same answer for an installation that has no key. `from`: the day it was set up. */
+const trial = (from, systemId) => {
+  if (selfActivation() || !from) return { valid: false, error: null };
+  const expiry = new Date(Date.parse(`${from}T00:00:00Z`) + TRIAL_DAYS * 86400000).toISOString().slice(0, 10), payload = { expiry };
+  return isOver(expiry) ? { valid: false, error: `The trial ended on ${long(expiry)}. Ask your vendor for a key for the System ID ${systemId}.`, payload } : { valid: true, trial: true, payload };
+};
+
 /** A key an installation makes for itself. */
 const createOwnKey = (systemId, expiry) => {
   const text = JSON.stringify({ expiry, sid: systemId });
   return `${Buffer.from(text).toString('base64')}.${hmac(text)}`;
 };
 
-module.exports = { FORMAT, owner, readOwner, selfActivation, verifyLicense, createOwnKey };
+module.exports = { FORMAT, owner, readOwner, selfActivation, verifyLicense, trial, createOwnKey };

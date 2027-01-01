@@ -514,6 +514,7 @@ export interface SystemSettings {
   license_valid?: boolean;
   license_reason?: string | null;
   license_name?: string | null;
+  license_trial?: boolean;
   license_expiry?: string | null;
   system_id?: string;
   [key: string]: any;

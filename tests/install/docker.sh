@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs an installer for real: from scratch, a second time, from another folder,
-# with a new version that does not start, with keys that only the owner can make,
-# and over an early version.
+# with a new version that does not start, with keys that only the owner can make
+# (an existing installation and a new one on trial), and over an early version.
 #   tests/install/docker.sh            install.sh, over version 1.1
 #   tests/install/docker.sh windows    install.ps1 in PowerShell 7, over the very first version
 # Needs Docker, git (with all commits) and Node, no special rights. It leaves nothing behind.
@@ -84,9 +84,22 @@ run xplotest-owner
 is 'the licence it made for itself does not count any more' "$(get /departments "$(login Harbour#12345)" | json d.code)" LICENSE_REQUIRED
 is 'the installer says what to do' "$(grep -c 'Send the System ID to your vendor' "$T/out")" 1
 is 'it cannot make another one' "$(docker exec xplocore-app node server/cli.js licence --create > /dev/null 2>&1; echo $?)" 1
-docker exec xplocore-app node server/cli.js licence "$(owner "const d = 'XPC1.' + Buffer.from(JSON.stringify({ sid, expiry: '2099-12-31' })).toString('base64url'); console.log(d + '.' + c.sign(null, Buffer.from(d), fs.readFileSync(file)).toString('base64url'))" "$(sed -n 's/^ *System ID: *//p' "$T/out")")" > /dev/null
-sleep 1.1      # the server looks for a new key at most once a second
+activate() {
+  docker exec xplocore-app node server/cli.js licence "$(owner "const d = 'XPC1.' + Buffer.from(JSON.stringify({ sid, expiry: '2099-12-31' })).toString('base64url'); console.log(d + '.' + c.sign(null, Buffer.from(d), fs.readFileSync(file)).toString('base64url'))" "$(sed -n 's/^ *System ID: *//p' "$T/out")")" > /dev/null
+  sleep 1.1      # the server looks for a new key at most once a second
+}
+activate
 is 'with a key from the owner everything is there again' "$(kitchen)" Kitchen
+
+say 'A new installation where only the owner makes licence keys'
+clean; copy xplotest-trial; cp "$T/xplotest-owner/server/owner-key.txt" "$T/xplotest-trial/server/"; run xplotest-trial
+own_password "$(sed -n 's/^ *Password: *//p' "$T/out")"
+is 'it works without a key' "$(post /departments '{"name":"Kitchen"}' "$(login Harbour#12345)" | json d.success)" true
+is 'the installer says until when' "$(grep -c '^ *Licence: *trial until 20' "$T/out")" 1
+echo "UPDATE settings SET trial_from = trial_from - INTERVAL 40 DAY" | db xplocore-db "$(sed -n 's/^DB_PASSWORD=//p' "$T/xplotest-trial/.env")"
+docker restart xplocore-app > /dev/null; wait_for
+is 'after the trial it needs one' "$(get /departments "$(login Harbour#12345)" | json d.code)" LICENSE_REQUIRED
+activate; is 'and goes on with it' "$(kitchen)" Kitchen
 
 say 'Over an early version'
 clean; old=e55909d; [ "$kind" != windows ] || old=c67d9e3

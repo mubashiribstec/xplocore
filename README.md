@@ -91,6 +91,11 @@ which can check your keys but cannot make any.
 the licence maker with your key file, enter System ID, name and end date, and send
 back the key. It fits only that installation. For more time, make a new key.
 
+**Trial:** a new installation works for 30 days without a key. Administrators see how
+many days are left. After that everybody gets the activation page until a key is
+entered; nothing that was entered is lost. Restoring a backup on a new installation
+does not start the trial again. To give somebody more time, make a key for a month.
+
 **Installations that exist already** get the change with their next update. The key
 they made for themselves counts until the day in `old-keys-until`; administrators see
 it under **Settings → Licence** and on the health page. Your own installation needs a
@@ -102,6 +107,6 @@ lines are there, both count; remove the old line when all customers have new key
 What this cannot do: the program runs on the customer's own computer and its files can
 be read and changed, so somebody with technical knowledge can switch the check off,
 for example by removing your key from their copy. The owner key stops self-made keys,
-not a changed program, and earlier versions still activate themselves. Put the terms
-of use into your contract. A private repository helps too, but the one-line install
-and the updates need a public one.
+not a changed program or a trial started again with empty data, and earlier versions
+still activate themselves. Put the terms of use into your contract. A private
+repository helps too, but the one-line install and the updates need a public one.

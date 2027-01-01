@@ -156,7 +156,7 @@ const Frame: React.FC<WorkspaceProps> = ({ session, settings, onSettings, onSess
             <h1 className="text-xl sm:text-2xl font-bold text-slate-800 poppins">{TAB_BY_ID[tab].label}</h1>
             <div id="page-actions" className="flex flex-wrap items-center gap-2"></div>
           </div>
-          {can('system.settings') && <LicenseBanner expiry={settings.license_expiry} onAction={() => go('settings', 'licence')} />}
+          {can('system.settings') && <LicenseBanner expiry={settings.license_expiry} trial={settings.license_trial} onAction={() => go('settings', 'licence')} />}
           {can('system.settings') && settings.timezone_confirmed === false && (
             <Notice tone="warning" className="mb-5" action={<><Button size="sm" onClick={confirmZone}>Use this zone</Button><Button size="sm" tone="secondary" onClick={() => go('settings', 'region')}>Choose another</Button></>}>
               Which time zone is your company in? This computer uses <b>{zone.replace(/_/g, ' ')}</b>. Check-in times depend on it.

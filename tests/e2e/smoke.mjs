@@ -690,6 +690,15 @@ try {
   const v = keys.verifyLicense(key, '12AB34CD');
   check(v.valid && v.payload.name === customer && v.payload.expiry === '2098-03-05', `the program accepts the licence made there ${v.error || ''}`);
   check(!keys.verifyLicense(key, '12AB34CE').valid, 'but not on another installation');
+  // What an administrator sees during a trial. (This installation activates itself, so the answer is changed on its way.)
+  const t = await lctx.newPage(), inDays = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  let left = 20;
+  await t.route('**/api/start*', async r => { const a = await r.fetch(), b = await a.json(); if (b.settings) Object.assign(b.settings, { license_trial: true, license_expiry: inDays(left) }); await r.fulfill({ response: a, json: b }); });
+  watch(t, 'trial'); await signIn(t, 'admin', ADMIN_PW);
+  await t.getByText(/Trial: (19|20|21) days left/).waitFor(); await a11y(t, 'trial'); await shot(t, 'trial');
+  left = 3; await t.reload(); await t.getByText(/Trial: [234] days left/).waitFor(); await a11y(t, 'end of the trial');
+  await t.getByRole('button', { name: 'Enter a key' }).click(); await t.getByText('Trial until').waitFor(); await shot(t, 'trial-settings');
+  check(true, 'administrators see how long the trial lasts, and where to enter a key');
   await p.getByRole('button', { name: 'No end' }).click();
   check(await p.locator('#expiry').inputValue() === '2099-12-31' && await p.locator('#result').isHidden(), 'after a change the earlier key is gone');
   await lctx.close();

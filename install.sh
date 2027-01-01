@@ -364,7 +364,7 @@ finish() {
   fi
   if [ -s "$TMP/first" ]; then say; grep -E '^(Username|Password):' "$TMP/first" | sed 's/^/  /'; say "  ${DIM}Works once: you choose your own password after signing in.$OFF"; fi
   if [ -n "$SAVED" ]; then say; say "  Everything is still there${OLD_VERSION:+ (before: version $OLD_VERSION)}. A copy of the database from before: $PWD/$SAVED"; fi
-  if ! $D exec "$app" node server/cli.js licence > "$TMP/licence" 2>/dev/null; then
+  if ! $D exec "$app" node server/cli.js licence > "$TMP/licence" 2>/dev/null || grep -q '^Licence: *trial' "$TMP/licence"; then
     say; sed 's/^/  /' "$TMP/licence"
   fi
   say

@@ -330,7 +330,7 @@ param([switch]$Check, [switch]$Update, [switch]$Yes, [int]$Port, [string]$Domain
     }
     if ($first) { Say; $first | ForEach-Object { Say "  $_" }; Say '  Works once: you choose your own password after signing in.' }
     if ($Saved) { Say; Say "  Everything is still there$(if ($OldVersion) { " (before: version $OldVersion)" }). A copy of the database from before: $Saved" }
-    if (-not $active) {
+    if (-not $active -or ($licence -match '^Licence: *trial')) {
       Say; $licence | ForEach-Object { Say "  $_" }
     }
     Say

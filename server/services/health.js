@@ -60,7 +60,7 @@ const CHECKS = {
   },
   async licence() {
     const l = settings.licenseState(), days = l.expiry ? Math.round((Date.parse(l.expiry) - Date.parse(orgToday())) / DAY) : null, to = ['settings', 'licence'];
-    return !l.valid ? { state: 'problem', title: 'Licence', text: 'Not active.', to } : l.old ? { state: 'advice', title: 'Licence', text: `The present key was made by this installation itself and counts until ${longDate(l.expiry)}. Ask your vendor for a new one before that, for the System ID ${settings.get().system_id}.`, to } : days !== null && days <= 30 ? { state: 'advice', title: 'Licence', text: `Ends on ${longDate(l.expiry)}, in ${days} days.`, to } : { title: 'Licence', text: l.expiry ? `Active until ${longDate(l.expiry)}.` : 'Active.' };
+    return !l.valid ? { state: 'problem', title: 'Licence', text: 'Not active.', to } : l.trial ? { state: 'advice', title: 'Licence', text: `Trial until ${longDate(l.expiry)}. To go on after that, ask your vendor for a key for the System ID ${settings.get().system_id}.`, to } : l.old ? { state: 'advice', title: 'Licence', text: `The present key was made by this installation itself and counts until ${longDate(l.expiry)}. Ask your vendor for a new one before that, for the System ID ${settings.get().system_id}.`, to } : days !== null && days <= 30 ? { state: 'advice', title: 'Licence', text: `Ends on ${longDate(l.expiry)}, in ${days} days.`, to } : { title: 'Licence', text: l.expiry ? `Active until ${longDate(l.expiry)}.` : 'Active.' };
   },
   async signIn() {
     const n = Number((await query("SELECT COUNT(*) AS n FROM users WHERE role = 'ADMIN' AND is_active = 1 AND COALESCE(totp_enabled, 0) = 0"))[0].n);

@@ -153,7 +153,8 @@ docker compose exec app node server/cli.js restore xplocore-20261231-020000-dail
    mail password must be typed in again, and two-step sign-in be set up again.
 3. Sign in, go to Settings → Backup and storage, and restore the backup.
 4. The licence belongs to an installation. If yours activates itself, the new one has
-   done so already; otherwise ask your vendor for a key for the new System ID.
+   done so already; otherwise ask your vendor for a key for the new System ID. If you
+   had a licence, the new computer works for 30 days without one.
 
 ## Help from the command line
 

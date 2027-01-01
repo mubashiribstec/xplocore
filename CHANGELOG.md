@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.2.0
+
+### Trial
+- Where the owner makes the licence keys, a new installation works for **30 days without
+  a key**. Administrators see the days left on every page; the installer, the health page
+  and **Settings → Licence** show them too. Afterwards a key is needed, and everything that
+  was entered is still there.
+- Restoring a backup on a new installation does not start the trial again. Whoever had a
+  licence can use the trial on a new computer until the new key arrives.
+- Installations that activated themselves keep the time the owner gives them, as in 3.1.0.
+
 ## 3.1.0
 
 ### Safer licence keys

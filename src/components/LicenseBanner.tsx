@@ -1,25 +1,27 @@
 
 import { parseDate, daysBetween, todayYmd, formatDate } from '../lib/dates.ts';
+import { plural } from '../lib/text.ts';
 import React from 'react';
 
 interface LicenseBannerProps {
   expiry?: string | null;
+  trial?: boolean;
   onAction?: () => void;
   threshold?: number; // days
 }
 
-const LicenseBanner: React.FC<LicenseBannerProps> = ({ expiry, onAction, threshold = 30 }) => {
+const LicenseBanner: React.FC<LicenseBannerProps> = ({ expiry, trial, onAction, threshold = 30 }) => {
   if (!expiry) return null;
   const expiryDate = parseDate(expiry);
   if (!expiryDate) return null;
   const daysLeft = daysBetween(todayYmd(), expiry);
-  if (daysLeft > threshold) return null;
+  if (!trial && daysLeft > threshold) return null;
 
   const isExpired = daysLeft < 0;
-  const cls = isExpired
+  const cls = daysLeft < 7
     ? 'bg-rose-50 border-rose-200 text-rose-700'
-    : daysLeft < 7
-      ? 'bg-rose-50 border-rose-200 text-rose-700'
+    : trial
+      ? 'bg-blue-50 border-blue-200 text-blue-700'
       : 'bg-amber-50 border-amber-200 text-amber-700';
 
   return (
@@ -28,8 +30,8 @@ const LicenseBanner: React.FC<LicenseBannerProps> = ({ expiry, onAction, thresho
         <i className={`fas ${isExpired ? 'fa-exclamation-circle' : 'fa-clock'}`}></i>
         <span>
           {isExpired
-            ? `License expired ${Math.abs(daysLeft)} day(s) ago — features may be disabled until renewed.`
-            : `License expires in ${daysLeft} day(s) (${formatDate(expiry)}). Renew soon to avoid disruption.`}
+            ? `The ${trial ? 'trial' : 'licence'} has ended. Enter a new key to go on.`
+            : `${trial ? 'Trial' : 'Licence'}: ${daysLeft ? `${plural(daysLeft, 'day')} left, until ${formatDate(expiry)}` : 'today is the last day'}. ${trial ? 'To go on after that, enter a licence key.' : 'Ask your vendor for a new key in time.'}`}
         </span>
       </div>
       {onAction && (
@@ -37,7 +39,7 @@ const LicenseBanner: React.FC<LicenseBannerProps> = ({ expiry, onAction, thresho
           onClick={onAction}
           className="px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-bold hover:bg-slate-50"
         >
-          Open settings
+          {trial ? 'Enter a key' : 'Open settings'}
         </button>
       )}
     </div>

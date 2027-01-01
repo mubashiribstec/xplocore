@@ -91,7 +91,8 @@ const COMMANDS = {
       await settings.update({ license_key: key, license_expiry: v.payload.expiry });
     }
     const l = settings.licenseState();
-    say(`System ID:  ${id}\nLicence:    ${l.valid ? `active until ${l.expiry}${l.name ? `, issued to ${l.name}` : ''}` : `not active. ${l.reason || ''}`}`);
+    say(`System ID:  ${id}\nLicence:    ${l.trial ? `trial until ${l.expiry}` : l.valid ? `active until ${l.expiry}${l.name ? `, issued to ${l.name}` : ''}` : `not active. ${l.reason || ''}`}`);
+    if (l.trial) return say('To go on after that, send the System ID to your vendor, and enter the key you receive under Settings, Licence.');
     if (l.valid) return;
     say(selfActivation() ? 'To activate it here:  docker compose exec app node server/cli.js licence --create' : 'Send the System ID to your vendor, and enter the key you receive after signing in.');
     process.exitCode = 2;

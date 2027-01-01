@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs an installer for real: from scratch, a second time, from another folder,
-# with a new version that does not start, with keys that only the owner can make
-# (an existing installation and a new one on trial), and over an early version.
+# with a new version that does not start, with keys that only the owner can make,
+# from the ZIP file of a customer (new, on trial, and as an update), and over an
+# early version.
 #   tests/install/docker.sh            install.sh, over version 1.1
 #   tests/install/docker.sh windows    install.ps1 in PowerShell 7, over the very first version
 # Needs Docker, git (with all commits) and Node, no special rights. It leaves nothing behind.
@@ -91,14 +92,34 @@ activate() {
 activate
 is 'with a key from the owner everything is there again' "$(kitchen)" Kitchen
 
-say 'A new installation where only the owner makes licence keys'
-clean; copy xplotest-trial; cp "$T/xplotest-owner/server/owner-key.txt" "$T/xplotest-trial/server/"; run xplotest-trial
+say 'With only the ZIP file a customer gets, on trial'
+clean; copy xplotest-vendor; cp "$T/xplotest-owner/server/owner-key.txt" "$T/xplotest-vendor/server/"; git -C "$T/xplotest-vendor" init -q
+zip() {       # makes the ZIP file of a version, and unpacks it into a folder
+  (cd "$T/xplotest-vendor" && npm version --no-git-tag-version --allow-same-version "$2" && git add -A && git -c user.name=test -c user.email=test@localhost commit -q --allow-empty -m "$2" && node tools/make-download.mjs "$T/zip-$2") > "$T/out" 2>&1
+  mkdir "$T/$1-zip"
+  if [ "$kind" = windows ]; then pwsh -NoProfile -Command "Expand-Archive -LiteralPath (Get-Item $T/zip-$2/*.zip).FullName -DestinationPath $T/$1-zip"; else unzip -q "$T/zip-$2/*.zip" -d "$T/$1-zip"; fi
+  mv "$T/$1-zip/xplocore-$2" "$T/$1"; rmdir "$T/$1-zip"
+}
+trial() { sed -n 's/^ *Licence: *trial until \(20[0-9-]*\).*/\1/p' "$T/out"; }
+zip xplotest-zip 9.0.0
+is 'nothing in it leads to the repository' "$(grep -rliE 'mubashiribstec|raw\.githubusercontent' "$T/xplotest-zip" | wc -l)" 0
+is 'tests and tools are not in it' "$(cd "$T/xplotest-zip" && ls -d tests tools .github .git 2>/dev/null | wc -l)" 0
+run xplotest-zip
 own_password "$(sed -n 's/^ *Password: *//p' "$T/out")"
 is 'it works without a key' "$(post /departments '{"name":"Kitchen"}' "$(login Harbour#12345)" | json d.success)" true
-is 'the installer says until when' "$(grep -c '^ *Licence: *trial until 20' "$T/out")" 1
-echo "UPDATE settings SET trial_from = trial_from - INTERVAL 40 DAY" | db xplocore-db "$(sed -n 's/^DB_PASSWORD=//p' "$T/xplotest-trial/.env")"
+until=$(trial); is 'the installer says until when' "$(node -p "Math.round((Date.parse('$until') - Date.now()) / 864e5) >= 29")" true
+is 'update says what to do' "$( (cd "$T/xplotest-zip"; if [ "$kind" = windows ]; then pwsh -NoProfile -File ./install.ps1 -Update; else ./update.sh; fi) 2>&1 | grep -c 'Get the new ZIP file')" 1
+
+say 'An update with only the next ZIP file'
+zip xplotest-next 9.1.0; run xplotest-next
+is 'the new version runs' "$(docker exec xplocore-app node -p "require('./package.json').version")" 9.1.0
+is 'from the new folder' "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' xplocore-app)" "$T/xplotest-next"
+is 'the records are there' "$(kitchen)" Kitchen
+is 'a backup was made and came along' "$(files xplotest-next/backups '^xplocore-.*-update.tar.gz$')" 1
+is 'the trial ends on the same day' "$(trial)" "$until"
+echo "UPDATE settings SET trial_from = trial_from - INTERVAL 40 DAY" | db xplocore-db "$(sed -n 's/^DB_PASSWORD=//p' "$T/xplotest-next/.env")"
 docker restart xplocore-app > /dev/null; wait_for
-is 'after the trial it needs one' "$(get /departments "$(login Harbour#12345)" | json d.code)" LICENSE_REQUIRED
+is 'after the trial it needs a key' "$(get /departments "$(login Harbour#12345)" | json d.code)" LICENSE_REQUIRED
 activate; is 'and goes on with it' "$(kitchen)" Kitchen
 
 say 'Over an early version'

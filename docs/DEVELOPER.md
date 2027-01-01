@@ -12,10 +12,16 @@ address of the API is in [API.md](./API.md).
 7. [Recipes for smaller changes](#7-recipes-for-smaller-changes)
 8. [Business rules](#8-business-rules)
 9. [Pages](#9-pages)
-10. [Before a release](#10-before-a-release)
+10. [Before a release](#10-before-a-release) <!-- repository only -->
 
 Before writing code, look whether an administrator can already do it: own fields,
 lists, letters, roles, allowances and some 95 settings are changed in the program.
+
+<!-- download only
+> This download is the program without its automatic tests, so `npm test`, `npm run lint`
+> and the folder `tests` mentioned below are not in it. Keep a list of what you change: a
+> new version brings its own files, and your changes have to be made there again.
+-->
 
 ## 1. How it works
 
@@ -91,7 +97,7 @@ in `h(…)`.
 
 ```
 server/
-  license.js owner-key.txt                    checks licence keys; the public key of the owner
+  license.js                                  checks licence keys, with the public key next to it
   index.js app.js config.js db.js http.js     start, order of the routes, .env, database, errors and limits
   migrations/  migrate.js  schema.js          tables; types and allowed columns are read from the real tables
   settings-fields.js  settings.js             every setting; its value
@@ -114,6 +120,7 @@ public/                                       icons, look.js (dark background be
 tests/                                        chapter 3
 install.sh install.ps1 update.*               installing, updating, taking over
 tools/licence-maker.html                      the owner's page that makes licence keys (README.md)
+tools/make-download.mjs                       makes the ZIP a customer gets (README.md)
 ```
 
 The first remark in each file says what it is for. The server is CommonJS
@@ -129,10 +136,14 @@ npm start            # server on :3000. Without a .env it uses exactly the datab
 npm run dev          # pages on :5173, passes /api on to :3000
 ```
 
-Sign in as `admin` / `admin`; a new password is asked for. Then
-`node server/cli.js licence --create`. If `server/owner-key.txt` names a key, that is
-refused: use a licence key from the owner, or empty the file on your computer only.
+Sign in as `admin` / `admin`; a new password is asked for.
 
+<!-- repository only -->
+Then `node server/cli.js licence --create`. If `server/owner-key.txt` names a key, that is
+refused: a new database works for 30 days, or empty the file on your computer only.
+<!-- /repository only -->
+
+<!-- repository only -->
 | Command | |
 | --- | --- |
 | `npm run check` | types, code style, tests, build |
@@ -155,6 +166,7 @@ refused: use a licence key from the owner, or empty the file on your computer on
 Found a fault? Write the test first. `helpers.js` gives `boot()`, `mkUser()` and
 `api('get', '/items', 'sara')`. GitHub runs everything on each push, on Node 22, 24
 and 26, and once a week because of new security advisories.
+<!-- /repository only -->
 
 Helpful: every error answer has a `request_id` that is also in the log;
 `node --inspect server/index.js` opens the debugger; the Audit log page shows what a
@@ -435,14 +447,17 @@ never a result.
 - Scripts, styles, fonts and pictures come from the program itself; the
   Content-Security-Policy refuses everything else.
 
+<!-- repository only -->
 ## 10. Before a release
 
 1. `npm run check` with a test database, then the browser test on the built pages.
 2. New columns or tables: a **new** migration, tried on a copy of real data.
-3. `CHANGELOG.md`, `version` in `package.json` (`npm version --no-git-tag-version 3.1.0`).
+3. `CHANGELOG.md`, `version` in `package.json` (`npm version --no-git-tag-version 3.4.0`).
 4. Push, and wait until GitHub has checked everything, the installers included.
 5. Update an installation with `./update.sh`. It makes a backup and goes back by itself
    when the new version does not start.
+6. For customers: `npm run download`, and try the ZIP (README, "Selling it").
 
 Going back by hand: install the older version again and restore the backup that was
 made before the update. A backup made after it is refused by the older version.
+<!-- /repository only -->

@@ -13,7 +13,7 @@ export default tseslint.config(
     rules: { 'no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' }] }
   },
   {
-    files: ['tests/**/*.{js,mjs}', '*.config.{js,mjs,ts}'],
+    files: ['tools/**/*.mjs', 'tests/**/*.{js,mjs}', '*.config.{js,mjs,ts}'],
     // The e2e script also contains functions that run inside the browser page.
     languageOptions: { sourceType: 'module', globals: { ...globals.node, ...globals.browser } }
   },

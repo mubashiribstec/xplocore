@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# The ZIP for customers (npm run download)
+/download/
+
 # Uploaded files (local dev only — docker uses a named volume)
 uploads/
 backups/

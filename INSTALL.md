@@ -26,30 +26,50 @@ see what is there without changing anything, use `--check` (Windows: `-Check`).
 1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and
    start it once. (If it is missing, the installer offers to get it.) In its
    settings switch on *Start Docker Desktop when you sign in*.
-2. On GitHub press *Code* → *Download ZIP* and unpack it, for example to
-   `C:\XploCore`. The program stays in this folder.
-3. Double click **`install.cmd`**.
+2. Unpack the whole ZIP file, for example to `C:\XploCore`. The program stays in this folder.
+3. Double click **`install.cmd`** there. If Windows warns about a downloaded file, choose
+   *More info* → *Run anyway*.
+
+<!-- repository only -->
+The ZIP file is on GitHub under *Code* → *Download ZIP*.
 
 Or in one line, in PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/mubashiribstec/xplocore/main/install.ps1 | iex
 ```
+<!-- /repository only -->
 
 ## Linux and Mac
 
+<!-- repository only -->
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mubashiribstec/xplocore/main/install.sh | bash
 ```
 
-On Linux it installs Docker if you agree; on a Mac install Docker Desktop first.
 The program goes to `/opt/xplocore` when you are root, else to `~/xplocore`.
 In a folder you have already downloaded, run `./install.sh`.
+<!-- /repository only -->
+<!-- download only
+Unpack the ZIP file where the program is to stay, and start the installer in it:
+
+```bash
+unzip xplocore-*.zip
+cd xplocore-*/
+./install.sh
+```
+
+If it says "permission denied", use `bash install.sh`.
+-->
+
+On Linux it installs Docker if you agree; on a Mac install Docker Desktop first. While
+it installs, the computer needs the internet: Docker gets the database and other free
+software from their makers.
 
 | Option | Windows | |
 | --- | --- | --- |
 | `--check` | `-Check` | only look: what is installed, and is it all right? |
-| `--update` | `-Update` | get the newest version first |
+| `--update` | `-Update` | get the newest version first <!-- repository only --> |
 | `--yes` | `-Yes` | ask nothing |
 | `--port 8080` | `-Port 8080` | port in the browser; without it 3000, or the next free one |
 | `--domain hr.example.com` | `-Domain` | open it over https, see below |
@@ -57,8 +77,10 @@ In a folder you have already downloaded, run `./install.sh`.
 | `--from FOLDER` | `-From` | folder of the earlier installation, if it is not found |
 | `--project NAME` | `-Project` | which one to continue, if there are several |
 
+<!-- repository only -->
 With the one line, options go behind `-s --`:
 `curl -fsSL … | bash -s -- --port 8080`
+<!-- /repository only -->
 
 ## The first sign-in
 
@@ -71,9 +93,22 @@ folder of the program, makes a new one.
 
 ## Updating
 
-Windows: double click `update.cmd`. Linux and Mac: `./update.sh`.
+<!-- repository only -->
+Windows: double click `update.cmd`. Linux and Mac: `./update.sh`. It gets the newest version.
 
-It gets the newest version, makes a backup, builds the program and starts it. The
+If you have the program as a ZIP file instead, unpack the new one into a new folder and
+start the installer there.
+<!-- /repository only -->
+<!-- download only
+1. Unpack the new ZIP file into a **new** folder, not over the old one.
+2. Start the installer there: `install.cmd` on Windows, `./install.sh` on Linux and Mac.
+
+It finds your installation and goes on with its data, files, passwords, backups and
+licence. From then on the program runs from the new folder. Keep the old one until you
+have seen that everything works.
+-->
+
+It makes a backup, builds the program and starts it. The
 old version keeps running until the new one is built. If the new one does not
 start, the old version and its data are put back, and `failed-update.log` says why.
 
@@ -229,7 +264,7 @@ The installer writes it. Changes take effect with `docker compose up -d`.
 ## Without Docker
 
 For servers where Docker cannot be used. You need Node.js 22 or newer, MariaDB
-10.11 or newer, and `git`.
+10.11 or newer.
 
 ```bash
 sudo mariadb -e "CREATE DATABASE smartstock CHARACTER SET utf8mb4;
@@ -238,7 +273,21 @@ sudo mariadb -e "CREATE DATABASE smartstock CHARACTER SET utf8mb4;
   GRANT ALL ON smartstock.* TO 'inventory_user'@'localhost', 'inventory_user'@'127.0.0.1';"
 
 sudo useradd --system --home /opt/xplocore --shell /usr/sbin/nologin xplocore
+```
+
+<!-- repository only -->
+```bash
+sudo apt-get install git
 sudo git clone https://github.com/mubashiribstec/xplocore.git /opt/xplocore
+```
+<!-- /repository only -->
+<!-- download only
+```bash
+sudo unzip xplocore-*.zip -d /opt && sudo mv /opt/xplocore-*/ /opt/xplocore
+```
+-->
+
+```bash
 cd /opt/xplocore
 sudo cp .env.example .env     # fill in DB_HOST=127.0.0.1, DB_PASSWORD, JWT_SECRET, LICENSE_SECRET
 sudo npm ci && sudo npm run build
@@ -266,10 +315,16 @@ WantedBy=multi-user.target
 ```bash
 sudo systemctl enable --now xplocore
 sudo NODE_ENV=production node server/cli.js password admin
-sudo NODE_ENV=production node server/cli.js licence --create
 ```
 
-`sudo ./update.sh` finds the service and updates it, with a backup first.
+<!-- repository only -->
+If the software has no owner key, activate it: `sudo NODE_ENV=production node server/cli.js
+licence --create`. Later `sudo ./update.sh` finds the service and updates it, with a backup first.
+<!-- /repository only -->
+<!-- download only
+To update, unpack the new ZIP file into another folder and start `sudo ./install.sh` there.
+It finds the service, makes a backup, and puts the new version into `/opt/xplocore`.
+-->
 
 ## Removing it
 

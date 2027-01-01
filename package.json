@@ -1,6 +1,6 @@
 {
   "name": "xplocore",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "description": "HR and asset management system (attendance, leave, payroll, inventory)",
   "main": "server/index.js",
   "engines": {
@@ -16,7 +16,8 @@
     "test": "vitest run",
     "lint": "eslint .",
     "check": "npm run typecheck && npm run lint && npm test && npm run build",
-    "test:e2e": "node tests/e2e/smoke.mjs"
+    "test:e2e": "node tests/e2e/smoke.mjs",
+    "download": "node tools/make-download.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.2",

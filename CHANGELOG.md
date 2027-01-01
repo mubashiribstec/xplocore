@@ -1,16 +1,34 @@
 # Changelog
 
+## 3.3.0
+
+<!-- repository only -->
+### Selling it
+- `npm run download` makes the ZIP file a customer gets. It installs and updates without
+  this repository, and leaves out tests, tools and the notes for the owner. Licence terms
+  (a draft) and a list of the software from others are in it.
+- In such a copy `update` explains how to bring in the next ZIP file.
+
+### Installing
+<!-- /repository only -->
+- Starting `install.cmd` inside a ZIP file that was not unpacked now says what to do.
+- Without Docker, the installer of a newly unpacked folder puts its version into the
+  installation it finds, instead of only building the old one again.
+
 ## 3.2.0
 
 ### Trial
-- Where the owner makes the licence keys, a new installation works for **30 days without
-  a key**. Administrators see the days left on every page; the installer, the health page
-  and **Settings → Licence** show them too. Afterwards a key is needed, and everything that
-  was entered is still there.
+- A new installation works for **30 days without a key**. Administrators see the days left
+  on every page; the installer, the health page and **Settings → Licence** show them too.
+  Afterwards a key is needed, and everything that was entered is still there.
 - Restoring a backup on a new installation does not start the trial again. Whoever had a
   licence can use the trial on a new computer until the new key arrives.
-- Installations that activated themselves keep the time the owner gives them, as in 3.1.0.
+<!-- repository only -->
+- This needs an owner key in the program. Installations that activated themselves keep the
+  time the owner gives them, as in 3.1.0.
+<!-- /repository only -->
 
+<!-- repository only -->
 ## 3.1.0
 
 ### Safer licence keys
@@ -25,6 +43,7 @@
 - Settings show who the licence was issued to, and a key that is refused says why.
 - A licence counts until its last day is over in the company's own time zone as well.
 
+<!-- /repository only -->
 ## 3.0.0
 
 The largest update so far: new screens, new rules and far more control without a
@@ -221,7 +240,7 @@ before updating an existing installation.
   screens, local QR code generation.
 - Docker image runs as a non-root user with a healthcheck; the database port is
   not published; phpMyAdmin is opt-in.
-- Unit, API and browser smoke tests; GitHub Actions check on Node 22 and 24.
+- Unit, API and browser smoke tests; an automatic check on Node 22 and 24.
 
 ### Removed
 - `server.js`, `init-db.sql`, the IndexedDB cache, CDN scripts and leftover

@@ -195,8 +195,20 @@ means_native() {
 # ------------------------------------------------------------------ the code
 is_source() { [ -f "$1/docker-compose.yml" ] && [ -f "$1/package.json" ]; }
 g() { git -c "safe.directory=$PWD" "$@"; }
+# The newest version is in $1: put it into this folder. Left-over program files of the old version must not mix with it.
+renew() {
+  local aside="old-program-$(date +%Y%m%d-%H%M%S)" f
+  if is_source .; then
+    mkdir "$aside"
+    for f in server src public tests tools docs server.js; do [ ! -e "$f" ] || mv "$f" "$aside/"; done
+    cp package.json package-lock.json "$aside/" 2>/dev/null || true
+    say "  The program files of the old version are in $PWD/$aside"
+  fi
+  (cd "$1" && tar -cf - --exclude=./.env --exclude=./.git --exclude=./node_modules --exclude=./dist --exclude=./uploads --exclude=./backups .) | tar -xof -
+}
 # Brings the code in a folder to the newest version, or gets it.
 newest() {
+  [ -n "$REPO" ] || stop "Files are missing next to install.sh. Unpack the whole ZIP file, and start install.sh in the new folder."
   step "Getting the newest version"
   mkdir -p "$1"; cd "$1"
   if [ -e .git ] && command -v git > /dev/null; then
@@ -212,13 +224,7 @@ newest() {
     mkdir "$TMP/code"
     curl -fsSL "https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz" | tar -xzf - -C "$TMP/code" --strip-components=1
     is_source "$TMP/code" || stop "The download did not work."
-    if is_source .; then                                   # left-over program files of the old version must not mix with the new ones
-      local aside="old-program-$(date +%Y%m%d-%H%M%S)" f
-      mkdir "$aside"
-      for f in server src public tests docs server.js; do [ ! -e "$f" ] || mv "$f" "$aside/"; done
-      say "  The program files of the old version are in $1/$aside"
-    fi
-    cp -R "$TMP/code/." .
+    renew "$TMP/code"
   fi
   say "  Version $(sed -n 's/^ *"version": *"\(.*\)".*/\1/p' package.json | head -n 1), in $1"
 }
@@ -370,7 +376,7 @@ finish() {
   say
   say "  Folder:   $PWD   ${DIM}(.env holds the passwords: keep a copy in a safe place)$OFF"
   say "  Backups:  every day, in $PWD/backups"
-  say "  Update:   $PWD/update.sh"
+  if [ -n "$REPO" ]; then say "  Update:   $PWD/update.sh"; else say "  Update:   unpack the new ZIP file into a new folder and start install.sh there"; fi
   [ -n "$(val DOMAIN .env)" ] || say "  Use over the internet, encrypted:  $PWD/install.sh --domain hr.example.com"
 }
 
@@ -404,7 +410,8 @@ native() {
   chown --reference=uploads backups backups/* 2>/dev/null || true
   before=$(g rev-parse --short HEAD 2>/dev/null || true)
   [ -z "$SERVICE" ] || $SUDO systemctl stop "$SERVICE"
-  if [ $UPDATE = 1 ] || [ -z "$HERE" ]; then newest "$NATIVE"; fi
+  if [ $UPDATE = 1 ] || [ -z "$HERE" ]; then newest "$NATIVE"
+  elif [ "$HERE" != "$NATIVE" ] && { [ ! -e .git ] || [ -z "$REPO" ]; }; then step "Taking the new version from $HERE"; renew "$HERE"; fi
   step "Building"
   { quietly npm ci --no-audit --no-fund && quietly npm run build; } || { output; stop "It could not be built. ${before:+To go back:  cd $NATIVE && git checkout $before && npm ci && npm run build${SERVICE:+ && sudo systemctl start $SERVICE}}"; }
   if [ -z "$SERVICE" ]; then say; say "Done. Start it again:  cd $NATIVE && NODE_ENV=production npm start"; return; fi
@@ -439,6 +446,13 @@ main() {
   case "$PORT" in *[!0-9]*) stop "--port must be a number" ;; esac
   case "$DIR" in '' | /*) ;; *) DIR=$PWD/$DIR ;; esac
   case "$FROM" in '' | /*) ;; *) FROM=$PWD/$FROM ;; esac
+  if [ $UPDATE = 1 ] && [ -z "$REPO" ]; then
+    say "To update XploCore:"
+    say "  1. Get the new ZIP file from your vendor and unpack it into a new folder."
+    say "  2. Start install.sh in that folder. It finds this installation, makes a backup,"
+    say "     and goes on with all data, files, passwords and the licence."
+    exit 1
+  fi
   TMP=$(mktemp -d); trap leave EXIT
   HERE=''
   if [ -f "${BASH_SOURCE[0]:-}" ]; then HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); is_source "$HERE" || HERE=''; fi

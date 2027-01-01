@@ -154,6 +154,7 @@ param([switch]$Check, [switch]$Update, [switch]$Yes, [int]$Port, [string]$Domain
   function Get-PackageVersion($folder) { return ([IO.File]::ReadAllText((Join-Path $folder 'package.json')) | ConvertFrom-Json).version }
   # Brings the code in a folder to the newest version, or gets it.
   function Get-Newest($folder) {
+    if (-not $Repo) { Quit 'Files are missing next to install.ps1. Unpack the whole ZIP file, and start install.cmd in the new folder.' }
     Step 'Getting the newest version'
     if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder | Out-Null }
     Set-Location -LiteralPath $folder
@@ -176,7 +177,7 @@ param([switch]$Check, [switch]$Update, [switch]$Yes, [int]$Port, [string]$Domain
       if ($isSource) {                                     # left-over program files of the old version must not mix with the new ones
         $aside = "old-program-$(Get-Date -Format yyyyMMdd-HHmmss)"
         New-Item -ItemType Directory -Path $aside | Out-Null
-        foreach ($f in 'server', 'src', 'public', 'tests', 'docs', 'server.js') { if (Test-Path $f) { Move-Item $f $aside } }
+        foreach ($f in 'server', 'src', 'public', 'tests', 'tools', 'docs', 'server.js') { if (Test-Path $f) { Move-Item $f $aside } }
         Say "  The program files of the old version are in $folder\$aside"
       }
       Get-ChildItem -LiteralPath $code -Force | Copy-Item -Destination $folder -Recurse -Force
@@ -344,6 +345,13 @@ param([switch]$Check, [switch]$Update, [switch]$Yes, [int]$Port, [string]$Domain
 
   # ----------------------------------------------------------------
   function Start-Install {
+    if ($Update -and -not $Repo) {
+      Say 'To update XploCore:'
+      Say '  1. Get the new ZIP file from your vendor and unpack it into a new folder.'
+      Say '  2. Double click install.cmd in that folder. It finds this installation, makes a'
+      Say '     backup, and goes on with all data, files, passwords and the licence.'
+      Quit ''
+    }
     Tell; Tell 'Looking for an earlier installation'
     if ($Check -and -not (Get-Command docker -ErrorAction SilentlyContinue)) { Say '  None found: there is no Docker here.'; return }
     Need-Docker

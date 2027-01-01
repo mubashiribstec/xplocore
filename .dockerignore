@@ -8,6 +8,7 @@ backups
 before-update
 old-program-*
 tests
+download
 tools
 xplocore-owner-key*
 *.md
